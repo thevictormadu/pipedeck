@@ -17,6 +17,8 @@ class ProjectSettings : PersistentStateComponent<ProjectSettings.State> {
         var linkedRoots: MutableMap<String, String> = mutableMapOf()
         /** Pipeline group key to the Concourse Git resource that fetches this project's code. */
         var linkedResources: MutableMap<String, String> = mutableMapOf()
+        /** Pipeline group keys whose "builds this project" suggestion the user dismissed. */
+        var dismissedDiscoveries: MutableList<String> = mutableListOf()
     }
 
     private var state = State()

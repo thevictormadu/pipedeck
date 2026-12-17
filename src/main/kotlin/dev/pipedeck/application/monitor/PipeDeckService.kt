@@ -82,6 +82,9 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     fun webUrl(key: dev.pipedeck.domain.model.BuildKey): String? = if (isDemo) null else dev.pipedeck.infrastructure.fly.ConcourseLinks.build(key)
     val provider: CiProvider get() = if (isDemo) fake else fly
 
+    /** Finds pipelines that build this project's repositories (suggestions only; the user links them). */
+    val discovery = dev.pipedeck.application.correlation.ProjectDiscovery(scope, { provider.gitResources(it) }, { touch() })
+
     @Volatile
     var state = MonitorState(monitoringPaused = !AppSettings.getInstance().state.monitoringEnabled)
         private set
@@ -217,6 +220,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
             unsaved = null
             publish(MonitorState(monitoringPaused = state.monitoringPaused))
         }
+        discovery.reset()
         restoreLastKnown()
         scope.launch { refreshOnce() }
     }
@@ -267,6 +271,34 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         )
         saveLastKnown(snaps, at)
         notifyChanges(update.changed)
+        if (discovery.state.phase == dev.pipedeck.application.correlation.DiscoveryPhase.IDLE) {
+            ApplicationManager.getApplication().invokeLater({
+                discovery.quick(discoveryGroups(), dev.pipedeck.infrastructure.vcs.ProjectBranches.states(project), discoveryExcluded())
+            }, project.disposed)
+        }
+    }
+
+    private fun discoveryGroups(): Map<String, dev.pipedeck.application.correlation.ProjectDiscovery.Group> =
+        state.pipelines.groupBy { PipelinePresentation.pipelineGroupKey(it) }.mapValues { (_, views) ->
+            dev.pipedeck.application.correlation.ProjectDiscovery.Group(
+                views.first().key, views.any { v -> v.key.instanceVars.keys.any { PipelinePresentation.isBranchKey(it) } },
+            )
+        }
+
+    private fun discoveryExcluded() = prefs.state.linkedPipelines.keys + prefs.state.dismissedDiscoveries
+
+    /** Verified suggestions not yet linked or dismissed. */
+    fun discoverySuggestions() = discoveryExcluded().let { ex -> discovery.state.found.filter { it.groupKey !in ex } }
+
+    fun scanAllForProject() =
+        discovery.full(discoveryGroups(), dev.pipedeck.infrastructure.vcs.ProjectBranches.states(project), discoveryExcluded())
+
+    fun linkDiscovered(found: List<dev.pipedeck.application.correlation.DiscoveredLink>) =
+        setBindings(bindings() + found.associate { it.groupKey to dev.pipedeck.application.correlation.PipelineBinding(it.branch, it.rootPath, it.resource) })
+
+    fun dismissDiscovered(found: List<dev.pipedeck.application.correlation.DiscoveredLink>) {
+        found.forEach { if (it.groupKey !in prefs.state.dismissedDiscoveries) prefs.state.dismissedDiscoveries += it.groupKey }
+        touch()
     }
 
     private fun seedDemoSubscriptions(snaps: List<PipelineSnapshot>) {

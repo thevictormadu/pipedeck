@@ -102,6 +102,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
         })
     }
     private var shown: List<Row> = emptyList()
+    private val discoveryHolder = JPanel(BorderLayout()).apply { isOpaque = false; border = JBUI.Borders.emptyTop(6) }
+    private var discoverySig: String? = null
     val component = JPanel(BorderLayout())
 
     init {
@@ -117,8 +119,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val top = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             border = JBUI.Borders.empty(6, 8, 6, 8)
-            searchRow.alignmentX = 0f; chipRow.alignmentX = 0f
-            add(searchRow); add(javax.swing.Box.createVerticalStrut(JBUI.scale(6))); add(chipRow)
+            searchRow.alignmentX = 0f; chipRow.alignmentX = 0f; discoveryHolder.alignmentX = 0f
+            add(searchRow); add(javax.swing.Box.createVerticalStrut(JBUI.scale(6))); add(chipRow); add(discoveryHolder)
         }
         component.add(top, BorderLayout.NORTH)
         component.add(JBScrollPane(list), BorderLayout.CENTER)
@@ -230,6 +232,61 @@ class PipelinesPanel(private val project: Project) : Disposable {
 
     fun openLinkDialog() = LinkPipelinesDialog(project).show()
 
+    /**
+     * Banner for pipelines found to build this project's repository: progress (with Cancel), verified results
+     * (Link / Review / Dismiss), or an offer to search every pipeline when the name check found nothing.
+     * Shown in the "This project" view, and in any view while nothing is linked yet.
+     */
+    private fun updateDiscovery() {
+        val d = service.discovery.state
+        val found = service.discoverySuggestions()
+        val relevant = filter.scope == PipelineScope.PROJECT || service.attention.links.isEmpty()
+        val repo = d.repos.joinToString(", ") { it.display }
+        val names = found.joinToString(", ") { it.name }
+        val kind = when {
+            !relevant || d.phase == dev.pipedeck.application.correlation.DiscoveryPhase.IDLE -> null
+            d.phase == dev.pipedeck.application.correlation.DiscoveryPhase.SCANNING -> "scan"
+            found.isNotEmpty() -> "found"
+            d.phase == dev.pipedeck.application.correlation.DiscoveryPhase.CHECKING -> "check"
+            filter.scope == PipelineScope.PROJECT && service.attention.links.isEmpty() -> if (d.fullScanDone) "none" else "offer"
+            else -> null
+        }
+        val sig = "$kind|$repo|$names|${if (kind == "scan") d.done / 10 else 0}|${d.phase}"
+        if (sig == discoverySig) return
+        discoverySig = sig
+        discoveryHolder.removeAll()
+        val esc = { s: String -> StringUtil.escapeXmlEntities(s) }
+        val banner = when (kind) {
+            "scan" -> com.intellij.ui.InlineBanner("Searching all pipelines for ${esc(repo)}… ${d.done} of ${d.total}" +
+                (if (found.isNotEmpty()) " · found ${found.size}" else ""), com.intellij.ui.EditorNotificationPanel.Status.Info).apply {
+                addAction("Cancel") { service.discovery.cancel() }
+            }
+            "check" -> com.intellij.ui.InlineBanner("Looking for pipelines that build ${esc(repo)}…", com.intellij.ui.EditorNotificationPanel.Status.Info).apply {
+                addAction("Cancel") { service.discovery.cancel() }
+            }
+            "found" -> com.intellij.ui.InlineBanner(
+                "Found ${found.size} pipeline${if (found.size == 1) "" else "s"} that fetch${if (found.size == 1) "es" else ""} ${esc(repo)}: ${esc(names)}",
+                com.intellij.ui.EditorNotificationPanel.Status.Success,
+            ).apply {
+                addAction("Link") {
+                    service.linkDiscovered(found)
+                    filter = filter.copy(scope = PipelineScope.PROJECT); scopeChip.set(PipelineScope.PROJECT); refresh()
+                }
+                addAction("Review…") { LinkPipelinesDialog(project, found).show() }
+                addAction("Dismiss") { service.dismissDiscovered(found) }
+            }
+            "offer" -> com.intellij.ui.InlineBanner("No pipeline named like ${esc(repo)} fetches it.", com.intellij.ui.EditorNotificationPanel.Status.Info).apply {
+                addAction("Search all pipelines…") { service.scanAllForProject() }
+            }
+            "none" -> com.intellij.ui.InlineBanner("No visible pipeline fetches ${esc(repo)}. Link pipelines manually if they use a mirror or another URL.",
+                com.intellij.ui.EditorNotificationPanel.Status.Info)
+            else -> null
+        }
+        banner?.let { it.showCloseButton(false); discoveryHolder.add(it, BorderLayout.CENTER) }
+        discoveryHolder.isVisible = banner != null
+        discoveryHolder.revalidate(); discoveryHolder.repaint()
+    }
+
     fun markShownRead() = service.markPipelinesRead(shown.map { it.id }.toSet())
 
     val unreadShown: Int get() = shown.count { it.id in unread }
@@ -243,6 +300,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         updateFacets(state.pipelines)
         updateBranch()
         updateTeams(state.pipelines)
+        updateDiscovery()
         expandOnNewProblems(state.pipelines)
         val visible = state.pipelines
             .filter { filter.matches(it, attention, it.key.stableId in unread, now) }

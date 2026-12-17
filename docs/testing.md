@@ -139,3 +139,6 @@ Adapter (`ProjectBranches.states`) reads only public Git4Idea API (verifier clea
 - `bindingSuggestionsOnlyWhenUnambiguous`: repository match picks resource and root; two roots with one remote leave the root unset; forks, two matching resources or two unknown resources suggest nothing; a lone Git resource is suggested.
 - `gitResourcesComeFromReadOnlyResourceCommands` (real process, fake `fly`): only `git` resources, repository/branch from the newest version, `-r P/R`, same team scoping as the listing; dates parsed from `yyyy-MM-dd HH:mm:ss Z`; versions without metadata tolerated.
 - Allowlist test updated (8 subcommands). Unit tests: 106. Manual: Link Pipelines dialog in the sandbox (owner).
+
+## Project pipeline discovery (decision 51)
+`DiscoveryTest`: name shortlist (same name, team prefix, containment, short names rejected, ordering); verification needs the same repository and prefers the checked-out branch, per-instance pipelines get no branch; the quick check calls Fly only for shortlisted, unlinked pipelines and runs once per scope; the full scan skips already-checked pipelines; no remotes = no calls; Cancel stops the scan with at most 2 calls in flight. Unit tests: 110. Manual (owner): open a project whose remote a pipeline fetches and check the banner.

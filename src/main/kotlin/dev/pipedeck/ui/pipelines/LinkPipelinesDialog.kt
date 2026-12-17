@@ -36,7 +36,10 @@ import javax.swing.table.TableCellEditor
  * Git resource that fetches this project's code and (multi-root projects) the Git root. Nothing is linked
  * automatically: resource/root suggestions are prefilled only when unambiguous and saved only when the user saves.
  */
-class LinkPipelinesDialog(private val project: Project) : DialogWrapper(project) {
+class LinkPipelinesDialog(
+    private val project: Project,
+    private val proposals: List<dev.pipedeck.application.correlation.DiscoveredLink> = emptyList(),
+) : DialogWrapper(project) {
     private val service = PipeDeckService.getInstance(project)
     private val roots = ProjectBranches.states(project)
     private val multiRoot = roots.size > 1
@@ -64,6 +67,14 @@ class LinkPipelinesDialog(private val project: Project) : DialogWrapper(project)
         val known = visible.map { it.key }.toSet()
         val missing = bindings.filterKeys { it !in known }.map { (k, b) ->
             Entry(k, k.substringAfterLast('|') + " (unavailable)", k.split('|').getOrElse(2) { "" }, null, emptyList(), true, b.branch, b.resource, b.rootPath)
+        }
+        // Verified discoveries are prefilled as suggestions; they are saved only with Save.
+        visible.forEach { e ->
+            val d = proposals.firstOrNull { it.groupKey == e.key } ?: return@forEach
+            if (e.linked) return@forEach
+            e.linked = true; e.resource = d.resource; e.rootPath = d.rootPath
+            if (e.instanceBranches.isEmpty()) e.branch = d.branch
+            e.suggestion = "its Git resource ${d.resource} fetches ${d.repo}"
         }
         (visible + missing).sortedWith(compareBy({ !it.linked }, { it.name.lowercase() }))
     }
