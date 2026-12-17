@@ -73,6 +73,12 @@ class LogBuffer(
         d
     }
 
+    /** All retained lines as one drain, discarding pending changes; lets a new viewer start from the full buffer. */
+    fun resync(): Drain = synchronized(lock) {
+        pendingAdded = ArrayList(); pendingDropped = 0
+        Drain(lines.toList(), 0, epoch)
+    }
+
     fun snapshot(): List<String> = synchronized(lock) { lines.toList() }
 
     private fun addLine(raw: String) {

@@ -186,7 +186,8 @@ class LogEditorPanel(
     }
 
     private fun applyDrain() {
-        val d = session.buffer.drain()
+        // The first view starts from everything retained; drains may have been consumed by an earlier viewer.
+        val d = if (epoch == -1) session.buffer.resync() else session.buffer.drain()
         if (d.epoch != epoch) {
             epoch = d.epoch
             runWrite { document.setText("") }
@@ -218,7 +219,8 @@ class LogEditorPanel(
         if (follow) scrollToEnd() else newLines += d.added.size
     }
 
-    private fun runWrite(block: () -> Unit) = ApplicationManager.getApplication().runWriteAction(block)
+    private fun runWrite(block: () -> Unit) = com.intellij.openapi.command.CommandProcessor.getInstance()
+        .runUndoTransparentAction { ApplicationManager.getApplication().runWriteAction(block) }
 
     // ---- search --------------------------------------------------------------------------------------------
 

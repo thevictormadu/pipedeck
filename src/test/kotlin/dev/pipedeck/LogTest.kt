@@ -50,6 +50,14 @@ class LogTest {
         assertEquals(0, b.lineCount)
     }
 
+    @Test fun resyncReturnsAllLinesEvenAfterTheyWereDrained() {
+        val b = LogBuffer()
+        b.append("a\nb\n"); b.drain()
+        assertEquals(listOf("a", "b"), b.resync().added)
+        b.append("c\n")
+        assertEquals(listOf("c"), b.drain().added)
+    }
+
     @Test fun utf8SplitAcrossChunks() {
         val bytes = "héllo €".toByteArray()
         val dec = Utf8ChunkDecoder()
