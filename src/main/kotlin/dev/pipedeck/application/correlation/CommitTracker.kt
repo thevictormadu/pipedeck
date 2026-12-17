@@ -72,7 +72,9 @@ object CommitTargets {
         perPipeline: Int = 4, max: Int = 12,
     ): Pair<List<TrackTarget>, List<String>> {
         val forRoot = bindings.filter { (_, b) -> b.rootPath == rootPath || (b.rootPath.isBlank() && singleRoot) }
-        val unbound = forRoot.filter { it.value.resource.isBlank() }.keys.map { it.substringAfterLast('|') }.sorted()
+        // In a multi-root project a linked pipeline without a Git root cannot be followed: say so rather than guess.
+        val noRoot = if (singleRoot) emptyMap() else bindings.filter { it.value.rootPath.isBlank() }
+        val unbound = (forRoot.filter { it.value.resource.isBlank() } + noRoot).keys.map { it.substringAfterLast('|') }.distinct().sorted()
         val targets = forRoot.filter { it.value.resource.isNotBlank() }.toSortedMap().flatMap { (k, b) ->
             instances[k].orEmpty().filter { p ->
                 p.instanceVars.keys.none(PipelinePresentation::isPrKey) &&
@@ -103,21 +105,21 @@ data class RelatedBuild(val pipeline: PipelineKey, val build: BuildSummary, val 
 
 object RelatedBuilds {
     /**
-     * Builds of followed pipelines that relate to [tracks], newest track first per pipeline, at most one per job
-     * (its latest build if related, otherwise its last completed one). Exact before candidate, then newest first.
+     * Builds of followed pipelines that relate to [tracks]: per track and job, its latest build if related, otherwise
+     * its last completed one. A build is attributed to the newest track it relates to (windows of one resource do not
+     * overlap, so this only matters for different roots). Exact before candidate, then newest first.
      */
     fun find(tracks: List<CommitTrack>, snapshots: List<PipelineSnapshot>): List<RelatedBuild> {
         val byId = snapshots.associateBy { it.key.stableId }
         val seen = HashSet<String>()
         val out = mutableListOf<RelatedBuild>()
         for (track in tracks.asReversed()) {
-            for (target in track.targets.filter { it.state == TargetState.DETECTED }) {
+            for (target in track.targets.filter { it.state == TargetState.DETECTED }.distinctBy { it.pipeline.stableId }) {
                 val snap = byId[target.pipeline.stableId] ?: continue
-                if (!seen.add(snap.key.stableId)) continue
                 snap.jobs.forEach { job ->
                     listOfNotNull(job.latest, job.lastCompleted).distinctBy { it.key.stableId }.firstNotNullOfOrNull { b ->
                         BuildMatcher.classify(snap.key, b, track)?.let { RelatedBuild(snap.key, b, it, track) }
-                    }?.let(out::add)
+                    }?.takeIf { seen.add(it.build.key.stableId) }?.let(out::add)
                 }
             }
         }
@@ -145,13 +147,18 @@ class CommitTracker(
     private val jobs = HashMap<Long, Job>()
     private var nextId = 1L
 
-    /** Starts following [revision]; a newer push of the same root replaces an older one. */
+    /**
+     * Starts following [revision]. An older push of the same root is replaced unless Concourse already detected it:
+     * then it is kept so its builds stay related, and its window closes when the newer version is detected.
+     */
     @Synchronized fun start(rootPath: String, rootName: String, revision: String, upstream: String, targets: List<TrackTarget>, unbound: List<String>): CommitTrack {
-        tracks.filter { it.rootPath == rootPath }.forEach { jobs.remove(it.id)?.cancel() }
+        val replaced = tracks.filter { it.rootPath == rootPath && it.targets.none { t -> t.state == TargetState.DETECTED } }
+        replaced.forEach { jobs.remove(it.id)?.cancel() }
         val now = clock()
         val t = CommitTrack(nextId++, rootPath, rootName, revision, upstream, now, now.plus(timeout), targets,
             if (targets.isEmpty()) TrackPhase.NOT_FOLLOWED else TrackPhase.WAITING, unbound)
-        tracks = (tracks.filter { it.rootPath != rootPath } + t).takeLast(MAX_TRACKS)
+        tracks = (tracks - replaced.toSet() + t).takeLast(MAX_TRACKS)
+        jobs.keys.filter { id -> tracks.none { it.id == id } }.forEach { jobs.remove(it)?.cancel() }
         if (targets.isNotEmpty()) jobs[t.id] = scope.launch { run(t.id) }
         onChange()
         return t

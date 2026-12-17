@@ -36,7 +36,7 @@ class CommitTrackerTest {
         )
         val (multi, unbound) = CommitTargets.select("/w/app", singleRoot = false, branch = "main", bindings = bindings, instances = instances)
         assertEquals(listOf(p("app", "phase" to "ci"), p("app", "branch" to "main")), multi.map { it.pipeline })
-        assertEquals(listOf("app-unbound"), unbound)
+        assertEquals("no resource, or no root in a multi-root project", listOf("any-root", "app-unbound"), unbound)
         // In a single-root project a binding without a root applies too.
         val (single, _) = CommitTargets.select("/w/app", singleRoot = true, branch = "main", bindings = bindings, instances = instances)
         assertTrue(single.any { it.pipeline == p("any-root") })

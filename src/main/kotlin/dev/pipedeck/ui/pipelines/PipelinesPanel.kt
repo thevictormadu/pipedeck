@@ -290,7 +290,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
                 val other = t.targets.filter { it.state == dev.pipedeck.application.correlation.TargetState.OTHER_BRANCH }
                 when {
                     other.isNotEmpty() -> "$head · the linked pipelines' Git resources ${esc(other.mapNotNull { it.note }.distinct().joinToString(", "))}, not ${esc(t.branch)}"
-                    else -> "$head · choose the Git resource of ${esc(t.unbound.joinToString(", "))} to follow it"
+                    else -> "$head · choose the Git resource and Git root of ${esc(t.unbound.joinToString(", "))} in Link pipelines to follow it"
                 } to com.intellij.ui.EditorNotificationPanel.Status.Info
             }
         }
@@ -382,6 +382,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             service.missingFavourites().map { Row(null, it) }
         } else emptyList()
         val rows = mutableListOf<Row>()
+        relatedRevisions = emptyList()
         if (filter.scope == PipelineScope.PROJECT) {
             val byId = visible.associateBy { it.key.stableId }
             val related = service.relatedBuilds().filter { it.pipeline.stableId in byId }
@@ -581,7 +582,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
             guide = if (r.lastInGroup) GroupGuide.LAST else GroupGuide.MIDDLE,
             tags = instanceChips(rb.pipeline.instanceVars) + Tag(label, if (exact) RowColors.success else null),
             badge = statusBadge(b.status),
-            detailLead = b.key.title, detail = verb.orEmpty(),
+            detailLead = b.key.title,
+            detail = listOfNotNull(verb, if (relatedRevisions.size > 1) "after ${rb.track.short}" else null).joinToString("  ·  "),
             accent = if (b.status.isProblem) RowColors.failure else null,
             tooltip = "<html><b>${StringUtil.escapeXmlEntities(b.key.title)}</b> in ${StringUtil.escapeXmlEntities(rb.pipeline.displayName)}<br>" +
                 StringUtil.escapeXmlEntities(why) + "</html>",
