@@ -1,0 +1,1 @@
+{"sub":"user-sub-1","name":"Example User","user_id":"user-1","user_name":"example","email":"user@example.invalid","is_admin":false,"is_system":false,"teams":{"team-a":["member"],"team-b":["member"]},"connector":"oidc","display_user_id":"example"}

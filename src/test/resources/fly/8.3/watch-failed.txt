@@ -1,0 +1,8 @@
+[1minitializing[0m
+[1mselected worker:[0m worker-1
+fetching image
+[1mrunning tests[0m
+ok  pkg/a  0.4s
+[31mFAIL[0m pkg/b  1.2s
+--- FAIL: TestCheckout (0.01s)
+[1mfailed[0m

@@ -1,0 +1,9 @@
+[
+ {"id":70010,"team_name":"team-a","name":"13","status":"started","api_url":"/api/v1/builds/70010","job_name":"tests","pipeline_id":101,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci"},"start_time":1765900400},
+ {"id":70011,"team_name":"team-a","name":"3","status":"pending","api_url":"/api/v1/builds/70011","job_name":"deploy","pipeline_id":103,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"cd","target":"prod","type":"deploy"}},
+ {"id":70002,"team_name":"team-a","name":"12","status":"failed","api_url":"/api/v1/builds/70002","job_name":"tests","pipeline_id":101,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci"},"start_time":1765900360,"end_time":1765900500},
+ {"id":70003,"team_name":"team-a","name":"4","status":"errored","api_url":"/api/v1/builds/70003","job_name":"build","pipeline_id":102,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci","pr":"40"},"start_time":1765900000,"end_time":1765900010},
+ {"id":70004,"team_name":"team-a","name":"2","status":"succeeded","api_url":"/api/v1/builds/70004","job_name":"build","pipeline_id":102,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci","pr":"40"},"start_time":1765890000,"end_time":1765890150,"created_by":"example","rerun_of":70000,"rerun_number":1},
+ {"id":70005,"team_name":"team-a","name":"check","status":"succeeded","api_url":"/api/v1/builds/70005","resource_name":"source","pipeline_id":101,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci"},"start_time":1765900100,"end_time":1765900101},
+ {"id":70006,"team_name":"team-a","name":"7","status":"aborted","api_url":"/api/v1/builds/70006","job_name":"generate","pipeline_id":104,"pipeline_name":"reports","start_time":1765700000,"end_time":1765700040}
+]

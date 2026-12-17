@@ -1,0 +1,6 @@
+[
+ {"id":101,"name":"checkout-api","instance_vars":{"phase":"ci"},"paused":false,"public":false,"archived":false,"groups":[{"name":"ci","jobs":["build","tests"]}],"team_name":"team-a","parent_build_id":9001,"parent_job_id":801,"last_updated":1765900000},
+ {"id":102,"name":"checkout-api","instance_vars":{"phase":"ci","pr":"40"},"paused":false,"public":false,"archived":false,"team_name":"team-a","parent_build_id":9002,"parent_job_id":801,"last_updated":1765900100},
+ {"id":103,"name":"checkout-api","instance_vars":{"phase":"cd","target":"prod","type":"deploy"},"paused":true,"paused_by":"example","paused_at":1765890000,"public":false,"archived":false,"groups":[{"name":"deploy","jobs":["deploy"]}],"team_name":"team-a","parent_build_id":9003,"parent_job_id":802,"last_updated":1765800000},
+ {"id":104,"name":"reports","paused":false,"public":false,"archived":false,"team_name":"team-a","last_updated":1765700000}
+]

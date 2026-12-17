@@ -1,0 +1,13 @@
+[
+ {"id":5001,"name":"build","team_name":"team-a","pipeline_id":101,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci"},"has_new_inputs":false,"groups":["ci"],
+  "next_build":null,
+  "finished_build":{"id":70001,"team_name":"team-a","name":"12","status":"succeeded","api_url":"/api/v1/builds/70001","job_name":"build","pipeline_id":101,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci"},"start_time":1765900200,"end_time":1765900350},
+  "transition_build":{"id":69990,"team_name":"team-a","name":"9","status":"succeeded","api_url":"/api/v1/builds/69990","job_name":"build","pipeline_id":101,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci"},"start_time":1765800200,"end_time":1765800350},
+  "inputs":[{"name":"source","resource":"source","trigger":true}],"outputs":[{"name":"image","resource":"image"}]},
+ {"id":5002,"name":"tests","team_name":"team-a","pipeline_id":101,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci"},"has_new_inputs":false,"groups":["ci"],
+  "next_build":{"id":70010,"team_name":"team-a","name":"13","status":"started","api_url":"/api/v1/builds/70010","job_name":"tests","pipeline_id":101,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci"},"start_time":1765900400},
+  "finished_build":{"id":70002,"team_name":"team-a","name":"12","status":"failed","api_url":"/api/v1/builds/70002","job_name":"tests","pipeline_id":101,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci"},"start_time":1765900360,"end_time":1765900500},
+  "transition_build":{"id":70002,"team_name":"team-a","name":"12","status":"failed","api_url":"/api/v1/builds/70002","job_name":"tests","pipeline_id":101,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci"},"start_time":1765900360,"end_time":1765900500},
+  "inputs":[{"name":"image","resource":"image","trigger":true}]},
+ {"id":5003,"name":"lint","team_name":"team-a","pipeline_id":101,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci"},"groups":[],"next_build":null,"inputs":[]}
+]

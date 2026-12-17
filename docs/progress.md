@@ -31,3 +31,4 @@ Log tab redesign and empty-log fix (decisions 29-30); settings page registration
 Header declutter (decision 31): view options menu, one-row filters with More, quiet count, DEMO chip, mark-read in ⋮; view-options icon unverified offscreen.
 Project/branch focus (decision 32): This project scope, manual linking (menu + dialog), My branch from Git roots; demo web-portal has branch instances.
 Row bell replaces the star (decision 33); detail toolbar uses the same outlined/filled bell; favourite and subscription decoupled.
+PD-020 Fly capability spike done read-only on owner-approved target (docs/fly-capability.md, synthetic fixtures in src/test/resources/fly/8.3). Phase 1A gate still awaits owner manual confirmation; no Phase 1B code started.
