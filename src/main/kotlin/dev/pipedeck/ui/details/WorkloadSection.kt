@@ -78,7 +78,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         shown = state
         rows.removeAll()
         if (bindings.isEmpty()) {
-            rows.add(JBLabel("No workloads linked.").apply { foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.emptyTop(4) })
+            rows.add(JBLabel("No workloads linked. Link a Deployment to see its runtime status, pod logs and events here.").apply { foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.emptyTop(4) })
         }
         for (b in bindings) {
             val snap = service.workloads.snapshot(b.id)?.takeIf { it.binding == b }
