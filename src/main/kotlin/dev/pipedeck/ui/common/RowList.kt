@@ -97,6 +97,8 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
         line2.append(c.detail, com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
         c.trailingText?.let { time.append(it, com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES) }
         badge.update(c.badge, selected)
+        // The renderer is reused for every row; invalidate up the tree so the list re-lays it out per row.
+        badge.invalidate()
         badge.foreground = if (selected) list.selectionForeground else UIUtil.getListForeground()
         badge.isVisible = c.badge != null
         panel.background = if (selected) list.selectionBackground else list.background
