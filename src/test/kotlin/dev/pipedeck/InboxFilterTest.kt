@@ -122,4 +122,24 @@ class InboxFilterTest {
         assertEquals(listOf(pr), f(mapOf("pr" to VarChoice.Present)))
         assertTrue(PipelineFilter(vars = mapOf("pr" to VarChoice.Present)).isNarrowing)
     }
+
+    @Test fun projectScopeAndMyBranchUseOnlyLinksAndKnownBranches() {
+        fun v(name: String, vars: Map<String, JsonScalar> = emptyMap()) =
+            snapshot(pipeline(name, id = name + vars.values.joinToString(), vars = vars)).let { PipelineView(it, PipelineSummary.of(it)) }
+        val main = v("web", mapOf("branch" to JsonScalar.Str("main")))
+        val feature = v("web", mapOf("branch" to JsonScalar.Str("feature/x")))
+        val pinned = v("api")
+        val unknown = v("batch")
+        val other = v("billing")
+        val key = dev.pipedeck.application.presentation.PipelinePresentation::pipelineGroupKey
+        // Linking "web" links all its instances; "batch" is linked without saying which branch it builds.
+        val att = Attention(emptySet(), emptySet(), mapOf(key(main) to "", key(pinned) to "main", key(unknown) to ""))
+        val all = listOf(main, feature, pinned, unknown, other)
+        fun f(flt: PipelineFilter) = all.filter { flt.matches(it, att, false, T0) }
+        assertEquals(listOf(main, feature, pinned, unknown), f(PipelineFilter(scope = PipelineScope.PROJECT)))
+        // An instance variable decides per instance; otherwise the linked branch; unknown never matches.
+        assertEquals(listOf(main, pinned), f(PipelineFilter(scope = PipelineScope.PROJECT, branch = "main")))
+        assertEquals(listOf(feature), f(PipelineFilter(scope = PipelineScope.PROJECT, branch = "feature/x")))
+        assertTrue(all.none { PipelineFilter(scope = PipelineScope.PROJECT).matches(it, Attention(emptySet(), emptySet()), false, T0) })
+    }
 }

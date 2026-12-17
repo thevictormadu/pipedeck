@@ -15,8 +15,11 @@ enum class TimeRange(val label: String, val window: Duration?) {
     WEEK("Last 7 days", Duration.ofDays(7)),
 }
 
-/** What the user has favourited/subscribed to, by pipeline stable id. */
-data class Attention(val favourites: Set<String>, val subscribed: Set<String>)
+/**
+ * What the user has favourited/subscribed to, by pipeline stable id, and which pipelines they linked to this project:
+ * pipeline group key (all instances of a pipeline) to the branch it builds, blank when unknown.
+ */
+data class Attention(val favourites: Set<String>, val subscribed: Set<String>, val links: Map<String, String> = emptyMap())
 
 enum class PipelineStatusChoice(val label: String) {
     RUNNING("Running"), SUCCEEDED("Succeeded"), FAILED("Failed"), ERRORED("Errored"),
@@ -53,7 +56,7 @@ enum class PipelineSort(val label: String) {
 }
 
 /** Which pipelines are in scope; one choice at a time. */
-enum class PipelineScope(val label: String) { ALL("All"), FAVOURITES("Favourites"), SUBSCRIBED("Subscribed"), UNREAD("Unread") }
+enum class PipelineScope(val label: String) { ALL("All"), FAVOURITES("Favourites"), PROJECT("This project"), SUBSCRIBED("Subscribed"), UNREAD("Unread") }
 
 data class PipelineFilter(
     val search: String = "",
@@ -63,6 +66,8 @@ data class PipelineFilter(
     val sort: PipelineSort = PipelineSort.RECENT,
     /** Instance-variable facets, by variable name. */
     val vars: Map<String, VarChoice> = emptyMap(),
+    /** "My branch": only linked pipelines known to build this branch. Only meaningful with [PipelineScope.PROJECT]. */
+    val branch: String? = null,
 ) {
     /** True when something narrows the list (sorting does not). */
     val isNarrowing: Boolean get() = copy(sort = PipelineSort.RECENT) != PipelineFilter()
@@ -75,11 +80,13 @@ data class PipelineFilter(
             when (scope) {
                 PipelineScope.ALL -> true
                 PipelineScope.FAVOURITES -> id in attention.favourites
+                PipelineScope.PROJECT -> PipelinePresentation.pipelineGroupKey(view) in attention.links
                 PipelineScope.SUBSCRIBED -> id in attention.subscribed
                 PipelineScope.UNREAD -> unread
             } &&
             (range.window == null || (last != null && last.isAfter(now.minus(range.window)))) &&
-            vars.all { (k, c) -> c.matches(view.key.instanceVars[k]) }
+            vars.all { (k, c) -> c.matches(view.key.instanceVars[k]) } &&
+            (branch == null || PipelinePresentation.branchOf(view, attention.links) == branch)
     }
 }
 

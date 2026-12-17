@@ -19,7 +19,7 @@ import javax.swing.JPanel
  */
 class FilterChip<T>(
     val label: String,
-    private val options: List<T>,
+    var options: List<T>,
     private val text: (T) -> String,
     private val defaultValue: T?,
     private val onChange: (T?) -> Unit,

@@ -2,7 +2,7 @@
 
 ## Commands (run from `pipedeck/`)
 ```
-./gradlew test                 # 45 unit tests (pure logic), against local Rider
+./gradlew test                 # 46 unit tests (pure logic), against local Rider
 ./gradlew test -Ppipedeck.ideDir="/Applications/IntelliJ IDEA.app"   # also runs the platform smoke test
 ./gradlew buildPlugin          # build/distributions/pipedeck-0.1.0-SNAPSHOT.zip
 ./gradlew verifyPlugin         # plugin verifier vs. Rider 262
@@ -48,3 +48,10 @@
 - Failed builds show a red banner "Failed at <step> · N error lines" with First/Next error links.
 - Error lines are red, with a gutter bar and scrollbar marks; line numbers shown.
 - ⌘F / the Find toolbar button opens the platform find bar (case, regex, match count).
+
+### Project and branch focus (manual)
+- [ ] With no links, This project shows "No pipelines are linked to this project yet" and a working "Link pipelines…" link.
+- [ ] Row and group-header menus link/unlink; the dialog keeps unavailable links and saves branches.
+- [ ] After linking, a reopened tool window starts on This project.
+- [ ] My branch shows the checked-out branch, follows a checkout, and is cleared when leaving This project.
+- [ ] With the Git plugin disabled, PipeDeck loads and My branch is hidden.

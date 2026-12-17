@@ -29,3 +29,4 @@ Detail view redesign (decisions 20-22): header toolbar, compact job list, build 
 Instance groups (decisions 23-26): Group by Pipeline default, instance chips, var facets, auto-expand, recent-builds column; checked offscreen, icons unverified in Rider.
 Log tab redesign and empty-log fix (decisions 29-30); settings page registration fixed.
 Header declutter (decision 31): view options menu, one-row filters with More, quiet count, DEMO chip, mark-read in ⋮; view-options icon unverified offscreen.
+Project/branch focus (decision 32): This project scope, manual linking (menu + dialog), My branch from Git roots; demo web-portal has branch instances.

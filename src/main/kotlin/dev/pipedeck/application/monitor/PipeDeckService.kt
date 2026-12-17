@@ -215,7 +215,19 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
 
     // ---- attention: favourites, subscriptions, read state --------------------------------------------------
 
-    val attention: Attention get() = Attention(prefs.state.favourites.toSet(), prefs.state.subscribed.toSet())
+    val attention: Attention get() = Attention(prefs.state.favourites.toSet(), prefs.state.subscribed.toSet(), prefs.state.linkedPipelines.toMap())
+
+    fun isLinked(groupKey: String) = groupKey in prefs.state.linkedPipelines
+
+    fun setLinked(groupKey: String, linked: Boolean) {
+        if (linked) prefs.state.linkedPipelines.putIfAbsent(groupKey, "") else prefs.state.linkedPipelines.remove(groupKey)
+        update { it }
+    }
+
+    fun setLinks(links: Map<String, String>) {
+        prefs.state.linkedPipelines = links.toMutableMap()
+        update { it }
+    }
 
     fun isFavourite(key: PipelineKey) = key.stableId in prefs.state.favourites
     fun isSubscribed(key: PipelineKey) = key.stableId in prefs.state.subscribed

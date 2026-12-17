@@ -14,6 +14,7 @@ import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.WrapLayout
+import dev.pipedeck.infrastructure.vcs.ProjectBranches
 import dev.pipedeck.application.filter.*
 import dev.pipedeck.application.monitor.PipeDeckService
 import dev.pipedeck.application.monitor.PipelineView
@@ -69,7 +70,14 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private val count = JBLabel().apply { foreground = com.intellij.util.ui.UIUtil.getContextHelpForeground() }
     private val demoTag = TagStrip().apply { tags = listOf(Tag("DEMO", null)); toolTipText = "Demo mode: synthetic data" }
     private val search = DebouncedSearchField("Search pipelines and jobs") { filter = filter.copy(search = it.trim()); refresh() }
-    private val scopeChip = FilterChip("All", PipelineScope.values().toList(), { it.label }, PipelineScope.ALL, { filter = filter.copy(scope = it ?: PipelineScope.ALL); refresh() })
+    private val scopeChip = FilterChip("All", PipelineScope.values().toList(), { it.label }, PipelineScope.ALL, {
+        // My branch only narrows linked pipelines, so it is cleared with the project scope rather than left hidden.
+        val scope = it ?: PipelineScope.ALL
+        filter = filter.copy(scope = scope, branch = if (scope == PipelineScope.PROJECT) filter.branch else null)
+        branchChip.set(filter.branch)
+        refresh()
+    })
+    private val branchChip = FilterChip<String>("My branch", emptyList(), { "Branch: $it" }, null, { filter = filter.copy(branch = it); refresh() })
     private val statusChip = FilterChip("Status", PipelineStatusChoice.values().toList(), { it.label }, null, { filter = filter.copy(statuses = it?.let(::setOf) ?: emptySet()); refresh() })
     private val rangeChip = FilterChip("Updated", TimeRange.values().toList(), { it.label }, TimeRange.ANY, { filter = filter.copy(range = it ?: TimeRange.ANY); refresh() })
     private val chips = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply { isOpaque = false }
@@ -87,6 +95,9 @@ class PipelinesPanel(private val project: Project) : Disposable {
     val component = JPanel(BorderLayout())
 
     init {
+        // Spec: focus on the current project by default once the user has linked pipelines to it.
+        if (service.attention.links.isNotEmpty()) { filter = filter.copy(scope = PipelineScope.PROJECT); scopeChip.set(PipelineScope.PROJECT) }
+        ProjectBranches.subscribe(project, this) { refresh() }
         layoutChips()
         val viewToolbar = com.intellij.openapi.actionSystem.ActionManager.getInstance()
             .createActionToolbar("PipeDeckViewOptions", DefaultActionGroup(viewOptions()), true).apply {
@@ -134,13 +145,14 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val width = chipRow.width - status.preferredSize.width
         val avail = if (width <= 0) Int.MAX_VALUE else width
         fun w(c: java.awt.Component) = c.preferredSize.width
-        var used = w(scopeChip) + w(statusChip) + secondary.filter { it.isSet() }.sumOf { w(it) }
+        val primary = listOfNotNull(scopeChip, branchChip.takeIf { it.isVisible }, statusChip)
+        var used = primary.sumOf { w(it) } + secondary.filter { it.isSet() }.sumOf { w(it) }
         val optional = secondary.filterNot { it.isSet() }
         val visible = secondary.filter { it.isSet() }.toMutableSet<FilterChip<*>>()
         if (used + optional.sumOf { w(it) } <= avail) visible += optional
         else for (c in optional) if (used + w(c) + w(moreChip) <= avail) { visible += c; used += w(c) }
         val hidden = secondary.filterNot { it in visible }
-        val order = listOf<java.awt.Component>(scopeChip, statusChip) + secondary.filter { it in visible } + if (hidden.isEmpty()) emptyList() else listOf(moreChip)
+        val order = primary + secondary.filter { it in visible } + if (hidden.isEmpty()) emptyList() else listOf(moreChip)
         if (hidden == hiddenChips && chips.components.toList() == order) return
         hiddenChips = hidden
         chips.removeAll()
@@ -170,7 +182,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
 
     private fun reset() {
         filter = PipelineFilter(sort = filter.sort)
-        search.setTextSilently(""); scopeChip.set(PipelineScope.ALL); statusChip.set(null); rangeChip.set(TimeRange.ANY)
+        search.setTextSilently(""); scopeChip.set(PipelineScope.ALL); branchChip.set(null); statusChip.set(null); rangeChip.set(TimeRange.ANY)
         facetChips.forEach { it.set(null) }
         refresh()
     }
@@ -188,6 +200,23 @@ class PipelinesPanel(private val project: Project) : Disposable {
         refresh()
     }
 
+    /**
+     * Offers the current branch of each VCS root. A selected branch follows checkouts when there is one root;
+     * a selection that no longer exists is cleared, never kept hidden.
+     */
+    private fun updateBranch() {
+        val options = ProjectBranches.current(project).mapNotNull { it.branch }.distinct()
+        branchChip.options = options
+        val chosen = filter.branch
+        if (chosen != null && chosen !in options) {
+            filter = filter.copy(branch = options.singleOrNull())
+            branchChip.set(filter.branch)
+        }
+        branchChip.isVisible = filter.scope == PipelineScope.PROJECT && options.isNotEmpty()
+    }
+
+    fun openLinkDialog() = LinkPipelinesDialog(project).show()
+
     fun markShownRead() = service.markPipelinesRead(shown.map { it.id }.toSet())
 
     val unreadShown: Int get() = shown.count { it.id in unread }
@@ -199,6 +228,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val now = java.time.Instant.now()
         list.compact = dev.pipedeck.application.settings.AppSettings.getInstance().state.compactList
         updateFacets(state.pipelines)
+        updateBranch()
         expandOnNewProblems(state.pipelines)
         val visible = state.pipelines
             .filter { filter.matches(it, attention, it.key.stableId in unread, now) }
@@ -247,8 +277,13 @@ class PipelinesPanel(private val project: Project) : Disposable {
             state.lastSuccess == null && state.failure == null -> "Loading…"
             state.lastSuccess == null -> "No data: see the message above"
             filter.scope == PipelineScope.FAVOURITES && attention.favourites.isEmpty() -> "No favourites yet. Click the star on a pipeline to pin it"
+            filter.scope == PipelineScope.PROJECT && attention.links.isEmpty() -> "No pipelines are linked to this project yet"
+            filter.branch != null && shown.isEmpty() -> "No linked pipeline is known to build ${filter.branch}"
             state.pipelines.isEmpty() -> "No pipelines are visible to this team (this is a valid empty result)"
             else -> "No pipelines match the active filters"
+        }
+        if (filter.scope == PipelineScope.PROJECT && shown.isEmpty() && state.lastSuccess != null) {
+            list.emptyText.appendLine("Link pipelines…", SimpleTextAttributes.LINK_ATTRIBUTES) { openLinkDialog() }
         }
         if (state.pipelines.isNotEmpty() && shown.isEmpty() && filter.isNarrowing) {
             list.emptyText.appendLine("Reset filters", SimpleTextAttributes.LINK_ATTRIBUTES) { reset() }
@@ -356,7 +391,13 @@ class PipelinesPanel(private val project: Project) : Disposable {
         if (r.view != null) service.toggleFavourite(r.view.key) else service.removeFavouriteById(r.missingId!!)
     }
 
-    private fun menu(r: Row): DefaultActionGroup? = if (r.isHeader) null else DefaultActionGroup().apply {
+    private fun linkAction(groupKey: String) =
+        if (service.isLinked(groupKey)) action("Unlink from This Project") { service.setLinked(groupKey, false) }
+        else action("Link to This Project") { service.setLinked(groupKey, true) }
+
+    private fun menu(r: Row): DefaultActionGroup? = if (r.isHeader) {
+        r.groupKey?.takeIf { grouping == RowGrouping.PIPELINE }?.let { DefaultActionGroup(linkAction(it)) }
+    } else DefaultActionGroup().apply {
         val v = r.view
         if (v == null) {
             add(action("Remove from Favourites") { togglePin(r) }); return@apply
@@ -367,6 +408,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         })
         add(action(if (service.isFavourite(v.key)) "Remove from Favourites" else "Add to Favourites") { togglePin(r) })
         add(action(if (service.isSubscribed(v.key)) "Unsubscribe" else "Subscribe") { service.toggleSubscribed(v.key) })
+        add(linkAction(PipelinePresentation.pipelineGroupKey(v)))
         add(action("Copy Pipeline Name") { CopyPasteManager.getInstance().setContents(StringSelection(v.key.displayName)) })
     }
 

@@ -84,6 +84,13 @@ class FakeCiProvider(
             val r = key("reports", vars)
             pipelines += FakePipeline(r, false, listOf(job(r, "generate", null, build(30, BuildStatus.SUCCEEDED, 55))))
         }
+        // One instance per branch, so "My branch" has something to match in demo mode.
+        listOf("main" to BuildStatus.SUCCEEDED, "feature/login" to BuildStatus.FAILED).forEachIndexed { i, (branch, st) ->
+            val w = key("web-portal", mapOf("branch" to JsonScalar.Str(branch)))
+            pipelines += FakePipeline(w, false, listOf(
+                job(w, "build", "CI", build(64 + i, st, 15L + 70 * i, 95), build(63 + i, BuildStatus.SUCCEEDED, 400L + 70 * i)),
+            ))
+        }
         // An instance group: one pipeline definition set per phase / pull request / environment.
         fun phase(p: String, pr: Int? = null, env: String? = null) = buildMap<String, JsonScalar> {
             put("phase", JsonScalar.Str(p))

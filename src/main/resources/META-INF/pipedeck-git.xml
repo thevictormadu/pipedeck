@@ -1,0 +1,2 @@
+<!-- Present only so PipeDeck can read Git roots/branches when the bundled Git plugin is enabled. -->
+<idea-plugin/>

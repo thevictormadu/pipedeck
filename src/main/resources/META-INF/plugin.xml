@@ -9,6 +9,7 @@
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
+    <depends optional="true" config-file="pipedeck-git.xml">Git4Idea</depends>
     <resource-bundle>messages.PipeDeckBundle</resource-bundle>
 
     <extensions defaultExtensionNs="com.intellij">

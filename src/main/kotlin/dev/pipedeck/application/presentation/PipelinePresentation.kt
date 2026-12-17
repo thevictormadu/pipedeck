@@ -69,6 +69,17 @@ object PipelinePresentation {
     fun pipelineGroupKey(v: PipelineView): String = v.key.let { k -> "${k.provider}|${k.serverIdentity}|${k.team}|${k.name}" }
 
     private val PHASE_KEYS = setOf("phase", "stage")
+    private val BRANCH_KEYS = setOf("branch", "git_branch", "branch_name")
+
+    fun isBranchKey(key: String) = key.lowercase() in BRANCH_KEYS
+
+    /**
+     * The branch a pipeline builds: a branch instance variable wins, otherwise the branch the user gave when linking
+     * the pipeline. Null when unknown, so "My branch" never guesses.
+     */
+    fun branchOf(v: PipelineView, links: Map<String, String>): String? =
+        v.key.instanceVars.entries.firstOrNull { isBranchKey(it.key) }?.value?.display
+            ?: links[pipelineGroupKey(v)]?.takeIf { it.isNotBlank() }
     private val PR_KEYS = setOf("pr", "pr_number", "pull_request", "pullrequest", "pull")
     private val ENV_KEYS = setOf("env", "environment", "target", "tier")
     private val PROD_VALUES = setOf("prod", "production", "prd", "live")
@@ -85,6 +96,7 @@ object PipelinePresentation {
         when {
             key in PHASE_KEYS -> InstanceTag(k, value.uppercase(), TagKind.PHASE)
             key in PR_KEYS -> InstanceTag(k, "PR #" + value.removePrefix("#"), TagKind.PR)
+            key in BRANCH_KEYS -> InstanceTag(k, value, TagKind.NEUTRAL)
             key in ENV_KEYS && value.lowercase() in PROD_VALUES -> InstanceTag(k, value.uppercase(), TagKind.PRODUCTION)
             key in ENV_KEYS -> InstanceTag(k, value, TagKind.NEUTRAL)
             else -> InstanceTag(k, "$k: $value", TagKind.NEUTRAL)

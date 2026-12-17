@@ -15,6 +15,8 @@ dependencies {
     intellijPlatform {
         // Compile and run against the locally installed Rider (see docs/compatibility.md).
         local(providers.gradleProperty("pipedeck.ideDir").orElse("/Applications/Rider.app"))
+        // Optional at runtime (see plugin.xml): current Git roots and branches for "My branch".
+        bundledPlugin("Git4Idea")
         testFramework(TestFrameworkType.Platform)
         pluginVerifier()
     }
