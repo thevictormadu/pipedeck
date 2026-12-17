@@ -4,6 +4,7 @@ import dev.pipedeck.application.monitor.PipelineView
 import dev.pipedeck.domain.model.BuildStatus
 import dev.pipedeck.domain.model.BuildSummary
 import dev.pipedeck.domain.model.JsonScalar
+import dev.pipedeck.domain.model.PipelineKey
 import dev.pipedeck.domain.model.PipelineSnapshot
 import dev.pipedeck.domain.model.PipelineSummary
 import java.time.Instant
@@ -89,6 +90,17 @@ object PipelinePresentation {
             else -> InstanceTag(k, "$k: $value", TagKind.NEUTRAL)
         }
     }.sortedBy { it.kind.ordinal }
+
+    /** Compact tab title: "checkout-api · CI · PR #40" instead of the raw "[phase:ci, pr:40]" display name. */
+    fun tabTitle(key: PipelineKey, maxChars: Int = 32): String {
+        val tags = instanceTags(key.instanceVars).map { it.text }
+        val full = (listOf(key.name) + tags).joinToString(" · ")
+        if (full.length <= maxChars) return full
+        val suffix = tags.joinToString(" · ")
+        val room = maxChars - suffix.length - 3
+        if (tags.isEmpty() || room < 8) return middleEllipsis(full) { it.length <= maxChars }
+        return middleEllipsis(key.name) { it.length <= room } + " · " + suffix
+    }
 
     /**
      * Shortens [text] by removing characters from the middle until [fits] accepts it, so both the prefix and the

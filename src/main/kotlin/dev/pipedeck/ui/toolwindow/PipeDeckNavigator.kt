@@ -6,6 +6,7 @@ import com.intellij.openapi.util.Key
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowManager
 import dev.pipedeck.application.monitor.PipeDeckService
+import dev.pipedeck.application.presentation.PipelinePresentation
 import dev.pipedeck.domain.model.BuildKey
 import dev.pipedeck.domain.model.PipelineKey
 import dev.pipedeck.ui.details.PipelineDetailPanel
@@ -33,7 +34,7 @@ class PipeDeckNavigator(private val project: Project) {
             return@withToolWindow
         }
         val panel = PipelineDetailPanel(project, key, jobName, buildId)
-        val content = cm.factory.createContent(panel.component, key.displayName, false)
+        val content = cm.factory.createContent(panel.component, PipelinePresentation.tabTitle(key), false)
         content.isCloseable = true
         content.description = "${key.team} / ${key.displayName}"
         content.putUserData(PIPELINE_KEY, key.stableId)

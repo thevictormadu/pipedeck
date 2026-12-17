@@ -26,3 +26,4 @@
 24. **Semantic instance chips.** phase/stage → upper-case (indigo), pr → "PR #n" (teal), prod-like env → upper-case (failure tint); other vars → "k: v". Text always carries the meaning; in the detail view chips sit on the line below the title.
 25. **Facet chips derived from instance vars** (max 3, ordered by frequency). PR-like keys and keys with >6 values offer Has/No; others list values. A facet that disappears drops its selection.
 26. **Recent-builds column at ≥900px** replaces the build dropdown (hover shows a logs icon). Skipped from the reference UI: pause/trigger/run (read-only plugin), Kubernetes/Helm menus, exclude-by-pattern toggles (hide failures), List/Tree toggle.
+27. **Detail tab titles use the short chips** ("checkout-api · CI · PR #40"), capped at 32 characters by shortening the name, never the chips; the tooltip keeps team / full name.

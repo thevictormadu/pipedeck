@@ -91,4 +91,13 @@ class PipelinePresentationTest {
         assertEquals(listOf(TagKind.PHASE, TagKind.PRODUCTION, TagKind.PR, TagKind.NEUTRAL), tags.map { it.kind })
         assertEquals(TagKind.NEUTRAL, PipelinePresentation.instanceTags(mapOf("env" to JsonScalar.Str("staging"))).single().kind)
     }
+
+    @Test
+    fun `tab title uses short chips and keeps them when the name is long`() {
+        fun key(name: String, vararg vars: Pair<String, JsonScalar>) = dev.pipedeck.domain.model.PipelineKey("fly", "srv", "t", null, name, mapOf(*vars))
+        assertEquals("checkout-api · CI · PR #40", PipelinePresentation.tabTitle(key("checkout-api", "phase" to JsonScalar.Str("ci"), "pr" to JsonScalar.Num("40"))))
+        assertEquals("api", PipelinePresentation.tabTitle(key("api")))
+        val long = PipelinePresentation.tabTitle(key("very-long-payments-checkout-service", "pr" to JsonScalar.Num("40")))
+        assertTrue(long, long.length <= 32 && long.endsWith(" · PR #40") && long.contains("…"))
+    }
 }
