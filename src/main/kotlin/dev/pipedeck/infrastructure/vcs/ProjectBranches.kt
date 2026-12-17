@@ -3,6 +3,9 @@ package dev.pipedeck.infrastructure.vcs
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
+import dev.pipedeck.domain.model.RepoRemote
+import dev.pipedeck.domain.model.RepoState
+import dev.pipedeck.domain.model.RepoUrls
 import git4idea.repo.GitRepository
 import git4idea.repo.GitRepositoryChangeListener
 import git4idea.repo.GitRepositoryManager
@@ -20,7 +23,10 @@ object ProjectBranches {
         runCatching { Class.forName("git4idea.repo.GitRepository", false, ProjectBranches::class.java.classLoader) }.isSuccess
     }
 
-    fun current(project: Project): List<RepoBranch> = if (gitEnabled) GitBranches.current(project) else emptyList()
+    fun current(project: Project): List<RepoBranch> = states(project).map { RepoBranch(it.rootPath, it.rootName, it.branch) }
+
+    /** Branch, HEAD, upstream and remotes of every Git root, sorted by path; empty without the Git plugin. */
+    fun states(project: Project): List<RepoState> = if (gitEnabled) GitBranches.states(project) else emptyList()
 
     /** Calls [onChange] on the EDT when a repository changes (checkout, new root, detached HEAD). */
     fun subscribe(project: Project, parent: Disposable, onChange: () -> Unit) {
@@ -31,10 +37,22 @@ object ProjectBranches {
 }
 
 private object GitBranches {
-    fun current(project: Project): List<RepoBranch> =
-        GitRepositoryManager.getInstance(project).repositories
-            .map { RepoBranch(it.root.path, it.root.name, it.currentBranchName) }
-            .sortedBy { it.rootPath }
+    fun states(project: Project): List<RepoState> =
+        GitRepositoryManager.getInstance(project).repositories.map { r ->
+            val branch = r.currentBranch
+            val tracked = branch?.findTrackedBranch(r)
+            val trackRemote = branch?.let { r.getBranchTrackInfo(it.name)?.remote }
+            RepoState(
+                rootPath = r.root.path,
+                rootName = r.root.name,
+                branch = branch?.name,
+                head = r.currentRevision,
+                upstream = tracked?.name,
+                upstreamHead = tracked?.let { r.branches.getHash(it)?.asString() },
+                upstreamRepo = trackRemote?.firstUrl?.let(RepoUrls::normalize),
+                remotes = r.remotes.map { RepoRemote(it.name, it.firstUrl?.let(RepoUrls::normalize)) }.sortedBy { it.name },
+            )
+        }.sortedBy { it.rootPath }
 
     fun subscribe(project: Project, parent: Disposable, onChange: () -> Unit) {
         project.messageBus.connect(parent).subscribe(GitRepository.GIT_REPO_CHANGE, GitRepositoryChangeListener { onChange() })

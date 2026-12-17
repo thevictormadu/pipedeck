@@ -129,3 +129,7 @@ Fly process counts per refresh stay bounded by the per-refresh job limits; real-
 | Not covered | Manual ZIP install via "Install Plugin from Disk" in a non-sandbox IDE (owner step); Windows/Linux. |
 
 Unit tests: 98.
+
+## PD-050 Git facts adapter (17 Dec 2026)
+`RepoTest` (pure): SSH/HTTPS/ssh://git:// remotes of one repository normalise to the same `RepoId`; tokens/users/ports/`.git`/`www.` removed; local paths, `file://` and Windows paths rejected; forks differ; monorepo sub-groups kept. Push state: PUSHED only when HEAD equals the upstream branch as last fetched; DIFFERS/NO_UPSTREAM/DETACHED/UNKNOWN otherwise. Change diff: multi-root (only the changed root reports), branch switch, detached HEAD (never "pushed"), commit-then-push, roots added/removed.
+Adapter (`ProjectBranches.states`) reads only public Git4Idea API (verifier clean on RD-262 and IU-263). Unit tests: 103.

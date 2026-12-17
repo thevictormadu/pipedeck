@@ -55,3 +55,9 @@ The plan and events API would give exact per-step status and logs, but `fly curl
 - Internal API usage removed so the verifier passes: the Git plugin check is done by class visibility, `ActionToolbar.setMinimumButtonSize`, and the banner action is added once.
 - Settings → Diagnostics → Copy Capability Report: versions and features; target, team names and custom paths only if the user opts in. Nothing is sent anywhere.
 - Version `0.1.0-beta.1`. Install docs are in `docs/install.md`. Not published to Marketplace.
+
+## 49. Commit correlation is candidate-only (Phase 2, owner decision 17 Dec 2026)
+`fly builds --json` has no input versions; build-to-version links are only available from the API (`/builds/ID/resources`), which needs `fly curl` (decision 47) or reading the token (decision 35). The owner chose neither. Consequences:
+- The only **exact** commit fact is "Concourse has detected commit X on resource R", from read-only `fly resource-versions -r P/R --json` (to be added to the allowlist with `resources`).
+- Builds of linked jobs after detection are shown as **possibly related** (timing + branch), never "your commit built/failed".
+- "My Commit" filter and "Your changes built" notifications (spec §7) are therefore not offered; "My Branch" and "My Project" remain. Revisit if an approved exact source appears.
