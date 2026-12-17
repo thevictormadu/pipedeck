@@ -92,13 +92,14 @@ class WorkloadMonitor(
             routes = if (opt.services != null && opt.routes != null) WorkloadRules.routes(d, opt.services, opt.routes) else null,
             leases = if (pods != null && opt.leases != null) WorkloadRules.leases(pods, opt.leases) else null,
             unavailable = unavailable,
+            unsupported = KubeResource.entries.filter { "${b.context}|${b.namespace}|${it.name}" in unsupported }.toSet(),
         )
     }
 
     internal data class Optional(
         val services: List<ServiceInfo>?,
         val routes: List<RouteInfo>?,
-        val leases: List<Triple<String, String, Instant?>>?,
+        val leases: List<RawLease>?,
         val failures: Map<KubeResource, KubeFailure>,
     )
 

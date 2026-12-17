@@ -184,6 +184,73 @@ class WorkloadStatusTest {
         assertEquals(listOf("web-leader"), WorkloadRules.leases(pods, leases).map { it.name })
     }
 
+    @Test fun routeStatusPathsAndGatewaysAndLeaseRenewalAreRead() {
+        val r = KubeParse.routes(json(list(
+            """{"metadata":{"name":"ok"},"spec":{"parentRefs":[{"name":"public-gw"}],"hostnames":["web.example.test"],
+               "rules":[{"matches":[{"path":{"type":"PathPrefix","value":"/api"}},{"path":{"type":"Exact","value":"/health"}}],"backendRefs":[{"name":"web-svc"}]}]},
+               "status":{"parents":[{"parentRef":{"name":"public-gw"},"conditions":[{"type":"Accepted","status":"True"},{"type":"ResolvedRefs","status":"True"}]}]}}""",
+            """{"metadata":{"name":"bad"},"spec":{"rules":[{"backendRefs":[{"name":"web-svc"}]}]},
+               "status":{"parents":[{"conditions":[{"type":"Accepted","status":"True"},{"type":"ResolvedRefs","status":"False","reason":"BackendNotFound","message":"Service web-svc2 not found"}]}]}}""",
+        )), "team-a")
+        assertEquals(listOf("/api/*", "/health"), r[0].paths)
+        assertEquals(listOf("public-gw"), r[0].gateways)
+        assertEquals(true to true, r[0].accepted to r[0].resolved)
+        assertNull(r[0].problem)
+        assertEquals(false, r[1].resolved)
+        assertEquals("ResolvedRefs: BackendNotFound — Service web-svc2 not found", r[1].problem)
+
+        val raw = KubeParse.leases(json(list("""{"metadata":{"name":"l"},"spec":{"holderIdentity":"web-new-a","leaseDurationSeconds":15,"renewTime":"2026-12-17T11:59:30.000000Z"}}""")))
+        val lease = WorkloadRules.leases(KubeParse.pods(json(list(pod("web-new-a", "web-new")))), raw).single()
+        assertEquals(15, lease.durationSeconds)
+        assertFalse(lease.overdue(Instant.parse("2026-12-17T11:59:40Z")))
+        assertTrue(lease.overdue(now))
+    }
+
+    @Test fun referencedConfigMapsComeFromEnvEnvFromAndVolumesOnly() {
+        val spec = json("""{"initContainers":[{"name":"init","envFrom":[{"configMapRef":{"name":"boot"}}]}],
+            "containers":[{"name":"app","envFrom":[{"configMapRef":{"name":"app-config"}},{"secretRef":{"name":"creds"}}],
+              "env":[{"name":"LOG_LEVEL","valueFrom":{"configMapKeyRef":{"name":"app-config","key":"level"}}},
+                     {"name":"FLAG","valueFrom":{"configMapKeyRef":{"name":"flags","key":"f","optional":true}}},
+                     {"name":"PW","valueFrom":{"secretKeyRef":{"name":"creds","key":"pw"}}},{"name":"PLAIN","value":"x"}]}],
+            "volumes":[{"name":"cfg","configMap":{"name":"files"}},{"name":"all","projected":{"sources":[{"configMap":{"name":"app-config"}},{"secret":{"name":"creds"}}]}},
+                       {"name":"bad","configMap":{"name":"--all"}}]}""")
+        val refs = KubeParse.configMapRefs(spec)
+        assertEquals(listOf("boot", "app-config", "flags", "files"), refs.map { it.name })
+        assertEquals(listOf("envFrom app", "env app: LOG_LEVEL", "volume all"), refs[1].usages)
+        assertTrue(refs.single { it.name == "flags" }.optional)
+        assertFalse(refs.single { it.name == "app-config" }.optional)
+        assertEquals(emptyList<ConfigMapRef>(), KubeParse.deployment(json(deployment()))!!.configMaps)
+    }
+
+    @Test fun configMapsAreReadByNameAndRenderedAsExactReadOnlyYaml() = runBlocking {
+        val (runner, _) = monitor { a ->
+            if ("app-config" in a) ok("""{"metadata":{"name":"app-config","resourceVersion":"42"},"immutable":true,
+                "data":{"level":"info","application.yaml":"server:\n  port: 8080\n","script.sh":"echo a\necho b","odd key":"a\"b","indented":"  x\ny\n","blank":"a\n\n"},
+                "binaryData":{"cert.der":"AAECAw=="}}""")
+            else err("Error from server (NotFound): configmaps \"gone\" not found")
+        }
+        val cli = KubectlCli(runner) { kubectl.toString() }
+        val cm = (WorkloadConfigMaps.load(cli, binding.scope, "app-config") as KubeCall.Ok).value
+        assertEquals(listOf("--context", "dev-eks", "--namespace", "team-a", KubectlCli.TIMEOUT_FLAG, "get", "configmaps", "app-config", "-o", "json"), runner.calls.single())
+        assertEquals(mapOf("cert.der" to 4), cm.binary)
+        val text = WorkloadConfigMaps.render(cm, binding.scope, now, listOf("envFrom app"))
+        assertTrue(text, text.startsWith("# ConfigMap app-config · team-a · dev-eks\n# Read-only copy read 2026-12-17T12:00:00Z (resourceVersion 42) · immutable."))
+        assertTrue(text, text.contains("# Used by the Deployment as: envFrom app\n"))
+        assertTrue(text, text.contains("  application.yaml: |\n    server:\n      port: 8080\n"))
+        assertTrue(text, text.contains("  blank: |+\n    a\n\n"))
+        assertTrue(text, text.contains("  indented: |2\n      x\n    y\n"))
+        assertTrue(text, text.contains("  level: \"info\"\n"))
+        assertTrue(text, text.contains("  \"odd key\": \"a\\\"b\"\n"))
+        assertTrue(text, text.contains("  script.sh: |-\n    echo a\n    echo b\n"))
+        assertTrue(text, text.contains("binaryData:  # contents not shown\n  cert.der: \"<4 bytes>\"\n"))
+        assertFalse("never base64 contents", text.contains("AAECAw"))
+
+        val gone = WorkloadConfigMaps.load(cli, binding.scope, "gone") as KubeCall.Failed
+        assertEquals("ConfigMap gone does not exist in team-a", gone.failure.message)
+        assertTrue(WorkloadConfigMaps.load(cli, binding.scope, "--all-namespaces") is KubeCall.Failed)
+        assertEquals(2, runner.calls.size)
+    }
+
     // ---- fetching through kubectl ----------------------------------------------------------------------------------
 
     private val kubectl = Files.createTempDirectory("kbin").resolve("kubectl").also { Files.createFile(it); it.toFile().setExecutable(true) }

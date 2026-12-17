@@ -70,6 +70,7 @@ class KubeSafetyAuditTest {
         WorkloadEvents.load(cli, EventScope.Pod(binding, "web-1", "web-1-uid"), now)
         cli.logs(binding.scope, KubeLogRequest("web-1", "app", previous = false, follow = true, tail = 1000, timestamps = true)).toList()
         cli.logs(binding.scope, KubeLogRequest("web-1", "app", previous = true, follow = false, tail = 1000)).toList()
+        WorkloadConfigMaps.load(cli, binding.scope, "app-config")
 
         val calls = rec.calls.toList()
         val verbs = calls.map { a -> a.first { !it.startsWith("-") && it != "dev-eks" && it != "team-a" && it != "team-b" } }.toSet()
@@ -83,6 +84,7 @@ class KubeSafetyAuditTest {
                 assertEquals("$a", listOf("--context", "dev-eks", "--namespace"), a.take(3))
                 assertTrue("$a", a[3] == "team-a" || a[3] == "team-b")
             }
+            if ("configmaps" in a) assertEquals("ConfigMaps are read by name only: $a", "app-config", a[a.indexOf("configmaps") + 1])
             if ("config" in a) assertEquals(listOf("config", "get-contexts", "-o", "name"), a)
         }
         // Every non-streaming cluster call is bounded by a request timeout; only a followed log stream is not.

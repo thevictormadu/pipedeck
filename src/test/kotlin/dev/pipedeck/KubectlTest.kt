@@ -39,6 +39,7 @@ class KubectlTest {
             s + listOf("get", "pods", "-o", "yaml"), s + listOf("get", "pods", "--all-namespaces", "-o", "json"),
             s + listOf("get", "pods", "-w", "-o", "json"), s + listOf("logs", "p", "-f", "--since=1h"),
             s + listOf("get", "pods", "--raw", "/api"),
+            s + listOf("get", "configmaps", "--selector=app=web", "-o", "json"), // ConfigMaps only by name
             listOf("get", "pods", "-o", "json"), // no explicit scope
             listOf("--context", "dev-eks", "get", "pods", "-o", "json"), // no namespace
             listOf("config", "use-context", "dev-eks"), listOf("config", "set-context", "--current", "--namespace=x"),
@@ -51,7 +52,7 @@ class KubectlTest {
             listOf("version", "--client", "-o", "json"), listOf("config", "get-contexts", "-o", "name"),
             listOf("--context", "arn:aws:eks:eu-west-1:1:cluster/x", KubectlCli.TIMEOUT_FLAG, "version", "-o", "json"),
             s + listOf("get", "deployments", "-o", "json"), s + listOf("get", "deployments", "web", "-o", "json"),
-            s + listOf("get", "leases.coordination.k8s.io", "-o", "json"),
+            s + listOf("get", "leases.coordination.k8s.io", "-o", "json"), s + listOf("get", "configmaps", "app-config", "-o", "json"),
             s + listOf("logs", "web-7d9-abc", "-c", "app", "--tail=200", "--follow"), s + listOf("logs", "web-7d9-abc", "-c", "app", "--previous"),
         )) assertTrue("$args", KubeReadOnly.allows(args))
 
@@ -77,7 +78,7 @@ class KubectlTest {
         assertTrue(report.usable)
         assertEquals(KubeAccess.Outcome.Allowed(2), report.resources[KubeResource.PODS])
         val gets = runner.calls.filter { "get" in it.args }
-        assertEquals(KubeResource.entries.size, gets.size)
+        assertEquals("ConfigMaps are never listed", KubeResource.entries.count { !it.byNameOnly }, gets.size)
         for (c in gets) assertEquals(listOf("--context", "dev-eks", "--namespace", "team-a"), c.args.take(4))
         val path = runner.calls.first().env.getValue("PATH").split(File.pathSeparator)
         assertEquals(fakeKubectl.parent.toString(), path.first())

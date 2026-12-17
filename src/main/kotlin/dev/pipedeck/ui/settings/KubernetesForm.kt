@@ -53,7 +53,7 @@ internal class KubernetesForm(private val s: AppSettings.State) {
             row {
                 comment(
                     maxLineLength = MAX_LINE_LENGTH_WORD_WRAP,
-                    comment = "Read-only: PipeDeck runs only <code>kubectl get</code> (Deployments, ReplicaSets, Pods, Events, Services, HTTPRoutes, Leases), " +
+                    comment = "Read-only: PipeDeck runs only <code>kubectl get</code> (Deployments, ReplicaSets, Pods, Events, Services, HTTPRoutes, Leases, and by name the ConfigMaps a linked Deployment references), " +
                         "<code>logs</code> and <code>version</code>, always with <code>--context</code> and <code>--namespace</code>. " +
                         "It never switches or edits your kubeconfig, reads Secrets, runs <code>exec</code> or changes anything in the cluster.",
                 )

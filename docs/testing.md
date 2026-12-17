@@ -218,3 +218,16 @@ Manual (owner): with Kubernetes on, click the bell on a RUNTIME card. Scale the 
 - Polling budget over 10 virtual minutes (75 reads with the tab open, 30 with background watching, 75 with both).
 
 Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit tests.
+
+## Traffic, leader and config (decision 71)
+- `WorkloadStatusTest`:
+  - route paths, Gateways, Accepted/ResolvedRefs and the problem text;
+  - lease duration and the overdue rule;
+  - ConfigMap references from env, envFrom, volumes, projected volumes and init containers. Secrets are ignored, optional is detected, invalid names are dropped;
+  - a ConfigMap is read by name with explicit scope and rendered as exact YAML: block scalars with strip/clip/keep chomping and an indentation indicator, quoted odd keys, binaryData size only and never base64;
+  - not-found message; a flag-like name never starts a process.
+- `KubectlTest`: ConfigMaps by name are allowed; a ConfigMap list or selector is refused. Check Access never lists them.
+- `KubeSafetyAuditTest`: the whole-session audit now covers ConfigMaps (by name only).
+- Smoke workloads PNG shows TRAFFIC, LEADER and CONFIG.
+
+178 unit tests.

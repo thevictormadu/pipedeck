@@ -49,7 +49,7 @@ or `config set-*` were run, and no Secrets or ConfigMaps were read. Raw output w
 - `--context C --namespace N --request-timeout=Ns get {deployments|replicasets|pods|events|services|httproutes.gateway.networking.k8s.io|leases.coordination.k8s.io} [NAME | --selector=k=v,…] -o json`.
   `--selector` is equality-only (`k=v` pairs of label-safe characters), only for lists, never combined with a name (PD-062 narrows ReplicaSets and Pods to the Deployment's `matchLabels`).
 - `--context C --namespace N … logs POD [-c CONTAINER] [--tail=N] [--previous] [--follow] [--timestamps]`.
-- Everything else is refused: other verbs, other resource types (Secrets, ConfigMaps), `-A`, `-w`, `--raw`, `-o yaml`,
+- ConfigMaps only by name (decision 71). Everything else is refused: other verbs, other resource types (Secrets), `-A`, `-w`, `--raw`, `-o yaml`,
   `--kubeconfig`, missing context or namespace, names that look like flags.
 
 ## PD-062 live status reads (decision 59)

@@ -44,6 +44,8 @@ internal object WorkloadCard {
         /** Health notifications for this link (PD-066): current state and toggle. */
         val watched: Boolean = false,
         val toggleWatched: () -> Unit = {},
+        /** Open a referenced ConfigMap in a read-only editor tab. */
+        val configMap: (ConfigMapRef) -> Unit = {},
     )
 
     fun build(
@@ -71,7 +73,10 @@ internal object WorkloadCard {
 
         if (snapshot != null) notices(snapshot, ci, actions).forEach { card.add(it) }
         if (snapshot?.pods != null) pods(snapshot, podsExpanded, now, actions).forEach { card.add(it) }
-        if (d != null) extras(snapshot).forEach { card.add(it) }
+        if (d != null) {
+            extras(snapshot).forEach { card.add(it) }
+            sections(snapshot, now, actions).forEach { card.add(it) }
+        }
         return card
     }
 
@@ -132,6 +137,7 @@ internal object WorkloadCard {
             out += notice(AllIcons.General.Warning, "${c.type}: ${c.status}" + (c.reason?.let { " · $it" } ?: "") + (c.message?.let { " — $it" } ?: ""))
         }
         for ((r, f) in s.unavailable.toSortedMap()) {
+            if (r in SECTION_RESOURCES) continue
             if (r in KubeAccess.REQUIRED) out += failure(f, "${r.label} could not be read, so pods are not shown", actions, error = false)
             else out += muted("${r.label} not shown: ${f.kind.title.lowercase()}.")
         }
@@ -235,11 +241,90 @@ internal object WorkloadCard {
             val digest = when (ds.size) { 0 -> ""; 1 -> " @ ${ds.single().take(19)}…"; else -> " · ${ds.size} different digests running" }
             out += muted("$container: ${image.substringAfterLast('/')}$digest", tooltip = esc(image) + ds.joinToString("") { "<br>" + esc(it) })
         }
-        s.routes?.forEach { r ->
-            out += muted("Route ${r.name}: ${r.hostnames.ifEmpty { listOf("(no hostname)") }.joinToString(", ")} → ${r.services.joinToString(", ")}")
-        }
-        s.leases?.forEach { l -> out += muted("Lease ${l.name} held by ${l.pod}") }
         return out
+    }
+
+    /** Shown in their own sections instead of the generic "not shown" notices. */
+    private val SECTION_RESOURCES = setOf(KubeResource.HTTPROUTES, KubeResource.SERVICES, KubeResource.LEASES)
+
+    /** TRAFFIC (HTTPRoutes), LEADER (Leases) and CONFIG (referenced ConfigMaps), each with an explicit empty/unavailable state. */
+    private fun sections(s: WorkloadSnapshot, now: Instant, actions: Actions): List<JComponent> {
+        val out = mutableListOf<JComponent>()
+        out += sectionTitle("TRAFFIC", "HTTPRoutes (Gateway API) whose backends are Services selecting this Deployment's pods")
+        val routes = s.routes
+        when {
+            KubeResource.HTTPROUTES in s.unsupported -> out += muted("This cluster has no Gateway API HTTPRoutes.")
+            s.unavailable[KubeResource.HTTPROUTES] != null -> out += muted("HTTPRoutes not shown: ${s.unavailable.getValue(KubeResource.HTTPROUTES).kind.title.lowercase()}.")
+            s.unavailable[KubeResource.SERVICES] != null -> out += muted("HTTPRoutes found, but Services could not be read to match them: ${s.unavailable.getValue(KubeResource.SERVICES).kind.title.lowercase()}.")
+            routes == null -> out += muted("Not read yet.")
+            routes.isEmpty() -> out += muted("No HTTPRoute sends traffic to this Deployment.")
+            else -> routes.forEach { out += route(it) }
+        }
+        out += sectionTitle("LEADER", "Leases (leader election) held by this Deployment's pods")
+        val leases = s.leases
+        when {
+            KubeResource.LEASES in s.unsupported -> out += muted("This cluster has no Leases.")
+            s.unavailable[KubeResource.LEASES] != null -> out += muted("Leases not shown: ${s.unavailable.getValue(KubeResource.LEASES).kind.title.lowercase()}.")
+            leases == null && s.pods == null -> out += muted("Pods are needed to match Lease holders.")
+            leases == null -> out += muted("Not read yet.")
+            leases.isEmpty() -> out += muted("No pod of this Deployment holds a Lease.")
+            else -> leases.forEach { l ->
+                val renewed = l.renewed?.let { "renewed ${WorkloadRules.age(it, now)} ago" } ?: "never renewed"
+                val text = "${l.name} · held by ${l.pod} · $renewed" + (l.durationSeconds?.let { " (lease ${it}s)" } ?: "")
+                out += if (l.overdue(now)) notice(AllIcons.General.Warning, "$text — renewal overdue, leadership may move")
+                else muted(text, tooltip = esc("Holder identity ${l.holder}"))
+            }
+        }
+        out += sectionTitle("CONFIG", "ConfigMaps referenced by the pod template (env, envFrom, volumes)")
+        val refs = s.deployment?.configMaps.orEmpty()
+        if (refs.isEmpty()) out += muted("The pod template references no ConfigMaps.")
+        refs.forEach { ref ->
+            val link = ActionLink(ref.name) { actions.configMap(ref) }.apply {
+                font = smallFont()
+                setIcon(AllIcons.FileTypes.Yaml, false)
+                toolTipText = "<html>Open a read-only copy with its values in the editor<br>${ref.usages.joinToString("<br>") { esc(it) }}</html>"
+            }
+            val usage = JBLabel(ref.usages.joinToString(", ") + if (ref.optional) " · optional" else "").apply {
+                font = smallFont(); foreground = UIUtil.getContextHelpForeground()
+            }
+            out += flow(link, usage).apply { border = JBUI.Borders.emptyTop(2) }
+        }
+        return out
+    }
+
+    private fun sectionTitle(text: String, tooltip: String): JComponent = JBLabel(text).apply {
+        font = smallFont().deriveFont(java.awt.Font.BOLD)
+        foreground = UIUtil.getContextHelpForeground()
+        border = JBUI.Borders.emptyTop(8)
+        toolTipText = tooltip
+        alignmentX = 0f
+    }
+
+    private fun route(r: RouteInfo): JComponent {
+        val status = when {
+            r.problem != null -> JBLabel(r.problem, AllIcons.General.Warning, javax.swing.SwingConstants.LEFT)
+            r.accepted == true && r.resolved != false -> JBLabel("Accepted", AllIcons.General.InspectionsOK, javax.swing.SwingConstants.LEFT)
+            else -> JBLabel("status not reported")
+        }.apply { font = smallFont(); foreground = UIUtil.getContextHelpForeground() }
+        val path = r.paths.firstOrNull()?.removeSuffix("*")?.takeIf { it.startsWith("/") } ?: "/"
+        val hosts = r.hostnames.map { h ->
+            if (h.startsWith("*")) JBLabel(h).apply { font = smallFont() } as JComponent
+            else ActionLink(h) { com.intellij.ide.BrowserUtil.browse("https://$h$path") }.apply {
+                font = smallFont(); toolTipText = "Open https://$h$path in the browser"
+            }
+        }.ifEmpty { listOf(JBLabel("(any hostname)").apply { font = smallFont() }) }
+        val detail = listOfNotNull(
+            "→ " + r.services.joinToString(", "),
+            r.paths.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "paths "),
+            r.gateways.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "via "),
+        ).joinToString(" · ")
+        return JPanel(VerticalLayout(0)).apply {
+            isOpaque = false; alignmentX = 0f
+            border = JBUI.Borders.emptyTop(2)
+            add(flow(JBLabel(r.name, AllIcons.General.Web, javax.swing.SwingConstants.LEFT).apply { font = smallFont() }, status))
+            add(flow(*hosts.toTypedArray()).apply { border = JBUI.Borders.emptyLeft(20) })
+            add(muted(detail).apply { border = JBUI.Borders.empty(0, 20, 0, 0) })
+        }
     }
 
     private fun failure(f: KubeFailure, prefix: String?, actions: Actions, error: Boolean): JComponent {

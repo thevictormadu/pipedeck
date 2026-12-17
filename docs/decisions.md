@@ -195,3 +195,20 @@ The plan and events API would give exact per-step status and logs, but `fly curl
 - Accepted as is for a single developer's dev namespace. Neither the events refresh nor the ReplicaSet size is reduced for now; to revisit if feedback shows load concerns.
 - The Settings text now lists Services among the read resources.
 - Packaging and publishing wait for the owner's approval. `buildPlugin` already produces the zip.
+
+## 71. TRAFFIC, LEADER and CONFIG on RUNTIME cards; ConfigMap values (owner request)
+- Each RUNTIME card has three sections, each with an explicit state for: none found, not allowed, not on this cluster, or not read yet.
+  - TRAFFIC: HTTPRoutes whose backends are this Deployment's Services. Shows:
+    - Accepted/ResolvedRefs status from the route's parent Gateways (the reason and message when False);
+    - hostnames as links that open in the browser with the first path (wildcard hosts are not links);
+    - path matches, backend Services and Gateways.
+  - LEADER: Leases held by this Deployment's pods. Shows the holder pod, when it last renewed, and the lease duration, with a warning when renewal is overdue.
+  - CONFIG: ConfigMaps referenced by the pod template (env `configMapKeyRef`, `envFrom`, `configMap` and projected volumes, including init containers), with how each is used and whether it is optional. Taken from the Deployment already read, so no extra reads.
+- **ConfigMaps (owner chose full values).** This supersedes the ConfigMap exclusion in decision 56.
+  - `get configmaps NAME -o json` is allowlisted by name only. Listing ConfigMaps, or using a selector, is refused (`KubeResource.byNameOnly`), and Check Access does not list them.
+  - A read happens only when the user clicks a ConfigMap. The result opens in a read-only YAML editor tab:
+    - a header gives where and when it was read, the resourceVersion, how the Deployment uses it, and a note that values may be sensitive;
+    - multi-line values use block scalars with exact chomping; single-line values are JSON-quoted;
+    - binaryData shows only key and size.
+  - Values are not cached, stored or logged. Reopening reads the ConfigMap again and replaces the tab.
+  - Secrets remain refused.

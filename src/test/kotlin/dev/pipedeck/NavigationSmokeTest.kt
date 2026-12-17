@@ -93,14 +93,17 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         val now = java.time.Instant.now()
         val b = dev.pipedeck.application.workload.WorkloadBinding("b", "g", "deploy-dev", "dev", "dev-eks", "team-a", "web", null, "uid", now)
         val dep = dev.pipedeck.application.workload.DeploymentStatus("web", "uid", 4, 4, 3, 3, 3, 3, 0, "7", false,
-            mapOf("app" to "web"), false, mapOf("app" to "web"), mapOf("web" to "registry.example/web:1.4.2"), emptyList())
+            mapOf("app" to "web"), false, mapOf("app" to "web"), mapOf("web" to "registry.example/web:1.4.2"), emptyList(),
+            listOf(dev.pipedeck.application.workload.ConfigMapRef("web-config", listOf("envFrom web", "volume cfg"), false)))
         fun c(name: String = "web", ready: Boolean = true, reason: String? = null, restarts: Int = 0) =
             dev.pipedeck.application.workload.ContainerInfo(name, "registry.example/web:1.4.2", "sha256:" + "ab12".repeat(16), ready, restarts,
                 if (reason == null) "running" else "waiting", reason, null, if (restarts > 0) "Error" else null, if (restarts > 0) 1 else null, null)
         fun pod(n: String, current: Boolean = true, vararg cs: dev.pipedeck.application.workload.ContainerInfo) =
             dev.pipedeck.application.workload.PodInfo(n, n, "rs", "web-7", mapOf("app" to "web"), "Running", cs.toList().ifEmpty { listOf(c()) },
                 now.minusSeconds(3600), false, "node-1", current)
-        val ready = dev.pipedeck.application.workload.WorkloadSnapshot(b, now, dep, emptyList(), listOf(pod("web-7-a"), pod("web-7-b"), pod("web-7-c")))
+        val ready = dev.pipedeck.application.workload.WorkloadSnapshot(b, now, dep, emptyList(), listOf(pod("web-7-a"), pod("web-7-b"), pod("web-7-c")),
+            routes = listOf(dev.pipedeck.application.workload.RouteInfo("web", listOf("web.dev.example.test"), listOf("web-svc"), listOf("/api/*"), listOf("public-gw"), true, true)),
+            leases = listOf(dev.pipedeck.application.workload.LeaseInfo("web-leader", "web-7-a_1", "web-7-a", now.minusSeconds(5), 15)))
         val rolling = ready.copy(deployment = dep.copy(updated = 1, conditions = listOf(dev.pipedeck.application.workload.DeploymentCondition("Progressing", "True", "ReplicaSetUpdated", null, now))),
             pods = listOf(pod("web-8-a"), pod("web-7-b", false), pod("web-7-c", false)))
         val degraded = ready.copy(deployment = dep.copy(ready = 2, available = 2, unavailable = 1),

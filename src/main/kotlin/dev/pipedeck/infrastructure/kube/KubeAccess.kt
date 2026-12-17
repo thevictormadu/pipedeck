@@ -34,7 +34,7 @@ object KubeAccess {
             return Report(scope, server, emptyMap())
         }
         val results = coroutineScope {
-            KubeResource.entries.map { r ->
+            KubeResource.entries.filterNot { it.byNameOnly }.map { r ->
                 async {
                     r to when (val c = cli.get(scope, r)) {
                         is KubeCall.Ok -> Outcome.Allowed(c.value.getAsJsonArray("items")?.size() ?: 0)

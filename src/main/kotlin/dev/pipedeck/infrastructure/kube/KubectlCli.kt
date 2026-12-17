@@ -49,7 +49,8 @@ data class KubeScope(val context: String, val namespace: String) {
 }
 
 /** The only resource types PipeDeck reads. Secrets, ConfigMaps and anything else are never requested. */
-enum class KubeResource(val arg: String, val label: String) {
+/** [byNameOnly]: read one object by name, never listed (ConfigMaps the Deployment references, owner decision 71). */
+enum class KubeResource(val arg: String, val label: String, val byNameOnly: Boolean = false) {
     DEPLOYMENTS("deployments", "Deployments"),
     REPLICASETS("replicasets", "ReplicaSets"),
     PODS("pods", "Pods"),
@@ -57,6 +58,7 @@ enum class KubeResource(val arg: String, val label: String) {
     SERVICES("services", "Services"),
     HTTPROUTES("httproutes.gateway.networking.k8s.io", "HTTPRoutes"),
     LEASES("leases.coordination.k8s.io", "Leases"),
+    CONFIGMAPS("configmaps", "ConfigMaps", byNameOnly = true),
 }
 
 enum class KubeFailureKind(val title: String) {
@@ -130,6 +132,7 @@ object KubeErrors {
  */
 internal object KubeReadOnly {
     private val RESOURCES = KubeResource.entries.map { it.arg }.toSet()
+    private val BY_NAME_ONLY = KubeResource.entries.filter { it.byNameOnly }.map { it.arg }.toSet()
 
     fun allows(args: List<String>): Boolean {
         var i = 0
@@ -155,7 +158,9 @@ internal object KubeReadOnly {
 
     private fun getArgs(a: List<String>): Boolean {
         if (a.isEmpty() || a[0] !in RESOURCES) return false
-        var tail = if (a.size >= 2 && !a[1].startsWith("-")) { if (!KubeScope.validName(a[1])) return false; a.drop(2) } else a.drop(1)
+        val named = a.size >= 2 && !a[1].startsWith("-")
+        if (a[0] in BY_NAME_ONLY && !named) return false
+        var tail = if (named) { if (!KubeScope.validName(a[1])) return false; a.drop(2) } else a.drop(1)
         tail.firstOrNull()?.takeIf { it.startsWith("--selector=") }?.let { sel ->
             if (a.size >= 2 && !a[1].startsWith("-")) return false
             if (!KubeScope.validSelector(sel.removePrefix("--selector="))) return false

@@ -5,6 +5,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import dev.pipedeck.infrastructure.kube.KubeFailure
 import dev.pipedeck.infrastructure.kube.KubeResource
+import dev.pipedeck.infrastructure.kube.KubeScope
 import java.time.Duration
 import java.time.Instant
 
@@ -37,6 +38,8 @@ data class DeploymentStatus(
     val templateLabels: Map<String, String>,
     val images: Map<String, String>,
     val conditions: List<DeploymentCondition>,
+    /** ConfigMaps the pod template references (env, envFrom, volumes), in first-use order. */
+    val configMaps: List<ConfigMapRef> = emptyList(),
 ) {
     fun condition(type: String) = conditions.firstOrNull { it.type == type }
 }
@@ -105,9 +108,30 @@ data class PodInfo(
 /** A Service whose selector matches the Deployment's pod template, so traffic to it reaches these pods. */
 data class ServiceInfo(val name: String, val selector: Map<String, String>)
 
-data class RouteInfo(val name: String, val hostnames: List<String>, val services: List<String>)
+/** How the pod template uses a ConfigMap, e.g. "envFrom app", "env app: LOG_LEVEL", "volume config". */
+data class ConfigMapRef(val name: String, val usages: List<String>, val optional: Boolean)
 
-data class LeaseInfo(val name: String, val holder: String, val pod: String, val renewed: Instant?)
+/**
+ * An HTTPRoute sending traffic to this workload's Services. [accepted]/[resolved] come from the route's status
+ * (any parent Gateway reporting False wins; null when no Gateway reported); [problem] is that condition's reason/message.
+ */
+data class RouteInfo(
+    val name: String,
+    val hostnames: List<String>,
+    val services: List<String>,
+    val paths: List<String> = emptyList(),
+    val gateways: List<String> = emptyList(),
+    val accepted: Boolean? = null,
+    val resolved: Boolean? = null,
+    val problem: String? = null,
+)
+
+data class LeaseInfo(val name: String, val holder: String, val pod: String, val renewed: Instant?, val durationSeconds: Int? = null) {
+    /** The holder has not renewed within the lease duration: leadership may be about to move. */
+    fun overdue(now: Instant): Boolean = renewed != null && durationSeconds != null && renewed.plusSeconds(durationSeconds.toLong()).isBefore(now)
+}
+
+data class RawLease(val name: String, val holder: String, val renewed: Instant?, val durationSeconds: Int?)
 
 /** One observation of a bound workload. [failure] means the Deployment itself could not be read. */
 data class WorkloadSnapshot(
@@ -120,6 +144,8 @@ data class WorkloadSnapshot(
     val routes: List<RouteInfo>? = null,
     val leases: List<LeaseInfo>? = null,
     val failure: KubeFailure? = null,
+    /** Optional resource types this cluster does not have (e.g. no Gateway API). */
+    val unsupported: Set<KubeResource> = emptySet(),
     /** Reads that failed without hiding the Deployment (e.g. pods forbidden); shown, never treated as empty. */
     val unavailable: Map<KubeResource, KubeFailure> = emptyMap(),
 ) {
@@ -160,6 +186,7 @@ object KubeParse {
                 val type = c.str("type") ?: return@mapNotNull null
                 DeploymentCondition(type, c.str("status") ?: "Unknown", c.str("reason"), c.str("message"), c.time("lastUpdateTime") ?: c.time("lastTransitionTime"))
             },
+            configMaps = configMapRefs(template?.obj("spec")),
         )
     }.getOrNull()
 
@@ -217,14 +244,52 @@ object KubeParse {
         val services = spec?.arr("rules").objects().flatMap { it.arr("backendRefs").objects() }
             .filter { (it.str("kind") ?: "Service") == "Service" && (it.str("group") ?: "").isEmpty() && (it.str("namespace") ?: namespace) == namespace }
             .mapNotNull { it.str("name") }.distinct()
-        RouteInfo(name, spec?.arr("hostnames")?.mapNotNull { runCatching { it.asString }.getOrNull() }.orEmpty(), services)
+        val rules = spec?.arr("rules").objects()
+        val paths = rules.flatMap { it.arr("matches").objects() }.mapNotNull { m ->
+            m.obj("path")?.let { p -> (p.str("value") ?: "/") + if (p.str("type") == "Exact") "" else if ((p.str("value") ?: "/").endsWith("/")) "*" else "/*" }
+        }.distinct()
+        val parents = o.obj("status")?.arr("parents").objects()
+        fun cond(type: String): List<JsonObject> = parents.flatMap { it.arr("conditions").objects() }.filter { it.str("type") == type }
+        fun state(type: String): Boolean? = cond(type).takeIf { it.isNotEmpty() }?.let { cs -> cs.none { it.str("status") == "False" } && cs.any { it.str("status") == "True" } }
+        val bad = (cond("Accepted") + cond("ResolvedRefs")).firstOrNull { it.str("status") == "False" }
+        RouteInfo(
+            name, spec?.arr("hostnames")?.mapNotNull { runCatching { it.asString }.getOrNull() }.orEmpty(), services,
+            paths = paths,
+            gateways = spec?.arr("parentRefs").objects().mapNotNull { it.str("name") }.distinct(),
+            accepted = state("Accepted"), resolved = state("ResolvedRefs"),
+            problem = bad?.let { c -> listOfNotNull(c.str("type") + ": " + (c.str("reason") ?: "False"), c.str("message")?.takeIf { it.isNotBlank() }).joinToString(" — ") },
+        )
     }
 
-    /** Raw leases: name, holder identity, renew time. Matching to pods is in [WorkloadRules.leases]. */
-    fun leases(list: JsonObject): List<Triple<String, String, Instant?>> = list.arr("items").objects().mapNotNull { o ->
+    /** Raw leases with a holder. Matching to pods is in [WorkloadRules.leases]. */
+    fun leases(list: JsonObject): List<RawLease> = list.arr("items").objects().mapNotNull { o ->
         val name = o.obj("metadata")?.str("name") ?: return@mapNotNull null
-        val holder = o.obj("spec")?.str("holderIdentity")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-        Triple(name, holder, o.obj("spec")?.time("renewTime"))
+        val spec = o.obj("spec")
+        val holder = spec?.str("holderIdentity")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        RawLease(name, holder, spec.time("renewTime"), spec.int("leaseDurationSeconds"))
+    }
+
+    /** ConfigMaps used by a pod template: env valueFrom, envFrom, configMap and projected volumes. */
+    internal fun configMapRefs(podSpec: JsonObject?): List<ConfigMapRef> {
+        if (podSpec == null) return emptyList()
+        val uses = LinkedHashMap<String, MutableList<String>>()
+        val required = HashSet<String>()
+        fun use(ref: JsonObject?, usage: String) {
+            val name = ref?.str("name")?.takeIf { KubeScope.validName(it) } ?: return
+            uses.getOrPut(name) { mutableListOf() }.let { if (usage !in it) it += usage }
+            if (ref.bool("optional") != true) required += name
+        }
+        for (c in podSpec.arr("initContainers").objects() + podSpec.arr("containers").objects()) {
+            val cn = c.str("name") ?: "?"
+            c.arr("envFrom").objects().forEach { use(it.obj("configMapRef"), "envFrom $cn") }
+            c.arr("env").objects().forEach { e -> use(e.obj("valueFrom")?.obj("configMapKeyRef"), "env $cn: ${e.str("name")}") }
+        }
+        for (v in podSpec.arr("volumes").objects()) {
+            val vn = v.str("name") ?: "?"
+            use(v.obj("configMap"), "volume $vn")
+            v.obj("projected")?.arr("sources").objects().forEach { use(it.obj("configMap"), "volume $vn") }
+        }
+        return uses.map { (n, u) -> ConfigMapRef(n, u, optional = n !in required) }
     }
 
     /** core/v1 Events (as returned by `kubectl get events -o json`); malformed items are skipped. */
@@ -322,8 +387,8 @@ object WorkloadRules {
      * Leases held by one of these pods. Leader-election holder identities are the pod name, or the pod name followed by
      * `_` and a unique suffix (client-go convention); nothing else is matched.
      */
-    fun leases(pods: List<PodInfo>, raw: List<Triple<String, String, Instant?>>): List<LeaseInfo> = raw.mapNotNull { (name, holder, renewed) ->
-        pods.firstOrNull { holder == it.name || holder.startsWith(it.name + "_") }?.let { LeaseInfo(name, holder, it.name, renewed) }
+    fun leases(pods: List<PodInfo>, raw: List<RawLease>): List<LeaseInfo> = raw.mapNotNull { l ->
+        pods.firstOrNull { l.holder == it.name || l.holder.startsWith(it.name + "_") }?.let { LeaseInfo(l.name, l.holder, it.name, l.renewed, l.durationSeconds) }
     }
 
     fun health(s: WorkloadSnapshot): WorkloadHealth {
