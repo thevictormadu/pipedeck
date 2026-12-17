@@ -79,7 +79,13 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         try {
             val c = configurable.createComponent()!! as javax.swing.JComponent
             configurable.reset()
-            paint(c, 600, "settings")
+            val tabs = com.intellij.util.ui.UIUtil.findComponentOfType(c, com.intellij.ui.components.JBTabbedPane::class.java)!!
+            assertEquals(listOf("Concourse", "Monitoring", "Kubernetes", "AI Summary", "Diagnostics"), (0 until tabs.tabCount).map { tabs.getTitleAt(it) })
+            for (i in 0 until tabs.tabCount) {
+                tabs.selectedIndex = i
+                paint(c, 600, "settings-${tabs.getTitleAt(i).lowercase().replace(' ', '-')}")
+            }
+            tabs.selectedIndex = 0
         } finally {
             configurable.disposeUIResources()
             settings.dataSource = before

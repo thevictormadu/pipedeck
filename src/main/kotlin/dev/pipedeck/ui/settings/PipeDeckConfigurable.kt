@@ -1,6 +1,9 @@
 package dev.pipedeck.ui.settings
 
 import com.intellij.openapi.options.BoundSearchableConfigurable
+import com.intellij.openapi.options.ConfigurationException
+import com.intellij.ui.components.JBTabbedPane
+import com.intellij.util.ui.JBUI
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.ui.DialogPanel
 import com.intellij.ui.dsl.builder.*
@@ -26,9 +29,18 @@ import dev.pipedeck.application.settings.NotificationMode
 class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipedeck.settings") {
     private var dataSource: javax.swing.JComboBox<DataSource>? = null
 
+    companion object {
+        /** The tab shown last, so reopening Settings returns to it (this IDE session only). */
+        private var lastTab = 0
+    }
+
+    private val tabs = ArrayList<Pair<String, DialogPanel>>()
+    private var tabbedPane: JBTabbedPane? = null
+
     override fun createPanel(): DialogPanel {
         val s = AppSettings.getInstance().state
-        return panel {
+        tabs.clear()
+        tab("Concourse") {
             group("Connection") {
                 row("Data source:") {
                     comboBox(DataSource.values().toList()).bindItem({ s.dataSource }, { s.dataSource = it ?: DataSource.DEMO })
@@ -37,7 +49,28 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
                 }
                 FlyConnectionForm(s).build(this, dataSource!!)
             }
-            group("Monitoring") {
+            val demoSelected = object : com.intellij.ui.layout.ComponentPredicate() {
+                override fun invoke() = dataSource?.selectedItem == DataSource.DEMO
+                override fun addListener(listener: (Boolean) -> Unit) = dataSource!!.addActionListener { listener(invoke()) }
+            }
+            group("Demo Mode") {
+                row("Scenario:") {
+                    comboBox(DemoScenario.values().toList()).bindItem({ s.scenario }, { s.scenario = it ?: DemoScenario.NORMAL })
+                        .applyToComponent { renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer { it.label } }
+                        .comment("Simulates loading, empty, partial, stale, authentication and CLI-missing states.")
+                }
+                row { checkBox("Simulate build activity on each refresh").bindSelected(s::simulateTransitions) }
+            }.visibleIf(demoSelected)
+            group("Build Actions") {
+                row {
+                    checkBox("Allow triggering, rerunning and aborting builds").bindSelected(s::buildCommandsEnabled)
+                        .comment("Adds Trigger New Build to jobs, and Rerun with Same Inputs / Abort to builds. Each asks for confirmation and runs " +
+                            "<code>fly trigger-job</code>, <code>rerun-build</code> or <code>abort-build</code> on that exact job or build.")
+                }
+            }
+        }
+        tab("Monitoring") {
+            group("Refresh") {
                 row { checkBox("Enable monitoring").bindSelected(s::monitoringEnabled) }
                 row("Refresh interval (seconds):") {
                     intTextField(AppSettings.MIN_REFRESH_SECONDS..AppSettings.MAX_REFRESH_SECONDS).bindIntText(s::refreshSeconds)
@@ -47,43 +80,23 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
                     comboBox(NotificationMode.values().toList()).bindItem({ s.notificationMode }, { s.notificationMode = it ?: NotificationMode.FAILURES })
                         .applyToComponent { renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer { it.label } }
                 }
+            }
+            group("Logs") {
                 row("Max retained log lines:") { intTextField(1_000..100_000).bindIntText(s::maxRetainedLines) }
                 row("Max concurrent live logs:") { intTextField(1..10).bindIntText(s::maxLiveSessions) }
-            }
-            group("Kubernetes (read-only)") { KubernetesForm(s).build(this) }
-            group("Build Actions") {
-                row {
-                    checkBox("Allow triggering, rerunning and aborting builds").bindSelected(s::buildCommandsEnabled)
-                        .comment("Adds Trigger New Build to jobs, and Rerun with Same Inputs / Abort to builds. Each asks for confirmation and runs " +
-                            "<code>fly trigger-job</code>, <code>rerun-build</code> or <code>abort-build</code> on that exact job or build.")
-                }
-            }
-            group("AI Summary") { AiSettingsForm(s).build(this) }
-            val demoSelected = object : com.intellij.ui.layout.ComponentPredicate() {
-                override fun invoke() = dataSource?.selectedItem == DataSource.DEMO
-                override fun addListener(listener: (Boolean) -> Unit) = dataSource!!.addActionListener { listener(invoke()) }
-            }
-            group("Demo mode") {
-                row("Scenario:") {
-                    comboBox(DemoScenario.values().toList()).bindItem({ s.scenario }, { s.scenario = it ?: DemoScenario.NORMAL })
-                        .applyToComponent { renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer { it.label } }
-                        .comment("Simulates loading, empty, partial, stale, authentication and CLI-missing states.")
-                }
-                row { checkBox("Simulate build activity on each refresh").bindSelected(s::simulateTransitions) }
-            }.visibleIf(demoSelected)
-            group("Appearance") {
-                row { checkBox("Compact pipeline list (one line per pipeline)").bindSelected(s::compactList) }
                 row {
                     checkBox("Link source locations in build logs to project files").bindSelected(s::linkSourceLocations)
                         .comment("Only when exactly one existing file in this project matches, e.g. <code>src/App/File.cs:line 42</code>. Applies to newly loaded log lines.")
                 }
             }
-            group("Diagnostics") {
-                row {
-                    button("Clear Personal Activity History") {
-                        ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).clearActivityHistory() }
-                    }
-                }
+            group("Appearance") {
+                row { checkBox("Compact pipeline list (one line per pipeline)").bindSelected(s::compactList) }
+            }
+        }
+        tab("Kubernetes") { group("Cluster Access (read-only)") { KubernetesForm(s).build(this) } }
+        tab("AI Summary") { group("Summarise with AI") { AiSettingsForm(s).build(this) } }
+        tab("Diagnostics") {
+            group("About") {
                 row("Version:") { label("PipeDeck ${CapabilityReport.pluginVersion()} (job/build monitor beta)") }
                 row("Capabilities:") {
                     text("Demo: synthetic data, structured steps. Fly: read-only commands, plus trigger/rerun/abort only when Build Actions are enabled and confirmed; never logs in, syncs or changes pipelines. " +
@@ -94,7 +107,30 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
                         .comment("Versions and enabled features for support requests. Target and team names are included only if you choose.")
                 }
             }
+            group("Personal Data") {
+                row {
+                    button("Clear Personal Activity History") {
+                        ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).clearActivityHistory() }
+                    }.comment("Forgets recently opened pipelines and builds in every open project.")
+                }
+            }
         }
+        val pane = JBTabbedPane().apply {
+            tabs.forEach { (title, p) -> addTab(title, p) }
+            selectedIndex = lastTab.coerceIn(0, tabCount - 1)
+            addChangeListener { lastTab = selectedIndex }
+        }
+        tabbedPane = pane
+        return panel {
+            row { cell(pane).align(Align.FILL) }.resizableRow()
+            onApply { tabs.forEach { it.second.apply() } }
+            onReset { tabs.forEach { it.second.reset() } }
+            onIsModified { tabs.any { it.second.isModified() } }
+        }
+    }
+
+    private fun tab(title: String, content: Panel.() -> Unit) {
+        tabs += title to panel(content).apply { border = JBUI.Borders.empty(8, 12, 12, 12) }
     }
 
     private fun copyReport() {
@@ -124,6 +160,12 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
     }
 
     override fun apply() {
+        tabs.forEachIndexed { i, (title, p) ->
+            p.validateAll().firstOrNull { !it.warning }?.let {
+                tabbedPane?.selectedIndex = i
+                throw ConfigurationException("$title: ${it.message}")
+            }
+        }
         val before = AppSettings.getInstance().state.scenario
         val connectionBefore = AppSettings.getInstance().state.let { listOf(it.dataSource, it.flyPath, it.flyTarget, it.flyTeam) }
         val compactBefore = AppSettings.getInstance().state.let { listOf(it.compactList, it.kubernetesEnabled, it.buildCommandsEnabled) }
