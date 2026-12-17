@@ -64,3 +64,21 @@ the API (`builds`/`jobs`) and use the stream only for log text.
 - `watch` behaviour while a build is running, and on disconnect/expired token (PD-030).
 - Exit codes and output for expired token / unknown target / network failure (PD-022).
 - Structured step events (`/api/v1/builds/ID/plan`, `/events`) are a Phase 1D spike (PD-040).
+
+## PD-040 structured steps spike (17 Dec 2026, runway, read-only GETs via `fly curl`)
+
+Builds: one running (put waiting on a lock), one failed (put failed), one errored (missing task input).
+
+| Request | Result |
+|---|---|
+| `fly -t T curl /api/v1/builds/ID/plan` | JSON, ~0.75 s, 3–8 KB. `schema: exec.v2`; tree of `{id, <kind>}` nodes: `do`, `in_parallel{steps}`, `try`, `retry`, `timeout`, `across`, hooks `on_success/on_failure/on_abort/on_error/ensure {step, <hook>}`, leaves `get/put/task/check/load_var/set_pipeline` with `name`, `type`, `resource`, `image_get_plan`/`image_check_plan`. A put's implicit get is its `on_success` hook. |
+| `fly -t T curl /api/v1/builds/ID/events -- -sN` | Server-sent events, replayed from the start then followed while running. Finished builds end with `event: end`, but curl keeps the connection open, so the caller must stop on `end`. 1.4 MB / 8,285 log events for a failed build in ~2 s; a running build sent 4.5 MB in 15 s. |
+
+Events (`data.event`, versioned): `status`, `initialize[-get/-put/-task/-check]`, `start[-get/-put/-task]`, `finish[-get/-put/-task]` (`exit_status` or `succeeded`), `error` (`message`), `log` (`origin.source` stdout/stderr, `payload`), `image-get`, `image-check`, `selected-worker`, `streaming-volume`. All carry `origin.id` and a Unix `time`.
+
+Findings:
+- **Step attribution is exact.** Every event's `origin.id` maps to a plan node once hooks are walked. The only extra IDs are `TASKID/image-get` and `TASKID/image-check` (task images resolved at run time), which belong under their task. So per-step status, durations, errors and per-step logs are available, including hooks and parallel steps.
+- **The events stream is what `fly watch` reads**, so one stream could carry both the log and the step tree.
+- **Sensitive fields:** `initialize-task`/`start-task` carry the task `config` (params can hold values), and other events name workers and volumes. PipeDeck must parse only origin, time, status, exit code, error message and log payload, and never store or display the rest.
+- **Token exposure:** `fly curl` runs the system `curl` with `Authorization: Bearer …` in its arguments (verified by presence, value not printed). While it runs, the token is visible to anything that can list processes. On a single-user Mac that is the same user who can already read `~/.flyrc`. On shared machines, other users can see it. `fly watch` does not expose it.
+- Sanitised fixtures: `plan-failed.json`, `plan-errored.json`, `events-failed.txt`, `events-errored.txt` (synthetic names and IDs, relative times, 3 synthetic log lines per step, no configs, workers or versions).

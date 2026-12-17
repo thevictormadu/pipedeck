@@ -1,0 +1,224 @@
+id: 0
+event: event
+data: {"data": {"time": 1800000000, "status": "started"}, "event": "status", "version": "1.0", "event_id": "0"}
+
+id: 1
+event: event
+data: {"data": {"origin": {"id": "000b"}, "time": 1800000000}, "event": "initialize-get", "version": "2.0", "event_id": "1"}
+
+id: 2
+event: event
+data: {"data": {"origin": {"id": "0008"}, "time": 1800000000}, "event": "initialize-get", "version": "2.0", "event_id": "2"}
+
+id: 3
+event: event
+data: {"data": {"origin": {"id": "0006"}, "time": 1800000000}, "event": "initialize-get", "version": "2.0", "event_id": "3"}
+
+id: 4
+event: event
+data: {"data": {"origin": {"id": "000a"}, "time": 1800000000}, "event": "initialize-get", "version": "2.0", "event_id": "4"}
+
+id: 5
+event: event
+data: {"data": {"origin": {"id": "0007"}, "time": 1800000000}, "event": "initialize-get", "version": "2.0", "event_id": "5"}
+
+id: 6
+event: event
+data: {"data": {"origin": {"id": "0009"}, "time": 1800000000}, "event": "initialize-get", "version": "2.0", "event_id": "6"}
+
+id: 7
+event: event
+data: {"data": {"origin": {"id": "000b"}, "time": 1800000000}, "event": "start-get", "version": "1.0", "event_id": "7"}
+
+id: 8
+event: event
+data: {"data": {"origin": {"id": "0009"}, "time": 1800000000}, "event": "start-get", "version": "1.0", "event_id": "8"}
+
+id: 9
+event: event
+data: {"data": {"origin": {"id": "0006"}, "time": 1800000000}, "event": "start-get", "version": "1.0", "event_id": "9"}
+
+id: 10
+event: event
+data: {"data": {"origin": {"id": "0007"}, "time": 1800000000}, "event": "start-get", "version": "1.0", "event_id": "10"}
+
+id: 11
+event: event
+data: {"data": {"origin": {"id": "0008"}, "time": 1800000000}, "event": "start-get", "version": "1.0", "event_id": "11"}
+
+id: 12
+event: event
+data: {"data": {"origin": {"id": "000b"}, "time": 1800000000}, "event": "selected-worker", "version": "1.0", "event_id": "12"}
+
+id: 13
+event: event
+data: {"data": {"origin": {"id": "0009"}, "time": 1800000000}, "event": "selected-worker", "version": "1.0", "event_id": "13"}
+
+id: 14
+event: event
+data: {"data": {"origin": {"id": "0008"}, "time": 1800000000}, "event": "selected-worker", "version": "1.0", "event_id": "14"}
+
+id: 15
+event: event
+data: {"data": {"origin": {"id": "0006", "source": "stderr"}, "time": 1800000000, "payload": "synthetic stderr line 1\n"}, "event": "log", "version": "5.1", "event_id": "15"}
+
+id: 16
+event: event
+data: {"data": {"origin": {"id": "0006", "source": "stderr"}, "time": 1800000000, "payload": "synthetic stderr line 2\n"}, "event": "log", "version": "5.1", "event_id": "16"}
+
+id: 17
+event: event
+data: {"data": {"origin": {"id": "0007", "source": "stderr"}, "time": 1800000000, "payload": "synthetic stderr line 1\n"}, "event": "log", "version": "5.1", "event_id": "17"}
+
+id: 18
+event: event
+data: {"data": {"origin": {"id": "000a/image-check"}, "time": 1800000000, "name": "image"}, "event": "initialize-check", "version": "1.0", "event_id": "18"}
+
+id: 19
+event: event
+data: {"data": {"origin": {"id": "0007", "source": "stderr"}, "time": 1800000000, "payload": "synthetic stderr line 2\n"}, "event": "log", "version": "5.1", "event_id": "19"}
+
+id: 20
+event: event
+data: {"data": {"origin": {"id": "0006"}, "time": 1800000000, "exit_status": 0}, "event": "finish-get", "version": "5.1", "event_id": "20"}
+
+id: 21
+event: event
+data: {"data": {"origin": {"id": "0007"}, "time": 1800000000, "exit_status": 0}, "event": "finish-get", "version": "5.1", "event_id": "21"}
+
+id: 22
+event: event
+data: {"data": {"origin": {"id": "000a/image-check"}, "time": 1800000000, "succeeded": true}, "event": "finish", "version": "1.0", "event_id": "22"}
+
+id: 23
+event: event
+data: {"data": {"origin": {"id": "000a/image-get"}, "time": 1800000000}, "event": "initialize-get", "version": "2.0", "event_id": "23"}
+
+id: 24
+event: event
+data: {"data": {"origin": {"id": "000a/image-get"}, "time": 1800000000}, "event": "start-get", "version": "1.0", "event_id": "24"}
+
+id: 25
+event: event
+data: {"data": {"origin": {"id": "000a/image-get", "source": "stderr"}, "time": 1800000000, "payload": "synthetic stderr line 1\n"}, "event": "log", "version": "5.1", "event_id": "25"}
+
+id: 26
+event: event
+data: {"data": {"origin": {"id": "000a/image-get", "source": "stderr"}, "time": 1800000000, "payload": "synthetic stderr line 2\n"}, "event": "log", "version": "5.1", "event_id": "26"}
+
+id: 27
+event: event
+data: {"data": {"origin": {"id": "000a/image-get"}, "time": 1800000000, "exit_status": 0}, "event": "finish-get", "version": "5.1", "event_id": "27"}
+
+id: 28
+event: event
+data: {"data": {"origin": {"id": "000a"}, "time": 1800000000}, "event": "start-get", "version": "1.0", "event_id": "28"}
+
+id: 29
+event: event
+data: {"data": {"origin": {"id": "000a", "source": "stderr"}, "time": 1800000000, "payload": "synthetic stderr line 1\n"}, "event": "log", "version": "5.1", "event_id": "29"}
+
+id: 30
+event: event
+data: {"data": {"origin": {"id": "000a", "source": "stderr"}, "time": 1800000000, "payload": "synthetic stderr line 2\n"}, "event": "log", "version": "5.1", "event_id": "30"}
+
+id: 31
+event: event
+data: {"data": {"origin": {"id": "000a"}, "time": 1800000000, "exit_status": 0}, "event": "finish-get", "version": "5.1", "event_id": "31"}
+
+id: 32
+event: event
+data: {"data": {"origin": {"id": "000b"}, "time": 1800000002, "exit_status": 0}, "event": "finish-get", "version": "5.1", "event_id": "32"}
+
+id: 33
+event: event
+data: {"data": {"origin": {"id": "0008", "source": "stderr"}, "time": 1800000002, "payload": "synthetic stderr line 1\n"}, "event": "log", "version": "5.1", "event_id": "33"}
+
+id: 34
+event: event
+data: {"data": {"origin": {"id": "0009", "source": "stderr"}, "time": 1800000002, "payload": "synthetic stderr line 1\n"}, "event": "log", "version": "5.1", "event_id": "34"}
+
+id: 35
+event: event
+data: {"data": {"origin": {"id": "0008", "source": "stderr"}, "time": 1800000003, "payload": "synthetic stderr line 2\n"}, "event": "log", "version": "5.1", "event_id": "35"}
+
+id: 36
+event: event
+data: {"data": {"origin": {"id": "0008", "source": "stderr"}, "time": 1800000003, "payload": "synthetic stderr line 3\n"}, "event": "log", "version": "5.1", "event_id": "36"}
+
+id: 37
+event: event
+data: {"data": {"origin": {"id": "0009", "source": "stderr"}, "time": 1800000003, "payload": "synthetic stderr line 2\n"}, "event": "log", "version": "5.1", "event_id": "37"}
+
+id: 38
+event: event
+data: {"data": {"origin": {"id": "0009"}, "time": 1800000003, "exit_status": 0}, "event": "finish-get", "version": "5.1", "event_id": "38"}
+
+id: 39
+event: event
+data: {"data": {"origin": {"id": "0008"}, "time": 1800000004, "exit_status": 0}, "event": "finish-get", "version": "5.1", "event_id": "39"}
+
+id: 40
+event: event
+data: {"data": {"origin": {"id": "000d"}, "time": 1800000004}, "event": "initialize-put", "version": "2.0", "event_id": "40"}
+
+id: 41
+event: event
+data: {"data": {"origin": {"id": "000d"}, "time": 1800000004}, "event": "selected-worker", "version": "1.0", "event_id": "41"}
+
+id: 42
+event: event
+data: {"data": {"origin": {"id": "000d"}, "time": 1800000005}, "event": "start-put", "version": "1.0", "event_id": "42"}
+
+id: 43
+event: event
+data: {"data": {"origin": {"id": "000d", "source": "stderr"}, "time": 1800000006, "payload": "synthetic stderr line 1\n"}, "event": "log", "version": "5.1", "event_id": "43"}
+
+id: 44
+event: event
+data: {"data": {"origin": {"id": "000d", "source": "stderr"}, "time": 1800000007, "payload": "synthetic stderr line 2\n"}, "event": "log", "version": "5.1", "event_id": "44"}
+
+id: 45
+event: event
+data: {"data": {"origin": {"id": "000d", "source": "stderr"}, "time": 1800000017, "payload": "synthetic stderr line 3\n"}, "event": "log", "version": "5.1", "event_id": "45"}
+
+id: 46
+event: event
+data: {"data": {"origin": {"id": "000d"}, "time": 1800086414, "message": "synthetic error message"}, "event": "error", "version": "4.1", "event_id": "46"}
+
+id: 47
+event: event
+data: {"data": {"origin": {"id": "0019"}, "time": 1800086414}, "event": "initialize-put", "version": "2.0", "event_id": "47"}
+
+id: 48
+event: event
+data: {"data": {"origin": {"id": "0019"}, "time": 1800086414}, "event": "selected-worker", "version": "1.0", "event_id": "48"}
+
+id: 49
+event: event
+data: {"data": {"origin": {"id": "0019"}, "time": 1800086416}, "event": "streaming-volume", "version": "1.0", "event_id": "49"}
+
+id: 50
+event: event
+data: {"data": {"origin": {"id": "0019"}, "time": 1800086419}, "event": "start-put", "version": "1.0", "event_id": "50"}
+
+id: 51
+event: event
+data: {"data": {"origin": {"id": "0019", "source": "stderr"}, "time": 1800086419, "payload": "synthetic stderr line 1\n"}, "event": "log", "version": "5.1", "event_id": "51"}
+
+id: 52
+event: event
+data: {"data": {"origin": {"id": "0019", "source": "stderr"}, "time": 1800086420, "payload": "synthetic stderr line 2\n"}, "event": "log", "version": "5.1", "event_id": "52"}
+
+id: 53
+event: event
+data: {"data": {"origin": {"id": "0019"}, "time": 1800086420, "exit_status": 1}, "event": "finish-put", "version": "5.1", "event_id": "53"}
+
+id: 54
+event: event
+data: {"data": {"time": 1800086420, "status": "failed"}, "event": "status", "version": "1.0", "event_id": "54"}
+
+id: 55
+event: end
+data
+

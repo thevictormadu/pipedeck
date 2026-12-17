@@ -1,0 +1,622 @@
+{
+ "schema": "exec.v2",
+ "plan": {
+  "id": "0001",
+  "on_error": {
+   "step": {
+    "id": "0002",
+    "on_abort": {
+     "step": {
+      "id": "0003",
+      "on_failure": {
+       "step": {
+        "id": "0004",
+        "do": [
+         {
+          "id": "0005",
+          "in_parallel": {
+           "steps": [
+            {
+             "id": "0006",
+             "get": {
+              "name": "get-1",
+              "type": "pool",
+              "resource": "get-2",
+              "version": {
+               "ref": "0000000"
+              }
+             }
+            },
+            {
+             "id": "0007",
+             "get": {
+              "name": "get-3",
+              "type": "git",
+              "resource": "get-3",
+              "version": {
+               "ref": "0000000"
+              }
+             }
+            },
+            {
+             "id": "0008",
+             "get": {
+              "name": "get-4",
+              "type": "custom-type",
+              "resource": "get-4",
+              "version": {
+               "ref": "0000000"
+              },
+              "image_get_plan": {
+               "id": "0008/image-get",
+               "get": {
+                "name": "get-5",
+                "type": "registry-image"
+               }
+              },
+              "image_check_plan": {
+               "id": "0008/image-check",
+               "check": {
+                "name": "get-5",
+                "type": "registry-image"
+               }
+              }
+             }
+            }
+           ]
+          }
+         },
+         {
+          "id": "0009",
+          "task": {
+           "name": "task-6",
+           "privileged": false,
+           "hermetic": false
+          }
+         },
+         {
+          "id": "000a",
+          "in_parallel": {
+           "steps": [
+            {
+             "id": "000b",
+             "load_var": {
+              "name": "task-6"
+             }
+            },
+            {
+             "id": "000c",
+             "load_var": {
+              "name": "load_var-7"
+             }
+            },
+            {
+             "id": "000d",
+             "load_var": {
+              "name": "load_var-8"
+             }
+            }
+           ]
+          }
+         },
+         {
+          "id": "000e",
+          "on_success": {
+           "step": {
+            "id": "000f",
+            "put": {
+             "name": "put-9",
+             "type": "pool",
+             "resource": "put-10"
+            }
+           },
+           "on_success": {
+            "id": "0010",
+            "get": {
+             "name": "put-9",
+             "type": "pool",
+             "resource": "put-10"
+            }
+           }
+          }
+         },
+         {
+          "id": "0011",
+          "do": [
+           {
+            "id": "0012",
+            "task": {
+             "name": "task-11",
+             "privileged": false,
+             "hermetic": false
+            }
+           },
+           {
+            "id": "0013",
+            "load_var": {
+             "name": "load_var-12"
+            }
+           },
+           {
+            "id": "0014",
+            "on_success": {
+             "step": {
+              "id": "0015",
+              "put": {
+               "name": "put-13",
+               "type": "custom-type",
+               "resource": "get-4",
+               "image_get_plan": {
+                "id": "0015/image-get",
+                "get": {
+                 "name": "get-5",
+                 "type": "registry-image"
+                }
+               },
+               "image_check_plan": {
+                "id": "0015/image-check",
+                "check": {
+                 "name": "get-5",
+                 "type": "registry-image"
+                }
+               }
+              }
+             },
+             "on_success": {
+              "id": "0016",
+              "get": {
+               "name": "put-13",
+               "type": "custom-type",
+               "resource": "get-4",
+               "image_get_plan": {
+                "id": "0016/image-get",
+                "get": {
+                 "name": "get-5",
+                 "type": "registry-image"
+                }
+               },
+               "image_check_plan": {
+                "id": "0016/image-check",
+                "check": {
+                 "name": "get-5",
+                 "type": "registry-image"
+                }
+               }
+              }
+             }
+            }
+           }
+          ]
+         },
+         {
+          "id": "0017",
+          "on_success": {
+           "step": {
+            "id": "0018",
+            "put": {
+             "name": "put-14",
+             "type": "custom-type",
+             "resource": "get-4",
+             "image_get_plan": {
+              "id": "0018/image-get",
+              "get": {
+               "name": "get-5",
+               "type": "registry-image"
+              }
+             },
+             "image_check_plan": {
+              "id": "0018/image-check",
+              "check": {
+               "name": "get-5",
+               "type": "registry-image"
+              }
+             }
+            }
+           },
+           "on_success": {
+            "id": "0019",
+            "get": {
+             "name": "put-14",
+             "type": "custom-type",
+             "resource": "get-4",
+             "image_get_plan": {
+              "id": "0019/image-get",
+              "get": {
+               "name": "get-5",
+               "type": "registry-image"
+              }
+             },
+             "image_check_plan": {
+              "id": "0019/image-check",
+              "check": {
+               "name": "get-5",
+               "type": "registry-image"
+              }
+             }
+            }
+           }
+          }
+         },
+         {
+          "id": "001a",
+          "on_success": {
+           "step": {
+            "id": "001b",
+            "put": {
+             "name": "put-10",
+             "type": "pool",
+             "resource": "put-10"
+            }
+           },
+           "on_success": {
+            "id": "001c",
+            "get": {
+             "name": "put-10",
+             "type": "pool",
+             "resource": "put-10"
+            }
+           }
+          }
+         },
+         {
+          "id": "001d",
+          "task": {
+           "name": "task-15",
+           "privileged": false,
+           "hermetic": false
+          }
+         }
+        ]
+       },
+       "on_failure": {
+        "id": "001e",
+        "do": [
+         {
+          "id": "001f",
+          "task": {
+           "name": "task-16",
+           "privileged": false,
+           "hermetic": false
+          }
+         },
+         {
+          "id": "0020",
+          "load_var": {
+           "name": "load_var-17"
+          }
+         },
+         {
+          "id": "0021",
+          "try": {
+           "step": {
+            "id": "0022",
+            "on_success": {
+             "step": {
+              "id": "0023",
+              "put": {
+               "name": "put-18",
+               "type": "custom-type",
+               "resource": "get-4",
+               "image_get_plan": {
+                "id": "0023/image-get",
+                "get": {
+                 "name": "get-5",
+                 "type": "registry-image"
+                }
+               },
+               "image_check_plan": {
+                "id": "0023/image-check",
+                "check": {
+                 "name": "get-5",
+                 "type": "registry-image"
+                }
+               }
+              }
+             },
+             "on_success": {
+              "id": "0024",
+              "get": {
+               "name": "put-18",
+               "type": "custom-type",
+               "resource": "get-4",
+               "image_get_plan": {
+                "id": "0024/image-get",
+                "get": {
+                 "name": "get-5",
+                 "type": "registry-image"
+                }
+               },
+               "image_check_plan": {
+                "id": "0024/image-check",
+                "check": {
+                 "name": "get-5",
+                 "type": "registry-image"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         },
+         {
+          "id": "0025",
+          "on_success": {
+           "step": {
+            "id": "0026",
+            "put": {
+             "name": "put-10",
+             "type": "pool",
+             "resource": "put-10"
+            }
+           },
+           "on_success": {
+            "id": "0027",
+            "get": {
+             "name": "put-10",
+             "type": "pool",
+             "resource": "put-10"
+            }
+           }
+          }
+         },
+         {
+          "id": "0028",
+          "on_success": {
+           "step": {
+            "id": "0029",
+            "put": {
+             "name": "get-1",
+             "type": "pool",
+             "resource": "get-2"
+            }
+           },
+           "on_success": {
+            "id": "002a",
+            "get": {
+             "name": "get-1",
+             "type": "pool",
+             "resource": "get-2"
+            }
+           }
+          }
+         }
+        ]
+       }
+      }
+     },
+     "on_abort": {
+      "id": "002b",
+      "do": [
+       {
+        "id": "002c",
+        "task": {
+         "name": "task-16",
+         "privileged": false,
+         "hermetic": false
+        }
+       },
+       {
+        "id": "002d",
+        "load_var": {
+         "name": "load_var-19"
+        }
+       },
+       {
+        "id": "002e",
+        "try": {
+         "step": {
+          "id": "002f",
+          "on_success": {
+           "step": {
+            "id": "0030",
+            "put": {
+             "name": "put-18",
+             "type": "custom-type",
+             "resource": "get-4",
+             "image_get_plan": {
+              "id": "0030/image-get",
+              "get": {
+               "name": "get-5",
+               "type": "registry-image"
+              }
+             },
+             "image_check_plan": {
+              "id": "0030/image-check",
+              "check": {
+               "name": "get-5",
+               "type": "registry-image"
+              }
+             }
+            }
+           },
+           "on_success": {
+            "id": "0031",
+            "get": {
+             "name": "put-18",
+             "type": "custom-type",
+             "resource": "get-4",
+             "image_get_plan": {
+              "id": "0031/image-get",
+              "get": {
+               "name": "get-5",
+               "type": "registry-image"
+              }
+             },
+             "image_check_plan": {
+              "id": "0031/image-check",
+              "check": {
+               "name": "get-5",
+               "type": "registry-image"
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       },
+       {
+        "id": "0032",
+        "on_success": {
+         "step": {
+          "id": "0033",
+          "put": {
+           "name": "put-10",
+           "type": "pool",
+           "resource": "put-10"
+          }
+         },
+         "on_success": {
+          "id": "0034",
+          "get": {
+           "name": "put-10",
+           "type": "pool",
+           "resource": "put-10"
+          }
+         }
+        }
+       },
+       {
+        "id": "0035",
+        "on_success": {
+         "step": {
+          "id": "0036",
+          "put": {
+           "name": "get-1",
+           "type": "pool",
+           "resource": "get-2"
+          }
+         },
+         "on_success": {
+          "id": "0037",
+          "get": {
+           "name": "get-1",
+           "type": "pool",
+           "resource": "get-2"
+          }
+         }
+        }
+       }
+      ]
+     }
+    }
+   },
+   "on_error": {
+    "id": "0038",
+    "do": [
+     {
+      "id": "0039",
+      "task": {
+       "name": "task-16",
+       "privileged": false,
+       "hermetic": false
+      }
+     },
+     {
+      "id": "003a",
+      "load_var": {
+       "name": "load_var-20"
+      }
+     },
+     {
+      "id": "003b",
+      "try": {
+       "step": {
+        "id": "003c",
+        "on_success": {
+         "step": {
+          "id": "003d",
+          "put": {
+           "name": "put-18",
+           "type": "custom-type",
+           "resource": "get-4",
+           "image_get_plan": {
+            "id": "003d/image-get",
+            "get": {
+             "name": "get-5",
+             "type": "registry-image"
+            }
+           },
+           "image_check_plan": {
+            "id": "003d/image-check",
+            "check": {
+             "name": "get-5",
+             "type": "registry-image"
+            }
+           }
+          }
+         },
+         "on_success": {
+          "id": "003e",
+          "get": {
+           "name": "put-18",
+           "type": "custom-type",
+           "resource": "get-4",
+           "image_get_plan": {
+            "id": "003e/image-get",
+            "get": {
+             "name": "get-5",
+             "type": "registry-image"
+            }
+           },
+           "image_check_plan": {
+            "id": "003e/image-check",
+            "check": {
+             "name": "get-5",
+             "type": "registry-image"
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     {
+      "id": "003f",
+      "on_success": {
+       "step": {
+        "id": "0040",
+        "put": {
+         "name": "put-10",
+         "type": "pool",
+         "resource": "put-10"
+        }
+       },
+       "on_success": {
+        "id": "0041",
+        "get": {
+         "name": "put-10",
+         "type": "pool",
+         "resource": "put-10"
+        }
+       }
+      }
+     },
+     {
+      "id": "0042",
+      "on_success": {
+       "step": {
+        "id": "0043",
+        "put": {
+         "name": "get-1",
+         "type": "pool",
+         "resource": "get-2"
+        }
+       },
+       "on_success": {
+        "id": "0044",
+        "get": {
+         "name": "get-1",
+         "type": "pool",
+         "resource": "get-2"
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ }
+}
