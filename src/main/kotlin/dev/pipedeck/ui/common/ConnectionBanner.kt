@@ -48,18 +48,18 @@ class ConnectionBanner(private val project: Project, private val service: PipeDe
                 val title = if (s.stale) "Showing data from ${StatusUi.clock(s.lastSuccess!!)}. Refresh failed: ${f.reason.title}" else f.reason.title
                 component.add(row(wrappedLabel("<html><b>${StringUtil.escapeXmlEntities(title)}</b></html>")))
                 component.add(row(wrappedLabel("<html>${StringUtil.escapeXmlEntities(f.message)}</html>")))
-                when (f.reason) {
-                    FailureReason.AUTH_EXPIRED -> component.add(row(
-                        wrappedLabel("Log in again with your approved procedure, for example:"),
-                        ActionLink("Copy login example") {
-                            CopyPasteManager.getInstance().setContents(StringSelection("fly -t TARGET login -c https://CONCOURSE_URL -n TEAM"))
-                        },
+                // PipeDeck never logs in or edits targets: it shows the command for the user to run themselves.
+                f.hint?.let { hint ->
+                    val label = if (f.reason == FailureReason.AUTH_EXPIRED) "Run in a terminal:" else "To check, run:"
+                    component.add(row(
+                        JBLabel(label),
+                        JBLabel(hint).apply { font = com.intellij.util.ui.JBFont.create(java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, font.size)); setCopyable(true) },
+                        ActionLink("Copy") { CopyPasteManager.getInstance().setContents(StringSelection(hint)) },
                     ))
-                    FailureReason.CLI_MISSING, FailureReason.INCOMPATIBLE_CLI -> component.add(row(
-                        ActionLink("Open settings") { ShowSettingsUtil.getInstance().showSettingsDialog(project, PipeDeckConfigurable::class.java) },
-                    ))
-                    else -> {}
                 }
+                if (f.reason in SETTINGS_FIXABLE) component.add(row(
+                    ActionLink("Open settings") { ShowSettingsUtil.getInstance().showSettingsDialog(project, PipeDeckConfigurable::class.java) },
+                ))
                 component.add(row(ActionLink("Retry") { service.refreshNow() }))
             }
         }
@@ -74,4 +74,8 @@ class ConnectionBanner(private val project: Project, private val service: PipeDe
     }
 
     override fun dispose() {}
+
+    private companion object {
+        val SETTINGS_FIXABLE = setOf(FailureReason.CLI_MISSING, FailureReason.INCOMPATIBLE_CLI, FailureReason.TARGET_MISSING, FailureReason.UNAUTHORIZED)
+    }
 }

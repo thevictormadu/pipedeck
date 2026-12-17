@@ -1,0 +1,4 @@
+name        url                              team    expiry                       
+ci-main     https://ci.example.invalid       team-a  Thu, 17 Dec 2026 15:43:26 UTC
+old-target  https://old.example.invalid:443  team-b  Thu, 17 Sep 2026 09:01:45 UTC
+local       http://127.0.0.1:8080            main    n/a                          

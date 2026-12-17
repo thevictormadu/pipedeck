@@ -31,8 +31,7 @@ object FlyErrors {
     }
 
     fun classify(result: CommandResult, target: String): FlyFailure? = when (result) {
-        is CommandResult.LaunchFailed -> FlyFailure(FailureReason.CLI_MISSING, "Could not run fly: ${sanitize(result.message)}",
-            "Install fly or set its path in Settings | Tools | PipeDeck")
+        is CommandResult.LaunchFailed -> FlyFailure(FailureReason.CLI_MISSING, "Could not run fly: ${sanitize(result.message)}")
         is CommandResult.TimedOut -> FlyFailure(FailureReason.TIMEOUT, "fly did not answer within ${result.elapsed.seconds}s")
         is CommandResult.OutputLimitExceeded -> FlyFailure(FailureReason.UNKNOWN, "fly returned more than ${result.limitBytes / (1024 * 1024)} MB; the response was ignored")
         is CommandResult.Exited -> if (result.exitCode == 0) null else classifyText(diagnostics(result.stderr), target)

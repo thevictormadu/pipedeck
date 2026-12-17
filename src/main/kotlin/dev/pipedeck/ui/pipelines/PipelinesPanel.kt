@@ -264,6 +264,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val hidden = rows.filter { it.isHeader && it.groupKey in collapsed }.sumOf { it.count }
         list.replace(rows) { it.id }
 
+        demoTag.isVisible = service.isDemo
         count.text = (if (shown.size == state.pipelines.size) "${shown.size}" else "${shown.size} of ${state.pipelines.size}") +
             if (unread.isNotEmpty()) " · ${unread.size} unread" else ""
         count.toolTipText = listOfNotNull(

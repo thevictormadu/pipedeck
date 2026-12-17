@@ -55,3 +55,13 @@
 - [ ] After linking, a reopened tool window starts on This project.
 - [ ] My branch shows the checked-out branch, follows a checkout, and is cleared when leaving This project.
 - [ ] With the Git plugin disabled, PipeDeck loads and My branch is hidden.
+
+### Fly connection (manual, PD-022; read-only)
+- [ ] Settings | Tools | PipeDeck: Data source "Demo" hides the Fly fields; "Fly CLI" shows them.
+- [ ] Fly executable comment shows the detected path; a wrong path makes Test Connection report "Fly CLI not found".
+- [ ] Target list matches `fly targets`; the line below shows team, host and session expiry (red when expired).
+- [ ] Test Connection with a valid session: "Connected as …, team …". With an expired session: Authentication expired + `fly -t TARGET login`.
+- [ ] Team set to one you are not in: "Not authorised" listing your teams.
+- [ ] Apply with Fly: the list empties and the banner explains the state (connected note, or error with copyable command, Open settings, Retry). No DEMO tag, no Simulate Activity.
+- [ ] Switch back to Demo: demo data returns.
+

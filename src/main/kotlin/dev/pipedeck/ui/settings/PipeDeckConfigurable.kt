@@ -6,21 +6,23 @@ import com.intellij.openapi.ui.DialogPanel
 import com.intellij.ui.dsl.builder.*
 import dev.pipedeck.application.monitor.PipeDeckService
 import dev.pipedeck.application.settings.AppSettings
+import dev.pipedeck.application.settings.DataSource
 import dev.pipedeck.application.settings.DemoScenario
 import dev.pipedeck.application.settings.NotificationMode
 
 class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipedeck.settings") {
+    private var dataSource: javax.swing.JComboBox<DataSource>? = null
+
     override fun createPanel(): DialogPanel {
         val s = AppSettings.getInstance().state
         return panel {
-            group("Connections") {
-                row {
-                    comment(
-                        "PipeDeck currently runs on synthetic demo data only. Fly detection, target selection and live " +
-                            "connections arrive in Phase 1B; no network or CLI is used yet.",
-                    )
+            group("Connection") {
+                row("Data source:") {
+                    comboBox(DataSource.values().toList()).bindItem({ s.dataSource }, { s.dataSource = it ?: DataSource.DEMO })
+                        .applyToComponent { renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer { it.label } }
+                        .also { dataSource = it.component }
                 }
-                row("Data source:") { label("Demo (synthetic data)") }
+                FlyConnectionForm(s).build(this, dataSource!!)
             }
             group("Monitoring") {
                 row { checkBox("Enable monitoring").bindSelected(s::monitoringEnabled) }
@@ -52,17 +54,21 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
                         ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).clearActivityHistory() }
                     }
                 }
-                row("Version:") { label("PipeDeck 0.1.0 (Phase 1A, synthetic data)") }
-                row("Capabilities:") { label("Demo provider: structured steps yes, step-level logs no. No network access.") }
+                row("Version:") { label("PipeDeck 0.1.0 (Phase 1B in progress)") }
+                row("Capabilities:") {
+                    label("Demo: synthetic data, structured steps. Fly: read-only commands only; never logs in, syncs or changes pipelines.")
+                }
             }
         }
     }
 
     override fun apply() {
         val before = AppSettings.getInstance().state.scenario
+        val connectionBefore = AppSettings.getInstance().state.let { listOf(it.dataSource, it.flyPath, it.flyTarget, it.flyTeam) }
         val compactBefore = AppSettings.getInstance().state.compactList
         super.apply()
-        if (AppSettings.getInstance().state.scenario != before) {
+        val connectionAfter = AppSettings.getInstance().state.let { listOf(it.dataSource, it.flyPath, it.flyTarget, it.flyTeam) }
+        if (AppSettings.getInstance().state.scenario != before || connectionAfter != connectionBefore) {
             ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).resetScope() }
         }
         if (AppSettings.getInstance().state.compactList != compactBefore) {

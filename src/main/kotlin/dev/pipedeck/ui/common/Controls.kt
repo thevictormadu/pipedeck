@@ -63,10 +63,14 @@ fun toggle(text: String, description: String, selected: () -> Boolean, set: (Boo
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
     }
 
-fun action(text: String, description: String? = null, icon: javax.swing.Icon? = null, enabled: () -> Boolean = { true }, run: () -> Unit): AnAction =
+fun action(
+    text: String, description: String? = null, icon: javax.swing.Icon? = null,
+    enabled: () -> Boolean = { true }, visible: () -> Boolean = { true }, run: () -> Unit,
+): AnAction =
     object : DumbAwareAction(text, description, icon) {
         override fun actionPerformed(e: AnActionEvent) = run()
         override fun update(e: AnActionEvent) {
+            e.presentation.isVisible = visible()
             e.presentation.isEnabled = enabled()
         }
 

@@ -40,7 +40,7 @@ class PipeDeckToolWindowFactory : ToolWindowFactory, DumbAware {
             },
             toggle("Pause Monitoring", "Stop automatic refresh", { service.state.monitoringPaused }) { service.setMonitoringPaused(it) }
                 .also { it.templatePresentation.icon = AllIcons.Actions.Suspend },
-            action("Simulate Activity (demo)", "Advance the synthetic provider so a build changes status", AllIcons.Actions.Execute) { service.simulateActivity() },
+            action("Simulate Activity (demo)", "Advance the synthetic provider so a build changes status", AllIcons.Actions.Execute, visible = { service.isDemo }) { service.simulateActivity() },
             action("Settings", "Open PipeDeck settings", AllIcons.General.GearPlain) {
                 ShowSettingsUtil.getInstance().showSettingsDialog(project, PipeDeckConfigurable::class.java)
             },

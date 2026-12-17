@@ -12,6 +12,11 @@ import dev.pipedeck.application.inbox.InboxReducer
 import dev.pipedeck.application.inbox.InboxState
 import dev.pipedeck.application.notification.PipeDeckNotifier
 import dev.pipedeck.application.settings.AppSettings
+import dev.pipedeck.application.settings.DataSource
+import dev.pipedeck.infrastructure.cli.ProcessCommandRunner
+import dev.pipedeck.infrastructure.fly.FlyCiProvider
+import dev.pipedeck.infrastructure.fly.FlyCli
+import dev.pipedeck.infrastructure.fly.FlyConnection
 import dev.pipedeck.application.settings.ProjectSettings
 import dev.pipedeck.domain.model.*
 import dev.pipedeck.domain.ports.CiProvider
@@ -64,7 +69,11 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     private val settings get() = AppSettings.getInstance()
     private val prefs get() = ProjectSettings.getInstance(project)
     private val fake = FakeCiProvider(scenario = { AppSettings.getInstance().state.scenario })
-    val provider: CiProvider = fake
+    private val flyCli = FlyCli(ProcessCommandRunner(maxConcurrent = 3)) { AppSettings.getInstance().state.flyPath }
+    private val fly = FlyCiProvider(FlyConnection(flyCli), { settings.state.flyTarget }, { settings.state.flyTeam })
+
+    val isDemo: Boolean get() = settings.state.dataSource == DataSource.DEMO
+    val provider: CiProvider get() = if (isDemo) fake else fly
 
     @Volatile
     var state = MonitorState(monitoringPaused = !AppSettings.getInstance().state.monitoringEnabled)
@@ -109,7 +118,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     private suspend fun loop() {
         while (currentCoroutineContext().isActive) {
             if (!state.monitoringPaused && !autoRetryBlocked) {
-                if (settings.state.simulateTransitions && state.lastSuccess != null) fake.tick()
+                if (isDemo && settings.state.simulateTransitions && state.lastSuccess != null) fake.tick()
                 refreshOnce()
             }
             val base = settings.state.refreshSeconds.coerceIn(AppSettings.MIN_REFRESH_SECONDS, AppSettings.MAX_REFRESH_SECONDS) * 1000L
@@ -129,6 +138,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
 
     /** Demo-only: advances the synthetic provider so transitions can be observed on demand. */
     fun simulateActivity() {
+        if (!isDemo) return
         fake.tick()
         autoRetryBlocked = false
         scope.launch { refreshOnce() }
@@ -183,7 +193,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         consecutiveFailures = 0
         autoRetryBlocked = false
         val views = snaps.map { PipelineView(it, PipelineSummary.of(it)) }
-        seedDemoSubscriptions(snaps)
+        if (isDemo) seedDemoSubscriptions(snaps)
         val old = state
         val update = InboxReducer.reduce(old.inbox, InboxReducer.observe(snaps), at)
         publish(

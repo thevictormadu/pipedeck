@@ -1,6 +1,6 @@
 # Progress
 
-Scope: Phase 0 and Phase 1A done (gate confirmed 2026-12-17). Phase 1B: PD-020 spike done; PD-021 command runner done (offline, not yet wired to the UI).
+Scope: Phase 0 and Phase 1A done (gate confirmed 2026-12-17). Phase 1B: PD-020 spike done; PD-021 command runner and PD-022 connection settings done; pipeline discovery (PD-023) next.
 
 | Ticket | Status | Evidence |
 |---|---|---|
@@ -33,3 +33,5 @@ Project/branch focus (decision 32): This project scope, manual linking (menu + d
 Row bell replaces the star (decision 33); detail toolbar uses the same outlined/filled bell; favourite and subscription decoupled.
 PD-020 Fly capability spike done read-only on owner-approved target (docs/fly-capability.md, synthetic fixtures in src/test/resources/fly/8.3). Phase 1B code not started.
 PD-021 command runner: `ProcessCommandRunner` (absolute executable, argv only, stdin closed, concurrent stdout/stderr drain with byte limits, 20s timeout, process-tree kill on timeout/cancel, bounded concurrency, separate un-timed `stream` for `fly watch`), `FlyErrors` (strips the version warning; typed failures with sanitised messages and a copyable login hint), `FlyExecutable` (override, PATH, Homebrew/usr/local/~/bin). 8 tests with fake shell executables; 54 unit tests total.
+PD-022 Fly connection: settings (Data source Demo/Fly, fly path with detection, target from `fly targets`, team), read-only Test Connection (`userinfo`), `FlyConnection` preflight (target exists, Fly-reported expiry checked locally before any network call, server accepts the session, user can see the team), typed failures with a copyable `fly -t X login` in the banner, demo-only UI hidden in Fly mode. `FlyCiProvider` reports the connection only (no pipelines yet). 59 unit tests.
+

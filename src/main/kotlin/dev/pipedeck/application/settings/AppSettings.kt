@@ -9,6 +9,11 @@ enum class NotificationMode(val label: String) {
     ALL("All changes of subscribed pipelines"),
 }
 
+enum class DataSource(val label: String) {
+    DEMO("Demo (synthetic data)"),
+    FLY("Fly CLI"),
+}
+
 enum class DemoScenario(val label: String) {
     NORMAL("Normal"),
     SLOW_LOADING("Slow loading"),
@@ -27,6 +32,16 @@ enum class DemoScenario(val label: String) {
 @State(name = "PipeDeckSettings", storages = [Storage("pipedeck.xml", roamingType = RoamingType.DISABLED)])
 class AppSettings : PersistentStateComponent<AppSettings.State> {
     class State {
+        var dataSource: DataSource = DataSource.DEMO
+
+        /** Absolute path to fly; empty = detect from PATH and common install locations. */
+        var flyPath: String = ""
+
+        /** Saved Fly target alias (from `fly targets`); PipeDeck never creates or changes targets. */
+        var flyTarget: String = ""
+
+        /** Concourse team to show; empty = the team the target was logged in with. */
+        var flyTeam: String = ""
         var monitoringEnabled: Boolean = true
         var refreshSeconds: Int = 30
         var notificationMode: NotificationMode = NotificationMode.FAILURES

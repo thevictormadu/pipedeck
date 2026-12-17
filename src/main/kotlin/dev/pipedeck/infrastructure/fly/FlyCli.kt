@@ -1,0 +1,54 @@
+package dev.pipedeck.infrastructure.fly
+
+import dev.pipedeck.domain.model.FailureReason
+import dev.pipedeck.infrastructure.cli.CommandResult
+import dev.pipedeck.infrastructure.cli.CommandRunner
+import dev.pipedeck.infrastructure.cli.CommandSpec
+import java.time.Duration
+
+sealed interface FlyCall<out T> {
+    data class Ok<T>(val value: T) : FlyCall<T>
+    data class Failed(val failure: FlyFailure) : FlyCall<Nothing>
+}
+
+/**
+ * Read-only Fly commands. Every networked call names its target explicitly; PipeDeck never runs `login`, `sync`
+ * or any command that changes targets or pipelines.
+ */
+class FlyCli(private val runner: CommandRunner, private val pathOverride: () -> String?) {
+
+    fun executable(): FlyExecutable.Resolution = FlyExecutable.resolve(pathOverride())
+
+    /** Local only: reads the saved target list (no network). */
+    suspend fun targets(): FlyCall<List<FlyTarget>> =
+        call(listOf("targets", "--print-table-headers"), target = "", timeout = Duration.ofSeconds(10)) { out ->
+            FlyParsers.targets(out)
+        }
+
+    suspend fun userinfo(target: String): FlyCall<FlyUser> =
+        call(listOf("-t", target, "userinfo", "--json"), target) { FlyParsers.userinfo(it) }
+
+    suspend fun version(): FlyCall<String> =
+        call(listOf("--version"), target = "", timeout = Duration.ofSeconds(10)) { it.trim().takeIf { v -> v.matches(Regex("""\d+\.\d+\.\d+.*""")) } }
+
+    internal suspend fun <T> call(
+        args: List<String>,
+        target: String,
+        timeout: Duration = Duration.ofSeconds(20),
+        maxBytes: Int = 8 * 1024 * 1024,
+        parse: (String) -> T?,
+    ): FlyCall<T> {
+        val exe = when (val r = executable()) {
+            is FlyExecutable.Resolution.Found -> r.path
+            is FlyExecutable.Resolution.NotFound -> return FlyCall.Failed(
+                FlyFailure(FailureReason.CLI_MISSING, r.message),
+            )
+        }
+        val result = runner.run(CommandSpec(exe, args, timeout = timeout, maxStdoutBytes = maxBytes))
+        FlyErrors.classify(result, target)?.let { return FlyCall.Failed(it) }
+        val text = (result as CommandResult.Exited).stdoutText
+        return parse(text)?.let { FlyCall.Ok(it) } ?: FlyCall.Failed(
+            FlyFailure(FailureReason.INCOMPATIBLE_CLI, "Unrecognised output from 'fly ${args.firstOrNull { !it.startsWith("-") && it != target }}'. This Fly version may not be supported."),
+        )
+    }
+}

@@ -153,7 +153,7 @@ class FakeCiProvider(
         return when (sc) {
             DemoScenario.CLI_MISSING -> CiResult.Failure(FailureReason.CLI_MISSING, "The Fly executable was not found. Demo scenario.")
             DemoScenario.INCOMPATIBLE_CLI -> CiResult.Failure(FailureReason.INCOMPATIBLE_CLI, "Fly 0.0.1 does not support JSON output. Demo scenario.")
-            DemoScenario.AUTH_EXPIRED -> CiResult.Failure(FailureReason.AUTH_EXPIRED, "Your session has expired. Demo scenario.")
+            DemoScenario.AUTH_EXPIRED -> CiResult.Failure(FailureReason.AUTH_EXPIRED, "Your session has expired. Demo scenario.", hint = "fly -t demo login")
             DemoScenario.UNAUTHORIZED -> CiResult.Failure(FailureReason.UNAUTHORIZED, "You do not have access to this team. Demo scenario.")
             DemoScenario.OFFLINE_AFTER_FIRST -> if (first) null else CiResult.Failure(FailureReason.OFFLINE, "Could not reach the server. Demo scenario.")
             else -> null
