@@ -304,6 +304,11 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             cellRenderer = dev.pipedeck.ui.common.SearchableComboBox.Row("docker-desktop"); selectedIndex = 0
         }
         paint(rows, 360, "context-popup-rows", 90)
+        val contexts = listOf("dev.cosmic.sky", "docker-desktop", "prod-eu-west-1-eks", "Staging-EKS")
+        assertEquals(contexts, dev.pipedeck.ui.common.SearchableComboBox.filter(contexts, " "))
+        assertEquals(listOf("prod-eu-west-1-eks", "Staging-EKS"), dev.pipedeck.ui.common.SearchableComboBox.filter(contexts, "eks"))
+        assertEquals(listOf("dev.cosmic.sky"), dev.pipedeck.ui.common.SearchableComboBox.filter(contexts, "cosmic"))
+        assertEquals(emptyList<String>(), dev.pipedeck.ui.common.SearchableComboBox.filter(contexts, "zzz"))
     }
 
     fun testNamespacePillsAcceptOneValueAtATime() {
