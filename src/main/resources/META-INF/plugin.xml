@@ -12,7 +12,7 @@
     <resource-bundle>messages.PipeDeckBundle</resource-bundle>
 
     <extensions defaultExtensionNs="com.intellij">
-        <toolWindow id="PipeDeck" anchor="right" icon="/icons/pipedeck.svg"
+        <toolWindow id="PipeDeck" anchor="right" icon="/icons/pipedeck.svg" canCloseContents="true"
                     factoryClass="dev.pipedeck.ui.toolwindow.PipeDeckToolWindowFactory"/>
         <notificationGroup id="PipeDeck" displayType="BALLOON" bundle="messages.PipeDeckBundle" key="notification.group.pipedeck"/>
         <fileEditorProvider implementation="dev.pipedeck.ui.editor.LogFileEditorProvider"/>

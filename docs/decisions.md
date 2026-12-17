@@ -5,7 +5,7 @@
 3. **Platform-only plugin** (`com.intellij.modules.platform`) so it is not tied to Rider and can later be tested on IDEA.
 4. **Package/ID `dev.pipedeck` is a placeholder** pending owner confirmation.
 5. **Single Gradle module**; layers by package: `domain`, `application`, `infrastructure`, `ui`.
-6. **Navigation**: pipeline details = closable tabs inside the tool window (deduplicated by stable pipeline id); logs = read-only tabs in the main editor (deduplicated per stream). Home tab is non-closable.
+6. **Navigation**: pipeline details = closable tabs inside the tool window (tab ✕ via `canCloseContents="true"`) (deduplicated by stable pipeline id); logs = read-only tabs in the main editor (deduplicated per stream). Home tab is non-closable.
 7. **Log viewer** is a platform viewer editor with a bounded buffer (10k lines / 5 MiB / 8192 chars per line). ANSI/OSC/control characters are **stripped, not coloured**; clickable stack-trace links are deferred.
 8. **Stop stream** only stops local observation (tooltip says so). Saving a log needs a sensitivity confirmation.
 9. **Demo only**: no network, no CLI, no credentials. A clearly labelled "Simulate Activity" action and settings checkbox drive fake transitions; demo subscriptions are seeded once.
