@@ -21,7 +21,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
- * Fly part of the Connection settings: executable, saved target and team, plus an explicit, read-only
+ * Fly part of the Connection settings: executable, saved target and teams, plus an explicit, read-only
  * "Test Connection". Targets come from `fly targets` (local); nothing here logs in or edits ~/.flyrc.
  */
 internal class FlyConnectionForm(private val s: AppSettings.State) {
@@ -48,9 +48,10 @@ internal class FlyConnectionForm(private val s: AppSettings.State) {
                 link("Reload") { loadTargets() }
             }
             row("") { targetInfo = comment("", MAX_LINE_LENGTH_WORD_WRAP).component }
-            row("Team:") {
+            row("Teams:") {
                 cell(teamField).bindText(s::flyTeam).columns(COLUMNS_MEDIUM)
-                    .comment("Leave empty to use the team the target was logged in with.")
+                    .comment("Comma separated. Leave empty to use the team the target was logged in with.")
+                link("Choose…") { chooseTeams() }
             }
             row { button("Test Connection") { test() } }
             // Own row with word wrap: a long result must never widen the settings page.
@@ -123,6 +124,39 @@ internal class FlyConnectionForm(private val s: AppSettings.State) {
         }
     }
 
+    /** Lists the user's teams (read-only `fly userinfo`) as checkboxes; the field stays editable by hand. */
+    private fun chooseTeams() {
+        val target = (targetBox.selectedItem as? String).orEmpty()
+        if (target.isEmpty()) { testResult.text = "Choose a target first."; return }
+        testResult.text = "Reading your teams…"
+        background {
+            val r = cli().userinfo(target)
+            ui {
+                when (r) {
+                    is FlyCall.Failed -> testResult.text = "<b>${esc(r.failure.reason.title)}</b>: ${esc(r.failure.message)}" +
+                        (r.failure.hint?.let { " Run <code>${esc(it)}</code> in a terminal." } ?: "")
+                    is FlyCall.Ok -> {
+                        testResult.text = ""
+                        val own = targets.firstOrNull { it.name == target }?.team
+                        val current = parseTeams(teamField.text).ifEmpty { listOfNotNull(own) }
+                        val all = (r.value.teams.keys + current).distinct().sortedBy { it.lowercase() }
+                        val list = com.intellij.ui.CheckBoxList<String>().apply { all.forEach { addItem(it, it, it in current) } }
+                        val dialog = object : com.intellij.openapi.ui.DialogWrapper(teamField, false) {
+                            init { title = "Teams to Monitor"; init() }
+                            override fun createCenterPanel() = com.intellij.ui.components.JBScrollPane(list).apply {
+                                preferredSize = java.awt.Dimension(com.intellij.util.ui.JBUI.scale(280), com.intellij.util.ui.JBUI.scale(240))
+                            }
+                        }
+                        if (dialog.showAndGet()) {
+                            val chosen = all.filter { list.isItemSelected(it) }
+                            teamField.text = if (chosen == listOfNotNull(own)) "" else chosen.joinToString(", ")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun test() {
         val target = (targetBox.selectedItem as? String).orEmpty()
         val team = teamField.text
@@ -131,7 +165,7 @@ internal class FlyConnectionForm(private val s: AppSettings.State) {
             val r = FlyConnection(cli()).check(target, team)
             ui {
                 testResult.text = when (r) {
-                    is FlyCall.Ok -> "Connected as <b>${esc(r.value.user.userName)}</b>, team <b>${esc(r.value.team)}</b>." +
+                    is FlyCall.Ok -> "Connected as <b>${esc(r.value.user.userName)}</b>, ${if (r.value.teams.size == 1) "team" else "teams"} <b>${esc(r.value.teams.joinToString())}</b>." +
                         " Your teams: ${esc(r.value.user.teams.keys.sorted().joinToString())}."
                     is FlyCall.Failed -> "<b>${esc(r.failure.reason.title)}</b>: ${esc(r.failure.message)}" +
                         (r.failure.hint?.let { " Run <code>${esc(it)}</code> in a terminal." } ?: "")

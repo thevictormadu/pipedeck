@@ -121,6 +121,20 @@ class InboxFilterTest {
         assertEquals(listOf(ci), f(mapOf("phase" to VarChoice.Is(JsonScalar.Str("ci")), "pr" to VarChoice.Absent)))
         assertEquals(listOf(pr), f(mapOf("pr" to VarChoice.Present)))
         assertTrue(PipelineFilter(vars = mapOf("pr" to VarChoice.Present)).isNarrowing)
+
+        // Many values are still listed (searchable), not collapsed to "has / no".
+        val many = (1..20).map { v("target" to JsonScalar.Str("env-$it")) }
+        val target = InstanceFacets.compute(many).single()
+        assertEquals(20, target.options.size)
+        assertTrue(target.options.all { it is VarChoice.Is })
+    }
+
+    @Test fun teamFilterMatchesOnlyThatTeam() {
+        val a = snapshot(pipeline("api")).let { PipelineView(it, PipelineSummary.of(it)) }
+        val b = snapshot(pipeline("api", id = "other").copy(team = "other-team")).let { PipelineView(it, PipelineSummary.of(it)) }
+        val none = Attention(emptySet(), emptySet())
+        assertEquals(listOf(b), listOf(a, b).filter { PipelineFilter(team = "other-team").matches(it, none, false, T0) })
+        assertTrue(PipelineFilter(team = "x").isNarrowing)
     }
 
     @Test fun projectScopeAndMyBranchUseOnlyLinksAndKnownBranches() {

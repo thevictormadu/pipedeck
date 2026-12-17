@@ -18,8 +18,8 @@ object StatusUi {
         BuildStatus.FAILED -> AllIcons.General.Error
         BuildStatus.ERRORED -> AllIcons.General.Error
         BuildStatus.ABORTED -> AllIcons.RunConfigurations.TestTerminated
-        BuildStatus.RUNNING -> AllIcons.Process.Step_4
-        BuildStatus.PENDING -> AllIcons.RunConfigurations.TestNotRan
+        BuildStatus.RUNNING -> running
+        BuildStatus.PENDING -> pending
         BuildStatus.UNKNOWN -> AllIcons.RunConfigurations.TestUnknown
     }
 
@@ -28,12 +28,15 @@ object StatusUi {
         StepStatus.FAILED -> AllIcons.General.Error
         StepStatus.ERRORED -> AllIcons.General.Error
         StepStatus.ABORTED -> AllIcons.RunConfigurations.TestTerminated
-        StepStatus.RUNNING -> AllIcons.Process.Step_4
-        StepStatus.PENDING -> AllIcons.RunConfigurations.TestNotRan
+        StepStatus.RUNNING -> running
+        StepStatus.PENDING -> pending
         StepStatus.SKIPPED -> AllIcons.RunConfigurations.TestSkipped
         StepStatus.UNKNOWN -> AllIcons.RunConfigurations.TestUnknown
     }
 
+    /** Concourse-style: amber clock for running (a static spinner would look stuck), grey dashed ring for pending. */
+    val running: Icon get() = IconLoader.getIcon("/icons/running.svg", StatusUi::class.java)
+    val pending: Icon get() = IconLoader.getIcon("/icons/pending.svg", StatusUi::class.java)
     val pipeDeckIcon: Icon get() = IconLoader.getIcon("/icons/pipedeck.svg", StatusUi::class.java)
     /** Outlined vs filled bell, so subscription state is carried by shape and not only by colour. */
     val bell: Icon get() = IconLoader.getIcon("/icons/bell.svg", StatusUi::class.java)

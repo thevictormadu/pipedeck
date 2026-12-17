@@ -40,7 +40,7 @@ class AppSettings : PersistentStateComponent<AppSettings.State> {
         /** Saved Fly target alias (from `fly targets`); PipeDeck never creates or changes targets. */
         var flyTarget: String = ""
 
-        /** Concourse team to show; empty = the team the target was logged in with. */
+        /** Concourse teams to show, comma separated; empty = the team the target was logged in with. */
         var flyTeam: String = ""
         var monitoringEnabled: Boolean = true
         var refreshSeconds: Int = 30

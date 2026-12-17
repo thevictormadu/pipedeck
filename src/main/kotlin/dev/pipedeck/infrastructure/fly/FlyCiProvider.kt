@@ -16,7 +16,7 @@ import java.time.format.DateTimeFormatter
 /**
  * Concourse through the Fly CLI, read-only.
  *
- * List refresh = `fly pipelines --json` + `fly builds --json` (the team's recent builds; the first load covers
+ * List refresh = `fly pipelines --json` per selected team + one `fly builds --json` for all of them (recent builds; the first load covers
  * [INITIAL_WINDOW], later refreshes one page). Status per job is the newest build seen. Pipelines with recent
  * activity are then inspected with `fly jobs -p REF --json` (at most [ENRICH_PER_REFRESH] per refresh, newest
  * first) so their snapshot is complete. Idle pipelines are inspected once in the background ([IDLE_PER_REFRESH]
@@ -27,7 +27,8 @@ class FlyCiProvider(
     private val cli: FlyCli,
     private val connection: FlyConnection,
     private val target: () -> String,
-    private val team: () -> String,
+    /** Comma-separated teams; empty = the target's own team. */
+    private val teams: () -> String,
     private val clock: () -> Instant = Instant::now,
 ) : CiProvider {
     override val displayName = "Fly CLI"
@@ -55,17 +56,24 @@ class FlyCiProvider(
         }
         val warnings = mutableListOf<String>()
         val (listed, fed) = coroutineScope {
-            val p = async { cli.call(listOf("-t", sc.target.name, "pipelines", "--json") + teamFlag(sc), sc.target.name) { FlyJson.pipelines(it) } }
+            val p = sc.teams.map { t -> async { t to cli.call(listOf("-t", sc.target.name, "pipelines", "--json") + sc.teamFlag(t), sc.target.name) { FlyJson.pipelines(it) } } }
             val b = async { refreshFeed(sc) }
-            p.await() to b.await()
+            p.awaitAll() to b.await()
         }
-        when (listed) {
-            is FlyCall.Failed -> return failed(listed.failure)
-            is FlyCall.Ok -> {
-                pipelines = listed.value.items.filterNot { it.archived }
-                if (listed.value.skipped > 0) warnings += "${listed.value.skipped} pipeline(s) could not be read."
+        // One team failing (e.g. membership removed) must not hide the others; a session problem stops everything.
+        val failedTeams = listed.filter { it.second is FlyCall.Failed }
+        failedTeams.map { (it.second as FlyCall.Failed).failure }.firstOrNull { it.reason in SESSION }?.let { return failed(it) }
+        if (failedTeams.size == listed.size) return failed((listed.first().second as FlyCall.Failed).failure)
+        val previous = pipelines
+        pipelines = listed.flatMap { (t, r) ->
+            when (r) {
+                is FlyCall.Ok -> r.value.items.filterNot { it.archived }
+                // Keep the last known pipelines of a team that failed this time.
+                is FlyCall.Failed -> previous.filter { it.team == t }
             }
         }
+        listed.forEach { (_, r) -> if (r is FlyCall.Ok && r.value.skipped > 0) warnings += "${r.value.skipped} pipeline(s) could not be read." }
+        failedTeams.forEach { (t, r) -> warnings += "Team $t could not be loaded (${(r as FlyCall.Failed).failure.reason.title})." }
         when (fed) {
             is FlyCall.Failed -> if (fed.failure.reason in BLOCKING) return failed(fed.failure)
                 else warnings += "Recent builds could not be loaded (${fed.failure.reason.title}); statuses may be out of date."
@@ -97,7 +105,7 @@ class FlyCiProvider(
     override suspend fun builds(job: JobKey, limit: Int): CiResult<List<BuildSummary>> {
         val sc = scope ?: return CiResult.Failure(FailureReason.UNKNOWN, "Not connected yet.")
         val args = listOf("-t", sc.target.name, "builds", "-j", FlyRefs.job(job), "-c", limit.toString(), "--json") +
-            (if (sc.team != sc.target.team) listOf("-n", sc.team) else emptyList())
+            sc.teamFlag(job.pipeline.team, "-n")
         return when (val r = cli.call(args, sc.target.name) { FlyJson.builds(it) }) {
             is FlyCall.Failed -> r.failure.toResult()
             is FlyCall.Ok -> {
@@ -123,7 +131,7 @@ class FlyCiProvider(
             ?: return LogStreamInfo(LogMode.HISTORICAL, flowOf(LogEvent.Unavailable("Unknown build id.")))
         val known = feed[id] ?: jobsCache.values.asSequence().flatMap { it.jobs }.flatMap { listOfNotNull(it.next, it.finished) }.firstOrNull { it.id == id }
         val finished = known?.let { StatusNormalizer.build(it.status).isCompleted } == true
-        val args = listOf("-t", sc.target.name, "watch", "-b", id.toString()) + teamFlag(sc)
+        val args = listOf("-t", sc.target.name, "watch", "-b", id.toString()) + sc.teamFlag(build.job.pipeline.team)
         return LogStreamInfo(if (finished) LogMode.HISTORICAL else LogMode.LIVE, FlyLogs.events(cli.stream(args), sc.target.name))
     }
 
@@ -131,14 +139,14 @@ class FlyCiProvider(
 
     /** Verified target/team, re-checked periodically and after any failure; caches reset when the scope changes. */
     private suspend fun scope(): FlyCall<FlyScope> {
-        val key = "${target()}|${team()}"
+        val key = "${target()}|${parseTeams(teams())}"
         if (key != scopeKey) {
             scopeKey = key; scope = null
             pipelines = emptyList(); feed.clear(); feedLoadedAt = null; jobsCache.clear()
         }
         val now = clock()
         scope?.takeIf { Duration.between(scopeCheckedAt, now) < SCOPE_RECHECK }?.let { return FlyCall.Ok(it) }
-        val r = connection.check(target(), team())
+        val r = connection.check(target(), teams())
         if (r is FlyCall.Ok) { scope = r.value; scopeCheckedAt = now }
         return r
     }
@@ -148,10 +156,9 @@ class FlyCiProvider(
         return f.toResult()
     }
 
-    private fun teamFlag(sc: FlyScope) = if (sc.team != sc.target.team) listOf("--team", sc.team) else emptyList()
-
     private suspend fun fetchBuilds(sc: FlyScope, count: Int, since: Instant?): FlyCall<FlyJson.Parsed<FlyBuild>> {
-        val team = if (sc.team != sc.target.team) listOf("-n", sc.team) else listOf("--current-team")
+        // `-n` repeats, so one call covers every selected team.
+        val team = if (sc.teams == listOf(sc.target.team)) listOf("--current-team") else sc.teams.flatMap { listOf("-n", it) }
         val window = since?.let { listOf("--since", SINCE.format(it.atZone(ZoneId.systemDefault()))) }.orEmpty()
         return cli.call(listOf("-t", sc.target.name, "builds") + team + listOf("-c", count.toString()) + window + "--json", sc.target.name, timeout = Duration.ofSeconds(60)) {
             FlyJson.builds(it)
@@ -189,7 +196,7 @@ class FlyCiProvider(
     }
 
     private suspend fun fetchJobs(sc: FlyScope, p: FlyPipeline): FlyCall<List<FlyJob>> =
-        when (val r = cli.call(listOf("-t", sc.target.name, "jobs", "-p", FlyRefs.pipeline(p.name, p.instanceVars), "--json") + teamFlag(sc), sc.target.name) { FlyJson.jobs(it) }) {
+        when (val r = cli.call(listOf("-t", sc.target.name, "jobs", "-p", FlyRefs.pipeline(p.name, p.instanceVars), "--json") + sc.teamFlag(p.team), sc.target.name) { FlyJson.jobs(it) }) {
             is FlyCall.Failed -> r
             is FlyCall.Ok -> FlyCall.Ok(r.value.items)
         }
@@ -231,6 +238,7 @@ class FlyCiProvider(
         const val IDLE_PER_REFRESH = 12
         val SCOPE_RECHECK: Duration = Duration.ofMinutes(10)
         private val SINCE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+        private val SESSION = setOf(FailureReason.AUTH_EXPIRED, FailureReason.TARGET_MISSING, FailureReason.CLI_MISSING)
         private val BLOCKING = setOf(FailureReason.AUTH_EXPIRED, FailureReason.UNAUTHORIZED, FailureReason.TARGET_MISSING, FailureReason.CLI_MISSING)
     }
 }

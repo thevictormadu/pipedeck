@@ -69,6 +69,8 @@ data class PipelineFilter(
     val vars: Map<String, VarChoice> = emptyMap(),
     /** "My branch": only linked pipelines known to build this branch. Only meaningful with [PipelineScope.PROJECT]. */
     val branch: String? = null,
+    /** Concourse team, when more than one team is monitored. */
+    val team: String? = null,
 ) {
     /** True when something narrows the list (sorting does not). */
     val isNarrowing: Boolean get() = copy(sort = PipelineSort.RECENT) != PipelineFilter()
@@ -87,7 +89,8 @@ data class PipelineFilter(
             } &&
             (range.window == null || (last != null && last.isAfter(now.minus(range.window)))) &&
             vars.all { (k, c) -> c.matches(view.key.instanceVars[k]) } &&
-            (branch == null || PipelinePresentation.branchOf(view, attention.links) == branch)
+            (branch == null || PipelinePresentation.branchOf(view, attention.links) == branch) &&
+            (team == null || view.key.team == team)
     }
 }
 
@@ -113,7 +116,7 @@ data class VarFacet(val key: String, val options: List<VarChoice>) {
         val pr = PipelinePresentation.isPrKey(key)
         return when (c) {
             is VarChoice.Is -> c.value.display
-            VarChoice.Present -> if (pr) "Has PR" else "Any $key"
+            VarChoice.Present -> if (pr) "Has PR" else "Has $key"
             VarChoice.Absent -> if (pr) "No PR" else "No $key"
         }
     }
@@ -121,7 +124,8 @@ data class VarFacet(val key: String, val options: List<VarChoice>) {
 
 /** Filter chips derived from the instance variables actually present, so no team's naming is hardcoded. */
 object InstanceFacets {
-    const val MAX_VALUES = 6
+    /** Values are listed (with type-to-search) up to this many; beyond it only "has / no" is offered. */
+    const val MAX_VALUES = 100
     const val MAX_FACETS = 3
 
     fun compute(views: List<PipelineView>): List<VarFacet> {

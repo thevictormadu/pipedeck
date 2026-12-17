@@ -75,6 +75,7 @@ class FilterChip<T>(
         JBPopupFactory.getInstance().createPopupChooserBuilder(options)
             .setRenderer(com.intellij.ui.dsl.listCellRenderer.textListCellRenderer { it?.let(text) ?: "" })
             .setItemChosenCallback { set(it); onChange(it) }
+            .setNamerForFiltering { text(it) }
             .setTitle(label)
             .createPopup()
             .showUnderneathOf(anchor)

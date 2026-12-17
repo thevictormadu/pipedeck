@@ -105,7 +105,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
 
     /** Scope of the last-known cache; null for demo data, which is never cached. */
     private val cacheScope: String?
-        get() = settings.state.takeIf { !isDemo && it.flyTarget.isNotBlank() }?.let { "fly|${it.flyTarget}|${it.flyTeam}" }
+        get() = settings.state.takeIf { !isDemo && it.flyTarget.isNotBlank() }?.let { "fly|${it.flyTarget}|${dev.pipedeck.infrastructure.fly.parseTeams(it.flyTeam).joinToString(",")}" }
 
     @Synchronized
     fun start() {

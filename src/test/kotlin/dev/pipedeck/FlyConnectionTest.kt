@@ -60,9 +60,18 @@ class FlyConnectionTest {
     @Test fun connectedUsesTargetTeamByDefault() = runBlocking {
         val r = FakeRunner(mapOf("targets" to ok(fixture("targets.txt")), "userinfo" to ok(fixture("userinfo.json"))))
         val scope = (connection(r).check("ci-main", "") as FlyCall.Ok).value
-        assertEquals("team-a", scope.team)
+        assertEquals(listOf("team-a"), scope.teams)
         assertEquals(listOf("-t", "ci-main", "userinfo", "--json"), r.calls.last())
         assertTrue("only read-only commands", r.calls.flatten().none { it in setOf("login", "sync", "set-pipeline") })
+    }
+
+    @Test fun severalTeamsAreParsedAndVerified() = runBlocking {
+        assertEquals(listOf("a", "b"), parseTeams(" a, ,b,a "))
+        val r = FakeRunner(mapOf("targets" to ok(fixture("targets.txt")), "userinfo" to ok(fixture("userinfo.json"))))
+        val scope = (connection(r).check("ci-main", "team-b, team-a") as FlyCall.Ok).value
+        assertEquals(listOf("team-b", "team-a"), scope.teams)
+        assertEquals(listOf("--team", "team-b"), scope.teamFlag("team-b"))
+        assertEquals(emptyList<String>(), scope.teamFlag("team-a"))
     }
 
     @Test fun failuresAreTypedWithCopyableHints() = runBlocking {
@@ -83,7 +92,9 @@ class FlyConnectionTest {
         assertEquals(FailureReason.AUTH_EXPIRED, rejected.reason)
         assertEquals("fly -t ci-main login", rejected.hint)
 
-        assertEquals(FailureReason.UNAUTHORIZED, check("ci-main", team = "team-z").first.reason)
+        val notMember = check("ci-main", team = "team-a, team-z, team-y").first
+        assertEquals(FailureReason.UNAUTHORIZED, notMember.reason)
+        assertTrue(notMember.message, "\"team-z\", \"team-y\"" in notMember.message && "team-a\"" !in notMember.message)
         assertEquals(FailureReason.OFFLINE, check("ci-main", userinfo = err("could not reach the Concourse server called ci-main:\n dial tcp: connection refused\n")).first.reason)
         assertEquals(FailureReason.INCOMPATIBLE_CLI, check("ci-main", userinfo = ok("<html>")).first.reason)
     }

@@ -123,9 +123,9 @@ class FlyListingTest {
     private fun err(stderr: String) = CommandResult.Exited(1, ByteArray(0), stderr, Duration.ZERO)
     private val fakeFly = Files.createTempFile("fly", "").also { it.toFile().setExecutable(true) }.toString()
 
-    private fun provider(runner: Runner, clock: () -> Instant = { now }): FlyCiProvider {
+    private fun provider(runner: Runner, clock: () -> Instant = { now }, teams: String = ""): FlyCiProvider {
         val cli = FlyCli(runner) { fakeFly }
-        return FlyCiProvider(cli, FlyConnection(cli, clock), { "ci-main" }, { "" }, clock)
+        return FlyCiProvider(cli, FlyConnection(cli, clock), { "ci-main" }, { teams }, clock)
     }
 
     private fun standard(streamed: List<StreamEvent> = emptyList(), builds: () -> CommandResult = { ok(fixture("builds.json")) }) = Runner(streamed) { args ->
@@ -185,6 +185,28 @@ class FlyListingTest {
         val b = r.sub("builds")
         assertEquals(3, b.size)
         assertTrue("catch-up uses --since", "--since" in b[2])
+    }
+
+    @Test fun severalTeamsShareOneBuildsCallAndOneFailingTeamIsAWarning() = runBlocking {
+        val r = Runner { args ->
+            when {
+                "targets" in args -> ok(fixture("targets.txt"))
+                "userinfo" in args -> ok(fixture("userinfo.json"))
+                "pipelines" in args && "team-b" in args -> err("forbidden")
+                "pipelines" in args -> ok(fixture("pipelines.json"))
+                "builds" in args -> ok(fixture("builds.json"))
+                "jobs" in args -> ok("[]")
+                else -> err("unexpected")
+            }
+        }
+        val result = provider(r, teams = "team-a, team-b").pipelines() as CiResult.Partial
+        assertTrue(result.data.isNotEmpty())
+        assertTrue(result.warnings.toString(), result.warnings.any { "Team team-b could not be loaded" in it })
+        assertEquals(listOf(listOf("pipelines", "--json"), listOf("pipelines", "--json", "--team", "team-b")),
+            r.sub("pipelines").map { it.drop(2) }.sortedBy { it.size })
+        val builds = r.sub("builds").single()
+        assertEquals(listOf("-n", "team-a", "-n", "team-b"), builds.subList(builds.indexOf("-n"), builds.indexOf("-n") + 4))
+        assertFalse(builds.contains("--current-team"))
     }
 
     @Test fun authFailureFailsWholeRefreshButEnrichmentFailureIsAWarning() = runBlocking {

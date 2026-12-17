@@ -79,11 +79,21 @@ class PipelinesPanel(private val project: Project) : Disposable {
     })
     private val branchChip = FilterChip<String>("My branch", emptyList(), { "Branch: $it" }, null, { filter = filter.copy(branch = it); refresh() })
     private val statusChip = FilterChip("Status", PipelineStatusChoice.values().toList(), { it.label }, null, { filter = filter.copy(statuses = it?.let(::setOf) ?: emptySet()); refresh() })
+    private val teamChip = FilterChip<String>("Team", emptyList(), { it }, null, { filter = filter.copy(team = it); refresh() })
+    private var multiTeam = false
     private val rangeChip = FilterChip("Updated", TimeRange.values().toList(), { it.label }, TimeRange.ANY, { filter = filter.copy(range = it ?: TimeRange.ANY); refresh() })
     private val chips = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply { isOpaque = false }
     private var hiddenChips: List<FilterChip<*>> = emptyList()
     private val moreChip = OverflowChip { hiddenChips }
-    private val status = JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(6), 0)).apply { isOpaque = false; add(demoTag); add(count) }
+    private val viewToolbar = com.intellij.openapi.actionSystem.ActionManager.getInstance()
+        .createActionToolbar("PipeDeckViewOptions", DefaultActionGroup(viewOptions()), true).apply {
+            component.isOpaque = false
+            component.border = JBUI.Borders.empty()
+            (this as? com.intellij.openapi.actionSystem.impl.ActionToolbarImpl)?.setMinimumButtonSize(JBUI.size(20, 20))
+        }
+    private val status = JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(6), 0)).apply {
+        isOpaque = false; add(demoTag); add(count); add(viewToolbar.component)
+    }
     private val chipRow = JPanel(BorderLayout()).apply {
         isOpaque = false
         add(chips, BorderLayout.CENTER); add(status, BorderLayout.EAST)
@@ -99,15 +109,10 @@ class PipelinesPanel(private val project: Project) : Disposable {
         if (service.attention.links.isNotEmpty()) { filter = filter.copy(scope = PipelineScope.PROJECT); scopeChip.set(PipelineScope.PROJECT) }
         ProjectBranches.subscribe(project, this) { refresh() }
         layoutChips()
-        val viewToolbar = com.intellij.openapi.actionSystem.ActionManager.getInstance()
-            .createActionToolbar("PipeDeckViewOptions", DefaultActionGroup(viewOptions()), true).apply {
-                targetComponent = component
-                component.isOpaque = false
-                component.border = JBUI.Borders.empty()
-            }
-        val searchRow = JPanel(BorderLayout(JBUI.scale(4), 0)).apply {
+        viewToolbar.targetComponent = component
+        val searchRow = JPanel(BorderLayout()).apply {
             isOpaque = false
-            add(search, BorderLayout.CENTER); add(viewToolbar.component, BorderLayout.EAST)
+            add(search, BorderLayout.CENTER)
         }
         val top = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
@@ -145,7 +150,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val width = chipRow.width - status.preferredSize.width
         val avail = if (width <= 0) Int.MAX_VALUE else width
         fun w(c: java.awt.Component) = c.preferredSize.width
-        val primary = listOfNotNull(scopeChip, branchChip.takeIf { it.isVisible }, statusChip)
+        val primary = listOfNotNull(scopeChip, branchChip.takeIf { it.isVisible }, statusChip, teamChip.takeIf { multiTeam })
         var used = primary.sumOf { w(it) } + secondary.filter { it.isSet() }.sumOf { w(it) }
         val optional = secondary.filterNot { it.isSet() }
         val visible = secondary.filter { it.isSet() }.toMutableSet<FilterChip<*>>()
@@ -182,7 +187,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
 
     private fun reset() {
         filter = PipelineFilter(sort = filter.sort)
-        search.setTextSilently(""); scopeChip.set(PipelineScope.ALL); branchChip.set(null); statusChip.set(null); rangeChip.set(TimeRange.ANY)
+        search.setTextSilently(""); scopeChip.set(PipelineScope.ALL); branchChip.set(null); statusChip.set(null); teamChip.set(null); rangeChip.set(TimeRange.ANY)
         facetChips.forEach { it.set(null) }
         refresh()
     }
@@ -215,6 +220,14 @@ class PipelinesPanel(private val project: Project) : Disposable {
         branchChip.isVisible = filter.scope == PipelineScope.PROJECT && options.isNotEmpty()
     }
 
+    /** The Team filter and team labels only appear when more than one team is loaded. */
+    private fun updateTeams(all: List<PipelineView>) {
+        val teams = all.map { it.key.team }.distinct().sortedBy { it.lowercase() }
+        multiTeam = teams.size > 1
+        teamChip.options = teams
+        if (filter.team != null && filter.team !in teams) { filter = filter.copy(team = null); teamChip.set(null) }
+    }
+
     fun openLinkDialog() = LinkPipelinesDialog(project).show()
 
     fun markShownRead() = service.markPipelinesRead(shown.map { it.id }.toSet())
@@ -229,6 +242,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         list.compact = dev.pipedeck.application.settings.AppSettings.getInstance().state.compactList
         updateFacets(state.pipelines)
         updateBranch()
+        updateTeams(state.pipelines)
         expandOnNewProblems(state.pipelines)
         val visible = state.pipelines
             .filter { filter.matches(it, attention, it.key.stableId in unread, now) }
@@ -282,7 +296,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             filter.scope == PipelineScope.PROJECT && attention.links.isEmpty() -> "No pipelines are linked to this project yet"
             filter.branch != null && shown.isEmpty() -> "No linked pipeline is known to build ${filter.branch}"
             state.pipelines.isEmpty() && state.warnings.isNotEmpty() -> "No pipelines loaded: see the message above"
-            state.pipelines.isEmpty() -> "No pipelines are visible to this team (this is a valid empty result)"
+            state.pipelines.isEmpty() -> "No pipelines are visible to the selected team(s) (this is a valid empty result)"
             else -> "No pipelines match the active filters"
         }
         if (filter.scope == PipelineScope.PROJECT && shown.isEmpty() && state.lastSuccess != null) {
@@ -299,7 +313,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             val fav = r.groupKey in service.attention.favourites
             return RowContent(
                 h, h, header = h, headerCollapsed = r.groupKey in collapsed,
-                headerDetail = buildList { add("${r.count}"); if (r.running > 0) add("${r.running} running") }.joinToString(" · "),
+                headerDetail = buildList { if (multiTeam) add(r.groupKey.split('|')[2]); add("${r.count}"); if (r.running > 0) add("${r.running} running") }.joinToString(" · "),
                 headerAlert = if (r.failing > 0) "${r.failing} failing" else null,
                 trailingIcon = if (fav) AllIcons.Nodes.Favorite else AllIcons.Nodes.NotFavoriteOnHover,
                 trailingAlwaysVisible = fav,
@@ -351,7 +365,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val subscribed = service.isSubscribed(v.key)
         val isUnread = v.key.stableId in unread
         val time = s.lastActivityAt?.let { StatusUi.relative(it, now) }
-        val tags = instanceChips(v.key.instanceVars)
+        // Grouped instances share the header's team; others name it when several teams are loaded.
+        val tags = (if (multiTeam && !r.inGroup) listOf(Tag(v.key.team)) else emptyList()) + instanceChips(v.key.instanceVars)
         val jobSummary = jobs.groupingBy { it.status?.label ?: "never run" }.eachCount()
             .entries.joinToString(", ") { "${it.value} ${it.key.lowercase()}" }
         fun esc(x: String) = StringUtil.escapeXmlEntities(x)

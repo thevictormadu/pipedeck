@@ -46,3 +46,4 @@ PD-030 log reconnect with replay de-duplication (decision 43) and status re-read
 PD-036 performance: synthetic 2,000-pipeline / 5,000-build / 30 MB-log suite (`PerformanceTest`, results in testing.md) all well inside budget; no limit changes. 93 unit tests. Next: Phase 1C gate (owner, in Rider).
 Status colours aligned with Concourse (decision 44): amber running, grey pending, failed shown as a red filled dot; fixed duplicated 'structured steps' message.
 Fixed log tab Disposer leak (panel now parented to its FileEditor; reported at IDE shutdown).
+Several teams per target (decision 45), amber clock / grey dashed ring status icons, searchable instance-variable filters, View Options in the filter bar (decision 46). 96 unit tests.
