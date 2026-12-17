@@ -62,7 +62,6 @@ class FlyConnectionTest {
         for (secret in listOf("user:pw", "/api/v1", "eyJsecret", "abc123", "token=abc")) assertFalse(secret, secret in clean)
 
         val settings = dev.pipedeck.application.settings.AppSettings.State().apply {
-            dataSource = dev.pipedeck.application.settings.DataSource.FLY
             flyTarget = "corp-target"; flyTeam = "team-a, team-b"; flyPath = "/Users/someone/bin/fly"
         }
         val input = dev.pipedeck.application.diagnostics.CapabilityReport.Input(

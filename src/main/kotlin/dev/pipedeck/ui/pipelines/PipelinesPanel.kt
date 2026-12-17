@@ -101,7 +101,6 @@ class PipelinesPanel(private val project: Project) : Disposable {
         { open(it) }, ::menu, { toggleBell(it) },
     )
     private val count = JBLabel().apply { foreground = com.intellij.util.ui.UIUtil.getContextHelpForeground() }
-    private val demoTag = TagStrip().apply { tags = listOf(Tag("DEMO", null)); toolTipText = "Demo mode: synthetic data" }
     private val search = DebouncedSearchField("Search pipelines and jobs") { filter = filter.copy(search = it.trim()); refresh() }
     private val scopeChip = FilterChip("All", PipelineScope.values().toList(), { it.label }, PipelineScope.ALL, {
         // My branch only narrows linked pipelines, so it is cleared with the project scope rather than left hidden.
@@ -141,7 +140,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             setMinimumButtonSize(JBUI.size(20, 20))
         }
     private val status = JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(6), 0)).apply {
-        isOpaque = false; add(demoTag); add(count); add(viewToolbar.component)
+        isOpaque = false; add(count); add(viewToolbar.component)
     }
     private val chipRow = JPanel(BorderLayout()).apply {
         isOpaque = false
@@ -487,7 +486,6 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val hidden = rows.filter { it.isHeader && it.groupKey in collapsed && it.groupKey != RELATED_GROUP }.sumOf { it.count }
         list.replace(rows) { it.id }
 
-        demoTag.isVisible = service.isDemo
         val matching = shown.size + hidden
         count.text = (if (matching == state.pipelines.size) "$matching" else "$matching of ${state.pipelines.size}") +
             if (unread.isNotEmpty()) " · ${unread.size} unread" else ""

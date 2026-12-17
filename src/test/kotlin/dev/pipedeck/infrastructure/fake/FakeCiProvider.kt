@@ -1,6 +1,5 @@
 package dev.pipedeck.infrastructure.fake
 
-import dev.pipedeck.application.settings.DemoScenario
 import dev.pipedeck.domain.model.*
 import dev.pipedeck.domain.ports.*
 import kotlinx.coroutines.delay
@@ -8,8 +7,13 @@ import kotlinx.coroutines.flow.flow
 import java.time.Duration
 import java.time.Instant
 
+/** Synthetic scenarios for tests (the demo data source was removed from settings, decision 78). */
+enum class DemoScenario {
+    NORMAL, SLOW_LOADING, EMPTY_TEAM, PARTIAL, OFFLINE_AFTER_FIRST, AUTH_EXPIRED, UNAUTHORIZED, CLI_MISSING, INCOMPATIBLE_CLI, LARGE,
+}
+
 /**
- * Synthetic provider for demo mode and tests. All names, hosts and log text are invented; nothing here touches a
+ * Synthetic provider for tests. All names, hosts and log text are invented; nothing here touches a
  * network or a real CI system.
  */
 class FakeCiProvider(

@@ -20,7 +20,7 @@
 3. In a failed build, use "Jump to first failed step", then "View logs": a read-only tab opens in the **main editor**; repeating focuses it.
 4. In the log: Follow toggle, scroll up (stops following, "N new lines" link), search (Aa/regex), next/prev error, Stop stream, Save (confirmation), notification-service log simulates a disconnect.
 5. Resize tool window to ~300px: no horizontal scrolling; Light and Dark themes; keyboard (Tab, Enter, Space on bell).
-6. Title action "Simulate Activity", Pause, Refresh; Settings > Tools > PipeDeck: pick scenarios (empty, partial, auth expired, CLI missing, offline) and see banners.
+6. Title actions Pause and Refresh. Error banners (auth expired, CLI missing, offline) are covered by `FakeProviderTest` scenarios and the Fly checks below.
 
 ### Pipelines list rows (manual)
 - Rows at 280–360px: name shortens in the middle, tags disappear first, time and bell stay aligned.
@@ -59,13 +59,12 @@
 - [ ] With the Git plugin disabled, PipeDeck loads and My branch is hidden.
 
 ### Fly connection (manual, PD-022; read-only)
-- [ ] Settings | Tools | PipeDeck: Data source "Demo" hides the Fly fields; "Fly CLI" shows them.
+- [ ] Settings | Tools | PipeDeck › Concourse: no data source choice; the Fly fields are always shown (demo data removed, decision 78).
 - [ ] Fly executable comment shows the detected path; a wrong path makes Test Connection report "Fly CLI not found".
 - [ ] Target list matches `fly targets`; the line below shows team, host and session expiry (red when expired).
 - [ ] Test Connection with a valid session: "Connected as …, team …". With an expired session: Authentication expired + `fly -t TARGET login`.
 - [ ] Team set to one you are not in: "Not authorised" listing your teams.
-- [ ] Apply with Fly: the list empties and the banner explains the state (connected note, or error with copyable command, Open settings, Retry). No DEMO tag, no Simulate Activity.
-- [ ] Switch back to Demo: demo data returns.
+- [ ] Apply with Fly: the list empties and the banner explains the state (connected note, or error with copyable command, Open settings, Retry).
 
 ### Fly listing (manual, PD-023/024; read-only)
 - [ ] With Fly selected, the list shows the team's pipelines (archived excluded) and instances group under their pipeline.
@@ -251,7 +250,7 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 - `KubectlTest`: `get secrets NAME` is allowed; listing, selector or a lease delete is refused.
 - `KubeSafetyAuditTest`: only the explicit open reads a Secret; polling never does.
 - Smoke: `detail-actions-*.png` (build actions enabled); `workloads-*.png` lists `web-creds` under CONFIG.
-- Manual: enable Build Actions; in demo data Trigger/Rerun/Abort ask first and update the list; clicking a Secret opens decoded values.
+- Manual: enable Build Actions; on a real target Trigger/Rerun/Abort ask first and update the list; clicking a Secret opens decoded values.
 
 185 unit tests.
 

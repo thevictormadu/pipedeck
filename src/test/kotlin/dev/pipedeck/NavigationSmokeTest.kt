@@ -9,6 +9,12 @@ import dev.pipedeck.domain.model.JobKey
 
 /** PD-017 smoke: logs go to the main editor, exactly once per stream. */
 class NavigationSmokeTest : BasePlatformTestCase() {
+    override fun setUp() {
+        super.setUp()
+        dev.pipedeck.application.monitor.PipeDeckService.getInstance(project)
+            .useProviderForTests(dev.pipedeck.infrastructure.fake.FakeCiProvider(), testRootDisposable)
+    }
+
     fun testLogsOpenInMainEditorAndAreDeduplicated() {
         val build = BuildKey(JobKey(TestData.pipeline("smoke"), "job"), "b-1", "7")
         LogEditorOpener.open(project, build)
@@ -73,8 +79,6 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             com.intellij.openapi.util.Disposer.dispose(list)
         }
         val settings = dev.pipedeck.application.settings.AppSettings.getInstance().state
-        val before = settings.dataSource
-        settings.dataSource = dev.pipedeck.application.settings.DataSource.FLY
         val configurable = dev.pipedeck.ui.settings.PipeDeckConfigurable()
         try {
             val c = configurable.createComponent()!! as javax.swing.JComponent
@@ -88,7 +92,6 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             tabs.selectedIndex = 0
         } finally {
             configurable.disposeUIResources()
-            settings.dataSource = before
         }
         // Full-page sign-in state (demo has no target, so the button is disabled; layout is what matters).
         val login = dev.pipedeck.ui.common.LoginRequiredPanel(service) {}

@@ -19,8 +19,7 @@ your existing login. It is not published to JetBrains Marketplace; share the ZIP
 Update: install the newer ZIP the same way. Uninstall: Settings → Plugins → PipeDeck → Uninstall.
 
 ## 3. Configure
-**Settings → Tools → PipeDeck**
-- **Data source:** *Demo* (synthetic data, no CLI) or *Fly CLI*.
+**Settings → Tools → PipeDeck** (tabs: Concourse, Monitoring, Kubernetes, AI Summary, Diagnostics)
 - **Fly executable:** auto-detected from `PATH`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/bin`; or set a path.
 - **Target:** pick a saved `fly` target. **Teams:** comma-separated, or **Choose…** from the teams you belong to (empty = the target's own team). **Test Connection** checks login and every team.
 - **Monitoring:** refresh interval (default 30 s, with jitter), notifications (failures only / all subscribed / off), log retention limits.

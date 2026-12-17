@@ -14,7 +14,6 @@ import dev.pipedeck.application.inbox.InboxReducer
 import dev.pipedeck.application.inbox.InboxState
 import dev.pipedeck.application.notification.PipeDeckNotifier
 import dev.pipedeck.application.settings.AppSettings
-import dev.pipedeck.application.settings.DataSource
 import dev.pipedeck.infrastructure.cli.ProcessCommandRunner
 import dev.pipedeck.infrastructure.fly.FlyCiProvider
 import dev.pipedeck.infrastructure.fly.FlyCli
@@ -22,7 +21,6 @@ import dev.pipedeck.infrastructure.fly.FlyConnection
 import dev.pipedeck.application.settings.ProjectSettings
 import dev.pipedeck.domain.model.*
 import dev.pipedeck.domain.ports.CiProvider
-import dev.pipedeck.infrastructure.fake.FakeCiProvider
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
@@ -79,23 +77,31 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
 
     private val settings get() = AppSettings.getInstance()
     private val prefs get() = ProjectSettings.getInstance(project)
-    private val fake = FakeCiProvider(scenario = { AppSettings.getInstance().state.scenario })
     private val flyCli = FlyCli(ProcessCommandRunner(maxConcurrent = 3)) { AppSettings.getInstance().state.flyPath }
     private val fly = FlyCiProvider(flyCli, FlyConnection(flyCli), { settings.state.flyTarget }, { settings.state.flyTeam })
 
-    val isDemo: Boolean get() = settings.state.dataSource == DataSource.DEMO
+    /** Synthetic data injected by tests; production always reads Concourse through Fly. */
+    @Volatile
+    private var testProvider: CiProvider? = null
+    private val isSynthetic: Boolean get() = testProvider != null
 
-    /** Web UI links; null when the provider has no verified route for it (always in demo mode). */
-    fun webUrl(key: PipelineKey): String? = if (isDemo) null else dev.pipedeck.infrastructure.fly.ConcourseLinks.pipeline(key)
-    fun webUrl(key: dev.pipedeck.domain.model.JobKey): String? = if (isDemo) null else dev.pipedeck.infrastructure.fly.ConcourseLinks.job(key)
-    fun webUrl(key: dev.pipedeck.domain.model.BuildKey): String? = if (isDemo) null else dev.pipedeck.infrastructure.fly.ConcourseLinks.build(key)
-    val provider: CiProvider get() = if (isDemo) fake else fly
+    @org.jetbrains.annotations.TestOnly
+    fun useProviderForTests(p: CiProvider, parent: Disposable) {
+        testProvider = p
+        com.intellij.openapi.util.Disposer.register(parent) { testProvider = null }
+    }
+
+    /** Web UI links; null when the provider has no verified route for it (always for synthetic test data). */
+    fun webUrl(key: PipelineKey): String? = if (isSynthetic) null else dev.pipedeck.infrastructure.fly.ConcourseLinks.pipeline(key)
+    fun webUrl(key: dev.pipedeck.domain.model.JobKey): String? = if (isSynthetic) null else dev.pipedeck.infrastructure.fly.ConcourseLinks.job(key)
+    fun webUrl(key: dev.pipedeck.domain.model.BuildKey): String? = if (isSynthetic) null else dev.pipedeck.infrastructure.fly.ConcourseLinks.build(key)
+    val provider: CiProvider get() = testProvider ?: fly
 
     /** Trigger/rerun/abort are offered only when turned on in settings and supported by the data source (decision 74). */
     val buildCommandsEnabled: Boolean get() = settings.state.buildCommandsEnabled && provider.capabilities.buildCommands
 
-    /** Where a build command goes, for the confirmation: Fly target, or demo data. */
-    val commandTarget: String get() = if (isDemo) "demo data (nothing is sent)" else "Fly target ${settings.state.flyTarget}"
+    /** Where a build command goes, for the confirmation. */
+    val commandTarget: String get() = "Fly target ${settings.state.flyTarget}"
 
     /** Runs one confirmed command, then refreshes the pipeline so the change shows. Never retried. */
     suspend fun runBuildCommand(command: dev.pipedeck.domain.ports.BuildCommand): CiResult<String> {
@@ -107,7 +113,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
             thisLogger().warn("Build command failed", e)
             CiResult.Failure(FailureReason.UNKNOWN, "The command could not be run.")
         }
-        if (isDemo) scope.launch { refreshOnce() } else refreshPipeline(command.job.pipeline)
+        if (isSynthetic) scope.launch { refreshOnce() } else refreshPipeline(command.job.pipeline)
         return r
     }
 
@@ -149,9 +155,9 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     @Volatile
     private var visible = true
 
-    /** Scope of the last-known cache; null for demo data, which is never cached. */
+    /** Scope of the last-known cache; null for synthetic test data, which is never cached. */
     private val cacheScope: String?
-        get() = settings.state.takeIf { !isDemo && it.flyTarget.isNotBlank() }?.let { "fly|${it.flyTarget}|${dev.pipedeck.infrastructure.fly.parseTeams(it.flyTeam).joinToString(",")}" }
+        get() = settings.state.takeIf { !isSynthetic && it.flyTarget.isNotBlank() }?.let { "fly|${it.flyTarget}|${dev.pipedeck.infrastructure.fly.parseTeams(it.flyTeam).joinToString(",")}" }
 
     @Synchronized
     fun start() {
@@ -248,7 +254,6 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     private suspend fun loop() {
         while (currentCoroutineContext().isActive) {
             if (!state.monitoringPaused && !autoRetryBlocked) {
-                if (isDemo && settings.state.simulateTransitions && state.lastSuccess != null) fake.tick()
                 refreshOnce()
             }
             val base = settings.state.refreshSeconds.coerceIn(AppSettings.MIN_REFRESH_SECONDS, AppSettings.MAX_REFRESH_SECONDS)
@@ -262,14 +267,6 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         autoRetryBlocked = false
         consecutiveFailures = 0
         scope.launch { refreshOnce(); wake.trySend(Unit) }
-    }
-
-    /** Demo-only: advances the synthetic provider so transitions can be observed on demand. */
-    fun simulateActivity() {
-        if (!isDemo) return
-        fake.tick()
-        autoRetryBlocked = false
-        scope.launch { refreshOnce() }
     }
 
     fun setMonitoringPaused(paused: Boolean) {
@@ -327,7 +324,6 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         autoRetryBlocked = false
         val views = snaps.map { PipelineView(it, PipelineSummary.of(it)) }
         migrateFavourites(views)
-        if (isDemo) seedDemoSubscriptions(snaps)
         val old = state
         val update = InboxReducer.reduce(old.inbox, InboxReducer.observe(snaps), at)
         publish(
@@ -375,14 +371,6 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     fun dismissDiscovered(found: List<dev.pipedeck.application.correlation.DiscoveredLink>) {
         found.forEach { if (it.groupKey !in prefs.state.dismissedDiscoveries) prefs.state.dismissedDiscoveries += it.groupKey }
         touch()
-    }
-
-    private fun seedDemoSubscriptions(snaps: List<PipelineSnapshot>) {
-        val p = prefs.state
-        if (p.demoSeeded) return
-        p.demoSeeded = true
-        snaps.map { it.key }.filter { it.name in FakeCiProvider.DEFAULT_SUBSCRIPTIONS }
-            .forEach { if (it.stableId !in p.subscribed) p.subscribed += it.stableId }
     }
 
     private val relatedNotified = HashSet<String>()
@@ -447,8 +435,8 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     var login: LoginState = LoginState.Idle
         private set
 
-    /** The target whose session must be renewed; null in demo mode or without a configured target. */
-    val loginTarget: String? get() = settings.state.flyTarget.takeIf { !isDemo && it.isNotBlank() }
+    /** The target whose session must be renewed; null without a configured target. */
+    val loginTarget: String? get() = settings.state.flyTarget.takeIf { !isSynthetic && it.isNotBlank() }
 
     /** Runs `fly -t TARGET login -b` after an explicit click: Fly opens the browser and saves the session itself. */
     @Synchronized
@@ -706,7 +694,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
      * are left to the regular refresh so the two never disagree about what is new.
      */
     fun refreshPipeline(key: PipelineKey) {
-        if (isDemo) return // demo snapshots are always complete
+        if (isSynthetic) return // synthetic snapshots are always complete
         val gen = generation.get()
         scope.launch {
             val r = try {

@@ -1,6 +1,6 @@
 package dev.pipedeck
 
-import dev.pipedeck.application.settings.DemoScenario
+import dev.pipedeck.infrastructure.fake.DemoScenario
 import dev.pipedeck.domain.model.*
 import dev.pipedeck.infrastructure.fake.FakeCiProvider
 import kotlinx.coroutines.runBlocking

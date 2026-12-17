@@ -22,13 +22,9 @@ import dev.pipedeck.infrastructure.fly.FlyCli
 import java.awt.datatransfer.StringSelection
 import kotlinx.coroutines.runBlocking
 import dev.pipedeck.application.settings.AppSettings
-import dev.pipedeck.application.settings.DataSource
-import dev.pipedeck.application.settings.DemoScenario
 import dev.pipedeck.application.settings.NotificationMode
 
 class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipedeck.settings") {
-    private var dataSource: javax.swing.JComboBox<DataSource>? = null
-
     companion object {
         /** The tab shown last, so reopening Settings returns to it (this IDE session only). */
         private var lastTab = 0
@@ -41,26 +37,7 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
         val s = AppSettings.getInstance().state
         tabs.clear()
         tab("Concourse") {
-            group("Connection") {
-                row("Data source:") {
-                    comboBox(DataSource.values().toList()).bindItem({ s.dataSource }, { s.dataSource = it ?: DataSource.DEMO })
-                        .applyToComponent { renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer { it.label } }
-                        .also { dataSource = it.component }
-                }
-                FlyConnectionForm(s).build(this, dataSource!!)
-            }
-            val demoSelected = object : com.intellij.ui.layout.ComponentPredicate() {
-                override fun invoke() = dataSource?.selectedItem == DataSource.DEMO
-                override fun addListener(listener: (Boolean) -> Unit) = dataSource!!.addActionListener { listener(invoke()) }
-            }
-            group("Demo Mode") {
-                row("Scenario:") {
-                    comboBox(DemoScenario.values().toList()).bindItem({ s.scenario }, { s.scenario = it ?: DemoScenario.NORMAL })
-                        .applyToComponent { renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer { it.label } }
-                        .comment("Simulates loading, empty, partial, stale, authentication and CLI-missing states.")
-                }
-                row { checkBox("Simulate build activity on each refresh").bindSelected(s::simulateTransitions) }
-            }.visibleIf(demoSelected)
+            group("Connection") { FlyConnectionForm(s).build(this) }
             group("Build Actions") {
                 row {
                     checkBox("Allow triggering, rerunning and aborting builds").bindSelected(s::buildCommandsEnabled)
@@ -99,7 +76,7 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
             group("About") {
                 row("Version:") { label("PipeDeck ${CapabilityReport.pluginVersion()} (job/build monitor beta)") }
                 row("Capabilities:") {
-                    text("Demo: synthetic data, structured steps. Fly: read-only commands, plus trigger/rerun/abort only when Build Actions are enabled and confirmed; never logs in, syncs or changes pipelines. " +
+                    text("Read-only fly commands, plus trigger/rerun/abort only when Build Actions are enabled and confirmed; never logs in, syncs or changes pipelines. " +
                         "Fly builds show the full build log; structured steps are not available.", MAX_LINE_LENGTH_WORD_WRAP)
                 }
                 row {
@@ -136,10 +113,10 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
     private fun copyReport() {
         val settings = AppSettings.getInstance().state
         ApplicationManager.getApplication().executeOnPooledThread {
-            val fly = if (settings.dataSource == DataSource.FLY)
-                runBlocking { (FlyCli(ProcessCommandRunner(maxConcurrent = 1)) { settings.flyPath }.version() as? FlyCall.Ok)?.value } else null
+            val fly =
+                runBlocking { (FlyCli(ProcessCommandRunner(maxConcurrent = 1)) { settings.flyPath }.version() as? FlyCall.Ok)?.value }
             ApplicationManager.getApplication().invokeLater({
-                val include = settings.dataSource == DataSource.FLY && Messages.showYesNoDialog(
+                val include = Messages.showYesNoDialog(
                     "Include the Fly target and team names in the report?", "Capability Report",
                     "Include Names", "Leave Out", Messages.getQuestionIcon(),
                 ) == Messages.YES
@@ -166,12 +143,11 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
                 throw ConfigurationException("$title: ${it.message}")
             }
         }
-        val before = AppSettings.getInstance().state.scenario
-        val connectionBefore = AppSettings.getInstance().state.let { listOf(it.dataSource, it.flyPath, it.flyTarget, it.flyTeam) }
+        val connectionBefore = AppSettings.getInstance().state.let { listOf(it.flyPath, it.flyTarget, it.flyTeam) }
         val compactBefore = AppSettings.getInstance().state.let { listOf(it.compactList, it.kubernetesEnabled, it.buildCommandsEnabled) }
         super.apply()
-        val connectionAfter = AppSettings.getInstance().state.let { listOf(it.dataSource, it.flyPath, it.flyTarget, it.flyTeam) }
-        if (AppSettings.getInstance().state.scenario != before || connectionAfter != connectionBefore) {
+        val connectionAfter = AppSettings.getInstance().state.let { listOf(it.flyPath, it.flyTarget, it.flyTeam) }
+        if (connectionAfter != connectionBefore) {
             ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).resetScope() }
         }
         if (AppSettings.getInstance().state.let { listOf(it.compactList, it.kubernetesEnabled, it.buildCommandsEnabled) } != compactBefore) {

@@ -9,10 +9,8 @@ import com.intellij.ui.JBColor
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBTextField
 import com.intellij.ui.dsl.builder.*
-import com.intellij.ui.layout.ComponentPredicate
 import com.intellij.util.ui.UIUtil
 import dev.pipedeck.application.settings.AppSettings
-import dev.pipedeck.application.settings.DataSource
 import dev.pipedeck.infrastructure.cli.ProcessCommandRunner
 import dev.pipedeck.infrastructure.fly.*
 import kotlinx.coroutines.runBlocking
@@ -33,11 +31,7 @@ internal class FlyConnectionForm(private val s: AppSettings.State) {
     private lateinit var testResult: javax.swing.JEditorPane
     private var targets: List<FlyTarget> = emptyList()
 
-    fun build(panel: Panel, dataSource: javax.swing.JComboBox<DataSource>) = with(panel) {
-        val visible = object : ComponentPredicate() {
-            override fun invoke() = dataSource.selectedItem == DataSource.FLY
-            override fun addListener(listener: (Boolean) -> Unit) = dataSource.addActionListener { listener(invoke()) }
-        }
+    fun build(panel: Panel) = with(panel) {
         rowsRange {
             row("Fly executable:") {
                 cell(pathField).bindText(s::flyPath).columns(COLUMNS_LARGE)
@@ -63,7 +57,7 @@ internal class FlyConnectionForm(private val s: AppSettings.State) {
                         "tokens. If your session expires, run <code>fly -t TARGET login</code> in a terminal.",
                 )
             }
-        }.visibleIf(visible)
+        }
         targetBox.renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer<String?> { it ?: "Choose a target" }
         targetBox.addActionListener { describeTarget() }
         loadTargets()
