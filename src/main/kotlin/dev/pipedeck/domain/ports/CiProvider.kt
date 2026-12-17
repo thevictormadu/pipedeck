@@ -7,8 +7,9 @@ sealed interface LogEvent {
     /** Arbitrary chunk; may end mid-line. */
     data class Chunk(val text: String) : LogEvent
     data object Completed : LogEvent
-    data class Disconnected(val reason: String) : LogEvent
-    data class Unavailable(val reason: String) : LogEvent
+    /** [retryable] false: reconnecting can't help until the user acts (e.g. expired login). */
+    data class Disconnected(val reason: String, val retryable: Boolean = true) : LogEvent
+    data class Unavailable(val reason: String, val retryable: Boolean = false) : LogEvent
 }
 
 enum class LogMode(val label: String) { LIVE("Live"), HISTORICAL("Historical") }

@@ -260,6 +260,8 @@ class FakeCiProvider(
         }
     }
 
+    private val droppedOnce = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     override fun logs(build: BuildKey): LogStreamInfo {
         val found = find(build)
         if (found == null) return LogStreamInfo(LogMode.HISTORICAL, flow { emit(LogEvent.Unavailable("Build not found")) })
@@ -269,7 +271,8 @@ class FakeCiProvider(
         }
         val lines = logLines(job, b)
         if (b.status.isActive) {
-            val disconnects = job.key.pipeline.name == "notification-service"
+            // Drops the first connection only, so the demo shows an automatic reconnect.
+            val disconnects = job.key.pipeline.name == "notification-service" && droppedOnce.add(build.stableId)
             return LogStreamInfo(LogMode.LIVE, flow {
                 for ((i, line) in lines.withIndex()) {
                     emit(LogEvent.Chunk(line + "\n")); delay(250)

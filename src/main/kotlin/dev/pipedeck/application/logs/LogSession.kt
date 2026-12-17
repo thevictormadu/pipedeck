@@ -11,6 +11,7 @@ import dev.pipedeck.application.settings.AppSettings
 import dev.pipedeck.domain.model.BuildKey
 import dev.pipedeck.domain.ports.LogEvent
 import dev.pipedeck.domain.ports.LogMode
+import dev.pipedeck.domain.ports.LogStreamInfo
 import kotlinx.coroutines.*
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -22,20 +23,31 @@ enum class LogState(val label: String, val active: Boolean) {
     CONNECTING("Connecting…", true),
     LIVE("Live ●", true),
     REPLAYING("Loading historical log…", true),
+    RECONNECTING("Reconnecting…", true),
     COMPLETED("Completed", false),
     STOPPED("Stream stopped (local only)", false),
     DISCONNECTED("Disconnected", false),
     UNAVAILABLE("Unavailable", false),
 }
 
+/**
+ * One exact build log. Lost connections are retried automatically ([retryDelaysMs]; the count resets whenever new
+ * output arrives); each retry replays from the start and [ReplayFilter] drops what was already shown. Failures the
+ * user must fix (expired login) are not retried. Only the local stream is ever stopped, never the build.
+ */
 class LogSession(
     val key: LogStreamKey,
     val title: String,
-    private val service: PipeDeckService,
+    private val open: (BuildKey) -> LogStreamInfo,
     private val parentScope: CoroutineScope,
     maxLines: Int,
+    private val dispatch: (() -> Unit) -> Unit = { r -> ApplicationManager.getApplication().invokeLater(r, ModalityState.any()) },
+    /** Called when a live stream ends, so the build status is re-read from the API rather than the log. */
+    private val onLiveEnded: () -> Unit = {},
+    private val retryDelaysMs: List<Long> = listOf(2_000, 5_000, 15_000),
 ) {
     val buffer = LogBuffer(maxLines = maxLines)
+    private val replay = ReplayFilter()
 
     @Volatile var state = LogState.CONNECTING
         private set
@@ -44,6 +56,10 @@ class LogSession(
         private set
 
     @Volatile var message: String? = null
+        private set
+
+    /** Connections opened for the current load (1 = no reconnect yet). */
+    @Volatile var connections = 0
         private set
 
     private var job: Job? = null
@@ -60,37 +76,97 @@ class LogSession(
         parentScope.launch {
             delay(100) // batch bursts of lines
             scheduled.set(false)
-            ApplicationManager.getApplication().invokeLater({ listeners.forEach { it() } }, ModalityState.any())
+            dispatch { listeners.forEach { it() } }
         }
     }
 
+    private sealed interface Outcome {
+        data object Completed : Outcome
+        data class Failed(val reason: String, val retryable: Boolean) : Outcome
+        data object Mismatch : Outcome
+    }
+
+    private class MismatchSignal : RuntimeException(null, null, false, false)
+
     fun start() {
         job?.cancel()
-        state = LogState.CONNECTING; message = null
+        state = LogState.CONNECTING; message = null; connections = 0
         changed()
-        job = parentScope.launch {
-            try {
-                val info = service.provider.logs(key.build)
-                mode = info.mode
-                state = if (info.mode == LogMode.LIVE) LogState.LIVE else LogState.REPLAYING
-                changed()
-                info.events.collect { e ->
-                    when (e) {
-                        is LogEvent.Chunk -> buffer.append(e.text)
-                        LogEvent.Completed -> { buffer.flush(); state = LogState.COMPLETED }
-                        is LogEvent.Disconnected -> { buffer.flush(); message = e.reason; state = LogState.DISCONNECTED }
-                        is LogEvent.Unavailable -> { message = e.reason; state = LogState.UNAVAILABLE }
-                    }
-                    changed()
+        job = parentScope.launch { run() }
+    }
+
+    private suspend fun run() {
+        var failures = 0
+        var reloaded = false
+        while (true) {
+            val before = replay.received
+            val outcome = connectOnce()
+            when (outcome) {
+                Outcome.Completed -> {
+                    buffer.flush(); state = LogState.COMPLETED; changed()
+                    if (mode == LogMode.LIVE) onLiveEnded()
+                    return
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                message = "The log stream failed (${e.javaClass.simpleName})."
-                state = LogState.DISCONNECTED
-                changed()
+                Outcome.Mismatch -> {
+                    // The server's replay differs from what was shown; reload once from scratch rather than splice.
+                    if (reloaded) { fail("The log changed while reconnecting. Use Reconnect to reload it."); return }
+                    reloaded = true
+                    buffer.clear(); replay.reset()
+                    message = "The log was reloaded after reconnecting."
+                }
+                is Outcome.Failed -> {
+                    if (replay.received > before) failures = 0
+                    if (!outcome.retryable || failures >= retryDelaysMs.size) { fail(outcome.reason); return }
+                    message = "${outcome.reason} Reconnecting (attempt ${failures + 1} of ${retryDelaysMs.size})…"
+                    state = LogState.RECONNECTING; changed()
+                    delay(retryDelaysMs[failures])
+                    failures++
+                }
             }
         }
+    }
+
+    private fun fail(reason: String) {
+        buffer.flush()
+        message = reason
+        state = if (replay.received > 0 || buffer.lineCount > 0) LogState.DISCONNECTED else LogState.UNAVAILABLE
+        changed()
+    }
+
+    private suspend fun connectOnce(): Outcome {
+        var outcome: Outcome = Outcome.Failed("The log stream ended unexpectedly.", true)
+        try {
+            val info = open(key.build)
+            connections++
+            mode = info.mode
+            replay.beginReplay()
+            if (state != LogState.RECONNECTING || !replay.isSkipping) state = if (info.mode == LogMode.LIVE) LogState.LIVE else LogState.REPLAYING
+            changed()
+            info.events.collect { e ->
+                when (e) {
+                    is LogEvent.Chunk -> when (val r = replay.accept(e.text)) {
+                        is ReplayFilter.Result.Pass -> if (r.text.isNotEmpty()) {
+                            if (state == LogState.RECONNECTING) state = if (mode == LogMode.LIVE) LogState.LIVE else LogState.REPLAYING
+                            buffer.append(r.text)
+                            if (message?.contains("Reconnecting") == true) message = null
+                        }
+                        ReplayFilter.Result.Mismatch -> throw MismatchSignal()
+                    }
+                    LogEvent.Completed -> outcome = if (replay.isSkipping) Outcome.Mismatch else Outcome.Completed
+                    is LogEvent.Disconnected -> outcome = Outcome.Failed(e.reason, e.retryable)
+                    is LogEvent.Unavailable -> outcome = Outcome.Failed(e.reason, e.retryable)
+                }
+                changed()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: MismatchSignal) {
+            return Outcome.Mismatch
+        } catch (e: Exception) {
+            return Outcome.Failed("The log stream failed (${e.javaClass.simpleName}).", true)
+        }
+        if (outcome == Outcome.Completed && state == LogState.RECONNECTING) state = LogState.REPLAYING
+        return outcome
     }
 
     /** Stops local observation only. It never aborts the build or touches the remote process. */
@@ -101,8 +177,9 @@ class LogSession(
         changed()
     }
 
+    /** Reloads the whole log from the start. */
     fun reconnect() {
-        buffer.clear()
+        buffer.clear(); replay.reset()
         start()
     }
 
@@ -111,6 +188,9 @@ class LogSession(
         buffer.clear()
         changed()
     }
+
+    /** Cancels the local stream (and so its process); waits for it in tests. */
+    suspend fun disposeAndJoin() { val j = job; dispose(); j?.join() }
 
     fun dispose() {
         job?.cancel()
@@ -130,7 +210,10 @@ class LogSessionManager(private val project: Project) : Disposable {
         val max = AppSettings.getInstance().state.maxLiveSessions
         if (sessions.values.count { it.state.active } >= max) return null
         val svc = PipeDeckService.getInstance(project)
-        val s = LogSession(key, title, svc, svc.scope, AppSettings.getInstance().state.maxRetainedLines.coerceIn(1_000, 100_000))
+        val s = LogSession(
+            key, title, { svc.provider.logs(it) }, svc.scope, AppSettings.getInstance().state.maxRetainedLines.coerceIn(1_000, 100_000),
+            onLiveEnded = { svc.refreshPipeline(key.build.job.pipeline) },
+        )
         sessions[key] = s
         s.start()
         return s

@@ -5,6 +5,7 @@ import dev.pipedeck.domain.ports.LogEvent
 import dev.pipedeck.infrastructure.cli.ProcessCommandRunner
 import dev.pipedeck.infrastructure.fly.*
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Assume.assumeFalse
@@ -52,7 +53,14 @@ class FakeFlyTest {
             |    esac;;
             |  *" builds "*) cat "${'$'}D/builds.json";;
             |  *" jobs "*) case "$*" in *'checkout-api/phase:"ci" '*) cat "${'$'}D/jobs.json";; *) echo '[]';; esac;;
-            |  *" watch "*) printf 'initializing\r\n\033[31mFAIL\033[0m pkg/b\r\nfailed\r\n'; exit 201;;
+            |  *" watch "*) case "${'$'}MODE" in
+            |      live) echo $$ > "${'$'}D/watch.pid"; printf 'initializing\r\n'; while true; do printf 'tick\r\n'; sleep 0.05; done;;
+            |      drop) N=$(cat "${'$'}D/watches" 2>/dev/null || echo 0); echo $((N+1)) > "${'$'}D/watches"
+            |            printf 'initializing\r\nstep 1\r\n'
+            |            if [ "${'$'}N" = 0 ]; then echo "could not reach the Concourse server called ci-main:" >&2; echo "read: connection reset by peer" >&2; exit 1; fi
+            |            printf 'step 2\r\nsucceeded\r\n';;
+            |      *) printf 'initializing\r\n\033[31mFAIL\033[0m pkg/b\r\nfailed\r\n'; exit 201;;
+            |    esac;;
             |  *) echo "unexpected: $*" >&2; exit 2;;
             |esac
             |""".trimMargin())
@@ -65,6 +73,45 @@ class FakeFlyTest {
     private fun provider(): FlyCiProvider {
         val cli = FlyCli(ProcessCommandRunner()) { fly.toString() }
         return FlyCiProvider(cli, FlyConnection(cli) { now }, { "ci-main" }, { "" }) { now }
+    }
+
+    private fun alive(pid: Path) = Files.exists(pid) && ProcessHandle.of(Files.readString(pid).trim().toLong()).map { it.isAlive }.orElse(false)
+
+    private fun session(p: FlyCiProvider, build: BuildKey, scope: kotlinx.coroutines.CoroutineScope) =
+        dev.pipedeck.application.logs.LogSession(dev.pipedeck.application.logs.LogStreamKey(build), "t", { p.logs(it) }, scope, 1_000,
+            dispatch = { it() }, retryDelaysMs = listOf(20, 20, 20))
+
+    @Test fun closingALogKillsOnlyTheLocalWatcherAndLostStreamsResume() = runBlocking {
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default + kotlinx.coroutines.SupervisorJob())
+        try {
+            mode("ok")
+            val p = provider()
+            val build = (p.pipelines() as CiResult.Success).data[0].jobs.first().let { it.latest ?: it.lastCompleted }!!.key
+
+            mode("live")
+            val live = session(p, build, scope).also { it.start() }
+            kotlinx.coroutines.withTimeout(5_000) { while (live.buffer.lineCount < 3) kotlinx.coroutines.delay(20) }
+            val pid = dir.resolve("watch.pid")
+            assertTrue(alive(pid))
+            live.disposeAndJoin()
+            kotlinx.coroutines.withTimeout(3_000) { while (alive(pid)) kotlinx.coroutines.delay(20) }
+            Files.delete(pid)
+            // Closing the project cancels the service scope: no watcher survives.
+            session(p, build, scope).start()
+            kotlinx.coroutines.withTimeout(5_000) { while (!alive(pid)) kotlinx.coroutines.delay(20) }
+            scope.coroutineContext[kotlinx.coroutines.Job]!!.children.toList().let { kids -> scope.cancel(); kids.forEach { it.join() } }
+            kotlinx.coroutines.withTimeout(3_000) { while (alive(pid)) kotlinx.coroutines.delay(20) }
+
+            mode("drop")
+            val scope2 = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default + kotlinx.coroutines.SupervisorJob())
+            val dropped = session(p, build, scope2).also { it.start() }
+            kotlinx.coroutines.withTimeout(10_000) { while (dropped.state.active) kotlinx.coroutines.delay(20) }
+            assertEquals(dev.pipedeck.application.logs.LogState.COMPLETED, dropped.state)
+            assertEquals(listOf("initializing", "step 1", "step 2", "succeeded"), dropped.buffer.snapshot())
+            assertEquals(2, dropped.connections)
+            scope2.cancel()
+            assertTrue("never more than watch was run for logs", calls().filter { " watch " in " $it " }.all { "-b" in it })
+        } finally { scope.cancel() }
     }
 
     private fun failure(m: String): CiResult.Failure<*> = runBlocking { mode(m); provider().pipelines() as CiResult.Failure }

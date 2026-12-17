@@ -145,8 +145,8 @@ class LogEditorPanel(
             addSeparator()
             add(action("Stop Stream", "Stops observing this log locally. The build itself keeps running.", AllIcons.Actions.Suspend,
                 enabled = { session.state.active }) { session.stop() })
-            add(action("Reconnect", "Reload this log from the start", AllIcons.Actions.Refresh,
-                enabled = { session.state == LogState.STOPPED || session.state == LogState.DISCONNECTED }) { session.reconnect() })
+            add(action("Reconnect", "Reload this log from the start (lost connections are retried automatically)", AllIcons.Actions.Refresh,
+                enabled = { !session.state.active || session.state == LogState.RECONNECTING }) { session.reconnect() })
             add(action("Clear Displayed Log", "Clears only what is shown here; remote logs are unaffected", AllIcons.Actions.GC) { session.clearDisplay() })
             add(action("Save Displayed Log…", "Save the retained lines to a local file", AllIcons.Actions.MenuSaveall) { save() })
             add(browserAction("Open Build in Browser") { service.webUrl(build) })
