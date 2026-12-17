@@ -52,6 +52,14 @@ class AppSettings : PersistentStateComponent<AppSettings.State> {
         var compactList: Boolean = false
         /** Link source locations in build logs to local project files (only exact, unambiguous matches). */
         var linkSourceLocations: Boolean = true
+
+        /** Kubernetes runtime status (read-only kubectl); off until the user turns it on. */
+        var kubernetesEnabled: Boolean = false
+        /** Absolute path to kubectl; empty = detect from PATH and common install locations. */
+        var kubectlPath: String = ""
+        /** Last context and namespace checked in settings; only a default for new workload links. */
+        var kubeContext: String = ""
+        var kubeNamespace: String = ""
     }
 
     private var state = State()

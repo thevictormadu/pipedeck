@@ -47,6 +47,8 @@ tasks.test {
     if (ide.contains("Rider")) exclude("**/NavigationSmokeTest*")
     // -Ppipedeck.snapshotDir=/tmp/shots makes the smoke test save offscreen renders of the panels as PNGs.
     providers.gradleProperty("pipedeck.snapshotDir").orNull?.let { systemProperty("pipedeck.snapshotDir", it) }
+    // -Ppipedeck.kubeScope=CONTEXT/NAMESPACE runs the read-only kubectl check against an owner-approved namespace.
+    providers.gradleProperty("pipedeck.kubeScope").orNull?.let { systemProperty("pipedeck.kubeScope", it) }
 }
 
 // Open the bundled sample folder in the sandbox IDE (override with -Ppipedeck.project=/path).

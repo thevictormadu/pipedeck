@@ -1,0 +1,52 @@
+# Kubernetes capability spike (PD-060)
+
+Date: 2026-12-17. Read-only commands only, against the owner-approved context `sky-cks-cti-dev-eu-west-1-eks` and
+namespace `cp-olympus-leasedo-stable-it` (a dev cluster). No write commands, `exec`, `port-forward`, `config use-context`
+or `config set-*` were run, and no Secrets or ConfigMaps were read. Raw output was not saved; tests use synthetic data.
+
+## Versions and access
+- kubectl client v1.36.1 (`/usr/local/bin/kubectl`); server v1.36.5-eks (EKS).
+- Sign-in is a kubeconfig `exec` plugin: `kubelogin` (`/opt/homebrew/bin`). Without that folder on PATH, kubectl fails
+  with `getting credentials: exec: executable kubelogin not found`. An IDE started from the Dock may lack the shell's
+  PATH, so PipeDeck gives kubectl a PATH of kubectl's folder + the IDE's PATH + common install folders.
+- Listing namespaces is **forbidden** (`cannot list resource "namespaces" … at the cluster scope`): the namespace must
+  be typed by the user. PipeDeck never lists namespaces.
+- Namespaced reads allowed in the approved namespace: Deployments (1), ReplicaSets (11), Pods (3), Events (0),
+  HTTPRoutes `httproutes.gateway.networking.k8s.io` (0), Leases `leases.coordination.k8s.io` (0).
+
+## Timing (one `get -o json` each, sequential, includes kubelogin token cache)
+| Command | Time |
+|---|---|
+| `get deployments` | 0.9 s |
+| `get replicasets` | 0.9 s |
+| `get pods` | 0.8 s |
+| `get events` / `httproutes` / `leases` | 0.8–1.0 s |
+| Whole access check (version + 6 gets, 3 at a time, real runner) | 3.2 s |
+
+## Data shapes PipeDeck will use (PD-062)
+- Deployment: `metadata.generation` vs `status.observedGeneration`, `deployment.kubernetes.io/revision` annotation,
+  `spec.replicas`, `status.{readyReplicas,updatedReplicas,availableReplicas,unavailableReplicas}` (absent when 0),
+  conditions `Progressing` (`NewReplicaSetAvailable`) and `Available` (`MinimumReplicasAvailable`), `spec.selector.matchLabels`.
+- Pods carry `ownerReferences` → ReplicaSet and the `pod-template-hash` label; container statuses report
+  `ready`, `restartCount`, `state` (running/waiting/terminated with reason) and `imageID` **with the image digest**,
+  which can later give real build-to-runtime evidence (PD-066) instead of name guessing.
+- `logs POD -c C --tail=N` works; `--previous` on a container that never restarted fails with
+  `previous terminated container "…" in pod "…" not found` (BadRequest) — shown as "no previous log", not an error.
+
+## Error messages (kubectl 1.36)
+| Situation | stderr | PipeDeck |
+|---|---|---|
+| Unknown context | `error: context "x" does not exist` | Context not found; hint `kubectl config get-contexts` |
+| Missing object | `Error from server (NotFound): deployments.apps "x" not found` | Not found |
+| CRD not installed | `error: the server doesn't have a resource type "foos"` | Not available on this cluster |
+| Unreachable | klog lines `E… memcache.go:265] … dial tcp …: connection refused` | Cluster unreachable |
+| Sign-in plugin missing | `… getting credentials: exec: executable kubelogin not found` | Not signed in; names the plugin |
+| Forbidden | `Error from server (Forbidden): … cannot list resource …` | Not allowed (per resource) |
+| No previous container | `Error from server (BadRequest): previous terminated container …` | No previous log |
+
+## Allowlist (enforced in `KubeReadOnly` before any process starts)
+- `version --client -o json`; `--context C version -o json`; `config get-contexts -o name` (local).
+- `--context C --namespace N --request-timeout=Ns get {deployments|replicasets|pods|events|httproutes.gateway.networking.k8s.io|leases.coordination.k8s.io} [NAME] -o json`.
+- `--context C --namespace N … logs POD [-c CONTAINER] [--tail=N] [--previous] [--follow] [--timestamps]`.
+- Everything else is refused: other verbs, other resource types (Secrets, ConfigMaps), `-A`, `-w`, `--raw`, `-o yaml`,
+  `--kubeconfig`, missing context or namespace, names that look like flags.

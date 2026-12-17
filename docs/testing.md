@@ -157,3 +157,7 @@ Adapter (`ProjectBranches.states`) reads only public Git4Idea API (verifier clea
 
 Owner checks to close the Phase 2 gate: push a commit from the sandbox project to a branch a linked pipeline builds; see the banner go from waiting to detected, the "Related to your push" group, and a "Possibly related" balloon when the build finishes; push to a branch no linked pipeline builds and see "not followed".
 
+
+## PD-060 Kubernetes capability (decision 56)
+`KubectlTest`: the allowlist refuses writes, `exec`, `port-forward`, Secrets/ConfigMaps, `-A`, `-w`, `--raw`, YAML, `config use-context/set-context/view`, `--kubeconfig`, missing context or namespace, bad namespaces and flag-like names (no process started); every cluster command starts with `--context C --namespace N`; the child PATH starts with kubectl's folder and includes Homebrew; real kubectl 1.36 messages classify as context missing, not found, unsupported type, no previous log, forbidden, unreachable (klog), sign-in plugin missing, unauthorised and timeout; a cluster-level failure stops the access check after one call; forbidden/unsupported optional resources still leave the namespace usable. Unit tests: 128.
+`KubectlLiveTest` (only with `-Ppipedeck.kubeScope=CONTEXT/NAMESPACE`, owner-approved): real runner and kubelogin; server v1.36.5, all six resource types readable, 3.2 s. Manual (owner): Settings › PipeDeck › Kubernetes (read-only) → enable, choose the context, type the namespace, Check Access.

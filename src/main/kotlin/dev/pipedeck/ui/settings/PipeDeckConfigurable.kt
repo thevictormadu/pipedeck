@@ -50,6 +50,7 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
                 row("Max retained log lines:") { intTextField(1_000..100_000).bindIntText(s::maxRetainedLines) }
                 row("Max concurrent live logs:") { intTextField(1..10).bindIntText(s::maxLiveSessions) }
             }
+            group("Kubernetes (read-only)") { KubernetesForm(s).build(this) }
             val demoSelected = object : com.intellij.ui.layout.ComponentPredicate() {
                 override fun invoke() = dataSource?.selectedItem == DataSource.DEMO
                 override fun addListener(listener: (Boolean) -> Unit) = dataSource!!.addActionListener { listener(invoke()) }

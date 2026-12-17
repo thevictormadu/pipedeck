@@ -1,0 +1,210 @@
+package dev.pipedeck.infrastructure.kube
+
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import dev.pipedeck.infrastructure.cli.CommandResult
+import dev.pipedeck.infrastructure.cli.CommandRunner
+import dev.pipedeck.infrastructure.cli.CommandSpec
+import dev.pipedeck.infrastructure.cli.Executables
+import dev.pipedeck.infrastructure.fly.FlyErrors
+import java.io.File
+import java.nio.file.Path
+import java.time.Duration
+
+/** An explicit kubeconfig context and namespace. Every cluster command names both; the current context is never used. */
+data class KubeScope(val context: String, val namespace: String) {
+    override fun toString() = "$context / $namespace"
+
+    companion object {
+        private val DNS_LABEL = Regex("[a-z0-9]([-a-z0-9]*[a-z0-9])?")
+        private val DNS_SUBDOMAIN = Regex("[a-z0-9]([-a-z0-9.]*[a-z0-9])?")
+
+        fun validNamespace(n: String) = n.length <= 63 && DNS_LABEL.matches(n)
+
+        /** Kubeconfig context names are free-form (ARNs contain ':' and '/'); only flag-like or control characters are refused. */
+        fun validContext(c: String) = c.isNotBlank() && c.length <= 253 && !c.startsWith("-") && c.none { it.isISOControl() }
+
+        fun validName(n: String) = n.length <= 253 && DNS_SUBDOMAIN.matches(n)
+
+        fun of(context: String, namespace: String): KubeScope? =
+            KubeScope(context.trim(), namespace.trim()).takeIf { validContext(it.context) && validNamespace(it.namespace) }
+    }
+}
+
+/** The only resource types PipeDeck reads. Secrets, ConfigMaps and anything else are never requested. */
+enum class KubeResource(val arg: String, val label: String) {
+    DEPLOYMENTS("deployments", "Deployments"),
+    REPLICASETS("replicasets", "ReplicaSets"),
+    PODS("pods", "Pods"),
+    EVENTS("events", "Events"),
+    HTTPROUTES("httproutes.gateway.networking.k8s.io", "HTTPRoutes"),
+    LEASES("leases.coordination.k8s.io", "Leases"),
+}
+
+enum class KubeFailureKind(val title: String) {
+    KUBECTL_MISSING("kubectl not found"),
+    CONTEXT_MISSING("Context not found"),
+    AUTH("Not signed in to the cluster"),
+    FORBIDDEN("Not allowed"),
+    NOT_FOUND("Not found"),
+    UNSUPPORTED("Not available on this cluster"),
+    NO_PREVIOUS("No previous container"),
+    UNREACHABLE("Cluster unreachable"),
+    TIMEOUT("Timed out"),
+    REJECTED("Refused by PipeDeck"),
+    UNKNOWN("Unexpected error"),
+}
+
+/** [hint] is a command the user may run themselves in a terminal (never run by PipeDeck). */
+data class KubeFailure(val kind: KubeFailureKind, val message: String, val hint: String? = null)
+
+sealed interface KubeCall<out T> {
+    data class Ok<T>(val value: T) : KubeCall<T>
+    data class Failed(val failure: KubeFailure) : KubeCall<Nothing>
+}
+
+/** Interprets kubectl 1.x diagnostics (captured from real runs, see docs/kubernetes-capability.md). */
+object KubeErrors {
+    private val KLOG = Regex("""^[EIWF]\d{4} [\d:.]+\s+\d+ \S+:\d+\] """)
+    private val PLUGIN = Regex("""executable (\S+) not found""")
+
+    fun classify(result: CommandResult, scope: KubeScope?): KubeFailure? = when (result) {
+        is CommandResult.LaunchFailed -> KubeFailure(KubeFailureKind.KUBECTL_MISSING, "Could not run kubectl: ${FlyErrors.sanitize(result.message)}")
+        is CommandResult.TimedOut -> KubeFailure(KubeFailureKind.TIMEOUT, "kubectl did not answer within ${result.elapsed.seconds}s")
+        is CommandResult.OutputLimitExceeded -> KubeFailure(KubeFailureKind.UNKNOWN, "kubectl returned more than ${result.limitBytes / (1024 * 1024)} MB; the response was ignored")
+        is CommandResult.Exited -> if (result.exitCode == 0) null else classifyText(result.stderr, scope)
+    }
+
+    fun classifyText(stderr: String, scope: KubeScope?): KubeFailure {
+        val t = stderr.lowercase()
+        val ctx = scope?.context
+        val retry = scope?.let { "kubectl --context ${it.context} -n ${it.namespace} get pods" }
+        return when {
+            Regex("""context "[^"]*" does not exist""").containsMatchIn(t) || "context was not found" in t ->
+                KubeFailure(KubeFailureKind.CONTEXT_MISSING, "Context \"${ctx.orEmpty()}\" is not in your kubeconfig", "kubectl config get-contexts")
+            PLUGIN.containsMatchIn(stderr) ->
+                KubeFailure(KubeFailureKind.AUTH, "The kubeconfig sign-in plugin \"${PLUGIN.find(stderr)!!.groupValues[1]}\" was not found. Set the kubectl path to where it can be found, or install it.")
+            "getting credentials" in t || "unauthorized" in t || "must be logged in" in t || "token has expired" in t || "refresh token" in t ->
+                KubeFailure(KubeFailureKind.AUTH, "Not signed in to \"${ctx.orEmpty()}\", or the credentials expired", retry)
+            "forbidden" in t -> KubeFailure(KubeFailureKind.FORBIDDEN, firstLine(stderr).replace(Regex("""^Error from server \(Forbidden\):\s*"""), ""))
+            "doesn't have a resource type" in t || "no matches for kind" in t ->
+                KubeFailure(KubeFailureKind.UNSUPPORTED, "This cluster does not have that resource type")
+            "previous terminated container" in t -> KubeFailure(KubeFailureKind.NO_PREVIOUS, "The container has not restarted, so there is no previous log")
+            "(notfound)" in t || ("error from server" in t && " not found" in t) -> KubeFailure(KubeFailureKind.NOT_FOUND, firstLine(stderr).replace(Regex("""^Error from server \(NotFound\):\s*"""), ""))
+            "deadline exceeded" in t || "unable to return a response in the time allotted" in t || "client.timeout" in t ->
+                KubeFailure(KubeFailureKind.TIMEOUT, "The cluster did not answer in time")
+            "connection refused" in t || "no such host" in t || "i/o timeout" in t || "network is unreachable" in t ||
+                "tls handshake timeout" in t || "dial tcp" in t -> KubeFailure(KubeFailureKind.UNREACHABLE, "Cannot reach the cluster for \"${ctx.orEmpty()}\"")
+            else -> KubeFailure(KubeFailureKind.UNKNOWN, firstLine(stderr).ifEmpty { "kubectl failed without a message" })
+        }
+    }
+
+    /** First meaningful line, without klog prefixes; URLs reduced to scheme and host, tokens hidden. */
+    private fun firstLine(stderr: String): String = FlyErrors.sanitize(
+        stderr.lineSequence().map { KLOG.replace(it, "").trim() }.firstOrNull { it.isNotEmpty() }.orEmpty().removePrefix("error: "),
+    )
+}
+
+/**
+ * Defence in depth: every argv is checked against the read-only allowlist before a process starts. Cluster commands
+ * must name `--context` and `--namespace`; no write verbs, `exec`, `port-forward`, all-namespaces, secrets or
+ * `config use-context` / `set-*`.
+ */
+internal object KubeReadOnly {
+    private val RESOURCES = KubeResource.entries.map { it.arg }.toSet()
+
+    fun allows(args: List<String>): Boolean {
+        var i = 0
+        var context = false
+        var namespace = false
+        while (i < args.size && args[i].startsWith("-")) {
+            when {
+                args[i] == "--context" && i + 1 < args.size && KubeScope.validContext(args[i + 1]) -> { context = true; i += 2 }
+                args[i] == "--namespace" && i + 1 < args.size && KubeScope.validNamespace(args[i + 1]) -> { namespace = true; i += 2 }
+                Regex("""--request-timeout=\d+s""").matches(args[i]) -> i++
+                else -> return false
+            }
+        }
+        val rest = args.drop(i)
+        return when (rest.firstOrNull()) {
+            "version" -> !namespace && rest.drop(1).let { it == listOf("--client", "-o", "json") || (context && it == listOf("-o", "json")) }
+            "config" -> !context && !namespace && rest.drop(1) == listOf("get-contexts", "-o", "name")
+            "get" -> context && namespace && getArgs(rest.drop(1))
+            "logs" -> context && namespace && logArgs(rest.drop(1))
+            else -> false
+        }
+    }
+
+    private fun getArgs(a: List<String>): Boolean {
+        if (a.isEmpty() || a[0] !in RESOURCES) return false
+        val tail = if (a.size >= 2 && !a[1].startsWith("-")) { if (!KubeScope.validName(a[1])) return false; a.drop(2) } else a.drop(1)
+        return tail == listOf("-o", "json")
+    }
+
+    private fun logArgs(a: List<String>): Boolean {
+        if (a.isEmpty() || !KubeScope.validName(a[0])) return false
+        var i = 1
+        while (i < a.size) {
+            when {
+                a[i] == "-c" && i + 1 < a.size && KubeScope.validName(a[i + 1]) -> i += 2
+                a[i] in setOf("--previous", "--follow", "--timestamps") -> i++
+                Regex("""--tail=\d+""").matches(a[i]) -> i++
+                else -> return false
+            }
+        }
+        return true
+    }
+}
+
+/**
+ * Read-only kubectl. Uses the user's kubeconfig as is: never switches or edits contexts, never reads secrets.
+ * The child PATH includes kubectl's own folder and common install folders so kubeconfig sign-in plugins
+ * (e.g. kubelogin, aws) resolve when the IDE was started without the shell's PATH.
+ */
+class KubectlCli(private val runner: CommandRunner, private val pathOverride: () -> String?) {
+
+    fun executable(): Executables.Resolution = Executables.resolve("kubectl", pathOverride())
+
+    suspend fun clientVersion(): KubeCall<String> =
+        call(listOf("version", "--client", "-o", "json"), null, Duration.ofSeconds(10)) { gitVersion(it, "clientVersion") }
+
+    /** Local only: context names from the kubeconfig. */
+    suspend fun contexts(): KubeCall<List<String>> =
+        call(listOf("config", "get-contexts", "-o", "name"), null, Duration.ofSeconds(10)) { out -> out.lines().map { it.trim() }.filter { it.isNotEmpty() } }
+
+    suspend fun serverVersion(context: String): KubeCall<String> =
+        call(listOf("--context", context, TIMEOUT_FLAG, "version", "-o", "json"), KubeScope(context, "")) { gitVersion(it, "serverVersion") }
+
+    /** `get RESOURCE [NAME] -o json` in exactly [scope]. */
+    suspend fun get(scope: KubeScope, resource: KubeResource, name: String? = null): KubeCall<JsonObject> =
+        call(scoped(scope) + listOfNotNull("get", resource.arg, name) + listOf("-o", "json"), scope) {
+            runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull()
+        }
+
+    internal fun scoped(scope: KubeScope) = listOf("--context", scope.context, "--namespace", scope.namespace, TIMEOUT_FLAG)
+
+    internal fun environment(exe: Path, pathEnv: String? = System.getenv("PATH")): Map<String, String> {
+        val dirs = listOfNotNull(exe.parent?.toString()) + pathEnv.orEmpty().split(File.pathSeparatorChar).filter { it.isNotBlank() } + Executables.commonDirs()
+        return mapOf("PATH" to dirs.distinct().joinToString(File.pathSeparator))
+    }
+
+    private suspend fun <T> call(args: List<String>, scope: KubeScope?, timeout: Duration = Duration.ofSeconds(25), parse: (String) -> T?): KubeCall<T> {
+        if (!KubeReadOnly.allows(args)) return KubeCall.Failed(KubeFailure(KubeFailureKind.REJECTED, "PipeDeck only runs read-only kubectl commands with an explicit context and namespace"))
+        val exe = when (val r = executable()) {
+            is Executables.Resolution.Found -> r.path
+            is Executables.Resolution.NotFound -> return KubeCall.Failed(KubeFailure(KubeFailureKind.KUBECTL_MISSING, r.message))
+        }
+        val result = runner.run(CommandSpec(exe, args, timeout = timeout, env = environment(exe)))
+        KubeErrors.classify(result, scope)?.let { return KubeCall.Failed(it) }
+        return parse((result as CommandResult.Exited).stdoutText)?.let { KubeCall.Ok(it) }
+            ?: KubeCall.Failed(KubeFailure(KubeFailureKind.UNKNOWN, "Unrecognised output from kubectl ${args.firstOrNull { !it.startsWith("-") && it != scope?.context && it != scope?.namespace }}"))
+    }
+
+    private fun gitVersion(json: String, key: String): String? =
+        runCatching { JsonParser.parseString(json).asJsonObject.getAsJsonObject(key).get("gitVersion").asString }.getOrNull()
+
+    companion object {
+        /** kubectl's own server-side timeout, shorter than the process timeout so its message is reported. */
+        const val TIMEOUT_FLAG = "--request-timeout=20s"
+    }
+}
