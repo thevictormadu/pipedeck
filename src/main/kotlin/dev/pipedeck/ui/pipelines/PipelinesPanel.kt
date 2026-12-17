@@ -132,7 +132,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             if (s.paused) add("paused")
             if (s.activeBuilds > 0) add("${s.activeBuilds} active")
             add(if (jobs == 1) "1 job" else "$jobs jobs")
-            if (s.partial) add("partial: ${s.reason ?: "incomplete data"}")
+            if (s.partial) add("partial data")
             else if (s.primary == BuildStatus.UNKNOWN) s.reason?.let { add(it) }
         }
         val detail = extras.joinToString("  ·  ")
@@ -150,7 +150,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             detail = detail, detailLead = s.primary.label, detailLeadAttributes = lead,
             unread = isUnread, trailingText = time,
             accessibleName = (if (isUnread) "Unread. " else "") + "${v.key.displayName}, ${s.primary.label}, $detail" + (time?.let { ", $it" } ?: "") + if (fav) ", favourite" else "",
-            tooltip = "<html>${StringUtil.escapeXmlEntities(v.key.team)} / ${StringUtil.escapeXmlEntities(v.key.displayName)}<br>Observed ${StatusUi.absolute(s.observedAt)}</html>",
+            tooltip = "<html>${StringUtil.escapeXmlEntities(v.key.team)} / ${StringUtil.escapeXmlEntities(v.key.displayName)}<br>Observed ${StatusUi.absolute(s.observedAt)}${s.reason?.let { "<br>" + StringUtil.escapeXmlEntities(it) } ?: ""}</html>",
             trailingIcon = if (fav) AllIcons.Nodes.Favorite else AllIcons.Nodes.NotFavoriteOnHover,
             trailingTooltip = if (fav) "Unpin (Space)" else "Pin (Space)",
         )

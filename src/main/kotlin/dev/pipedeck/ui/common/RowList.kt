@@ -31,15 +31,25 @@ private class DotIcon(private val color: java.awt.Color, private val d: Int) : I
     override fun getIconHeight() = d
 }
 
+/** Status icon with a small unread dot at its top-left corner. */
+private class BadgedIcon(private val base: Icon, private val dot: Icon) : Icon {
+    override fun paintIcon(c: Component?, g: java.awt.Graphics, x: Int, y: Int) {
+        base.paintIcon(c, g, x, y)
+        val g2 = g.create()
+        try { dot.paintIcon(c, g2, x - JBUI.scale(5), y - JBUI.scale(3)) } finally { g2.dispose() }
+    }
+    override fun getIconWidth() = base.iconWidth
+    override fun getIconHeight() = base.iconHeight
+}
+
 /**
- * Two-line row. Left to right: unread dot slot, status icon, [title / detail], then a time stamp and the pin.
+ * Two-line row. Left to right: status icon (with an unread dot badge), then [title, time and pin / detail].
  * The title line is a fixed height so icons, time and pin stay aligned across rows.
  */
 class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer<T> {
     private val dotSize = JBUI.scale(8)
     private val dot = DotIcon(com.intellij.ui.JBColor.namedColor("Component.focusColor", com.intellij.ui.JBColor(0x3574F0, 0x548AF7)), dotSize)
     private val panel = JPanel(BorderLayout(JBUI.scale(8), 0))
-    private val unreadSlot = JLabel().apply { preferredSize = java.awt.Dimension(dotSize + JBUI.scale(2), dotSize) }
     private val icon = JLabel()
     private val line1 = SimpleColoredComponent()
     private val line2 = SimpleColoredComponent()
@@ -47,31 +57,27 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
     private val trailing = JLabel()
 
     init {
-        val left = JPanel(BorderLayout(JBUI.scale(4), 0)).apply { isOpaque = false }
-        val dotBox = JPanel(java.awt.GridBagLayout()).apply { isOpaque = false; add(unreadSlot) }
-        left.add(dotBox, BorderLayout.WEST)
+        val left = JPanel(BorderLayout()).apply { isOpaque = false }
         val iconBox = JPanel(java.awt.GridBagLayout()).apply { isOpaque = false; add(icon) }
         left.add(iconBox, BorderLayout.CENTER)
 
-        val titleRow = JPanel(BorderLayout(JBUI.scale(8), 0)).apply { isOpaque = false }
+        val titleRow = JPanel(BorderLayout(JBUI.scale(6), 0)).apply { isOpaque = false }
         titleRow.add(line1, BorderLayout.CENTER)
-        titleRow.add(time, BorderLayout.EAST)
+        val trailingBox = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, JBUI.scale(6), 0)).apply { isOpaque = false; add(time); add(trailing) }
+        titleRow.add(trailingBox, BorderLayout.EAST)
         val text = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); isOpaque = false }
         titleRow.alignmentX = 0f; line2.alignmentX = 0f
         text.add(titleRow); text.add(Box.createVerticalStrut(JBUI.scale(2))); text.add(line2)
         for (c in listOf(line1, line2, time)) { c.isOpaque = false; c.ipad = JBUI.emptyInsets() }
 
-        val right = JPanel(java.awt.GridBagLayout()).apply { isOpaque = false; add(trailing) }
         panel.add(left, BorderLayout.WEST)
         panel.add(text, BorderLayout.CENTER)
-        panel.add(right, BorderLayout.EAST)
-        panel.border = JBUI.Borders.empty(8, 10, 8, 10)
+        panel.border = JBUI.Borders.empty(8, 10, 8, 6)
     }
 
     override fun getListCellRendererComponent(list: JList<out T>, value: T, index: Int, selected: Boolean, focused: Boolean): Component {
         val c = describe(value)
-        icon.icon = c.icon
-        unreadSlot.icon = if (c.unread) dot else null
+        icon.icon = if (c.unread) BadgedIcon(c.icon, dot) else c.icon
         trailing.icon = c.trailingIcon
         line1.clear(); line2.clear(); time.clear()
         line1.append(c.title, c.titleAttributes)
@@ -135,7 +141,7 @@ class RowList<T>(
                     selectedIndex = i
                     val item = model.getElementAt(i)
                     if (onTrailing != null && describe(item).trailingIcon != null &&
-                        e.x >= getCellBounds(i, i).maxX - JBUI.scale(TRAILING_WIDTH)) {
+                        inPinZone(i, e)) {
                         onTrailing.invoke(item); return
                     }
                     onOpen(model.getElementAt(i))
@@ -165,11 +171,17 @@ class RowList<T>(
         })
     }
 
+    /** The pin sits at the right end of the title line. */
+    private fun inPinZone(i: Int, e: MouseEvent): Boolean {
+        val b = getCellBounds(i, i)
+        return e.x >= b.maxX - JBUI.scale(TRAILING_WIDTH) && e.y <= b.y + JBUI.scale(PIN_ZONE_HEIGHT)
+    }
+
     override fun getToolTipText(event: MouseEvent): String? {
         val i = locationToIndex(event.point)
         if (i < 0 || !getCellBounds(i, i).contains(event.point)) return null
         val c = describe(model.getElementAt(i))
-        if (c.trailingIcon != null && event.x >= getCellBounds(i, i).maxX - JBUI.scale(TRAILING_WIDTH)) return c.trailingTooltip
+        if (c.trailingIcon != null && inPinZone(i, event)) return c.trailingTooltip
         return c.tooltip
     }
 
@@ -185,5 +197,6 @@ class RowList<T>(
 
     private companion object {
         const val TRAILING_WIDTH = 28
+        const val PIN_ZONE_HEIGHT = 34
     }
 }
