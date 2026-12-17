@@ -12,7 +12,6 @@ import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.ui.popup.JBPopupListener
 import com.intellij.openapi.ui.popup.LightweightWindowEvent
 import com.intellij.ui.CollectionComboBoxModel
-import com.intellij.ui.popup.AbstractPopup
 import java.awt.Component
 import java.awt.Container
 import java.awt.Dimension
@@ -23,7 +22,7 @@ import javax.swing.SwingUtilities
 import javax.swing.plaf.basic.ComboPopup
 
 /**
- * Editable combo box whose drop-down is the platform chooser popup with type-to-filter (speed search, field always shown), for long
+ * Editable combo box whose drop-down is the platform chooser popup with type-to-filter (filter field always shown), for long
  * lists such as kubeconfig contexts. Make it editable to also allow typing a value (set after construction; doing it in `init`
  * leaves the macOS combo UI without an editor component).
  *
@@ -78,11 +77,16 @@ class SearchableComboBox(private val items: CollectionComboBoxModel<String>, pri
 
     private fun showSearchPopup() {
         if (!isShowing) return
+        popup = createChooser().also { it.showUnderneathOf(this) }
+    }
+
+    internal fun createChooser(): JBPopup {
         val current = (editor?.item as? String ?: selectedItem as? String)?.trim().orEmpty()
         val all = items.items.toList()
-        popup = JBPopupFactory.getInstance().createPopupChooserBuilder(all)
+        return JBPopupFactory.getInstance().createPopupChooserBuilder(all)
             .setRenderer(Row(current))
             .setNamerForFiltering { it }
+            .setFilterAlwaysVisible(true)
             .setSelectedValue(current.takeIf { it in all } ?: all.firstOrNull(), true)
             .setVisibleRowCount(12)
             .setAccessibleName(title)
@@ -92,11 +96,7 @@ class SearchableComboBox(private val items: CollectionComboBoxModel<String>, pri
             .addListener(object : JBPopupListener {
                 override fun onClosed(event: LightweightWindowEvent) { popup = null; closedAt = System.currentTimeMillis() }
             })
-            .createPopup().also {
-                // Keep the type-to-filter field visible from the start (must be set before showing).
-                (it as? AbstractPopup)?.setSpeedSearchAlwaysShown()
-                it.showUnderneathOf(this)
-            }
+            .createPopup()
     }
 
     /** Padded row with type-to-filter matches highlighted and a check mark on the current value. */

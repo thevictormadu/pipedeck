@@ -304,6 +304,23 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             cellRenderer = dev.pipedeck.ui.common.SearchableComboBox.Row("docker-desktop"); selectedIndex = 0
         }
         paint(rows, 360, "context-popup-rows", 90)
+        val contexts = mutableListOf("dev.cosmic.sky", "docker-desktop", "prod-eu-west-1-eks", "sky-dev-eks")
+        val chooser = dev.pipedeck.ui.common.SearchableComboBox(com.intellij.ui.CollectionComboBoxModel(contexts), "Context").createChooser()
+        try {
+            val filtered = com.intellij.util.ui.UIUtil.uiTraverser(chooser.content).filter(com.intellij.ui.speedSearch.ListWithFilter::class.java).first()
+            assertNotNull("chooser filters the list", filtered)
+            val field = com.intellij.util.ui.UIUtil.uiTraverser(filtered).filter(com.intellij.ui.SearchTextField::class.java).first()
+            assertTrue("filter field shown before typing", field != null && field.isVisible)
+            val list = filtered!!.list
+            for (ch in "sky") {
+                val typed = java.awt.event.KeyEvent(list, java.awt.event.KeyEvent.KEY_TYPED, System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_UNDEFINED, ch)
+                list.keyListeners.forEach { it.keyTyped(typed) }
+            }
+            assertEquals("typed text shows in the filter field", "sky", field!!.text)
+            assertEquals(listOf("dev.cosmic.sky", "sky-dev-eks"), (0 until list.model.size).map { list.model.getElementAt(it) })
+        } finally {
+            com.intellij.openapi.util.Disposer.dispose(chooser)
+        }
     }
 
     fun testNamespacePillsAcceptOneValueAtATime() {
