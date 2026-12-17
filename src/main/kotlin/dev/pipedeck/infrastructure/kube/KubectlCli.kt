@@ -6,6 +6,11 @@ import dev.pipedeck.infrastructure.cli.CommandResult
 import dev.pipedeck.infrastructure.cli.CommandRunner
 import dev.pipedeck.infrastructure.cli.CommandSpec
 import dev.pipedeck.infrastructure.cli.Executables
+import dev.pipedeck.infrastructure.cli.StreamEvent
+import dev.pipedeck.domain.ports.LogEvent
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import dev.pipedeck.infrastructure.fly.FlyErrors
 import java.io.File
 import java.nio.file.Path
@@ -174,6 +179,39 @@ internal object KubeReadOnly {
     }
 }
 
+/** One exact container log: never "latest pod"; a replaced pod is a different request. */
+data class KubeLogRequest(val pod: String, val container: String, val previous: Boolean, val follow: Boolean, val tail: Int, val timestamps: Boolean = false) {
+    init { require(!(previous && follow)) { "A previous container log cannot be followed" } }
+}
+
+/**
+ * Turns a `kubectl logs` process into log events. Exit 0 is the end of the log (for a follow stream: the container
+ * stopped or the connection closed). Errors are classified; none is retried automatically, because a retry re-reads
+ * only the last lines and could silently show another container instance.
+ */
+object KubeLogs {
+    fun events(stream: Flow<StreamEvent>, scope: KubeScope, r: KubeLogRequest): Flow<LogEvent> = flow {
+        var received = false
+        stream.collect { e ->
+            when (e) {
+                is StreamEvent.Output -> { received = received || e.text.isNotEmpty(); emit(LogEvent.Chunk(e.text)) }
+                is StreamEvent.LaunchFailed -> emit(LogEvent.Unavailable("Could not run kubectl: ${FlyErrors.sanitize(e.message)}"))
+                is StreamEvent.Exited -> if (e.exitCode == 0) emit(LogEvent.Completed) else {
+                    val text = message(KubeErrors.classifyText(e.stderr, scope), scope, r)
+                    emit(if (received) LogEvent.Disconnected(text, retryable = false) else LogEvent.Unavailable(text))
+                }
+            }
+        }
+    }
+
+    fun message(f: KubeFailure, scope: KubeScope, r: KubeLogRequest): String = when (f.kind) {
+        KubeFailureKind.NO_PREVIOUS -> "Container ${r.container} in ${r.pod} has not restarted, so there is no previous log."
+        KubeFailureKind.NOT_FOUND -> "Pod ${r.pod} or container ${r.container} no longer exists in ${scope.namespace}. " +
+            "PipeDeck does not switch to a replacement pod; open a current pod from the pipeline's RUNTIME section."
+        else -> "${f.kind.title}: ${f.message}" + (f.hint?.let { ". You can run: $it" } ?: "")
+    }
+}
+
 /**
  * Read-only kubectl. Uses the user's kubeconfig as is: never switches or edits contexts, never reads secrets.
  * The child PATH includes kubectl's own folder and common install folders so kubeconfig sign-in plugins
@@ -198,6 +236,23 @@ class KubectlCli(private val runner: CommandRunner, private val pathOverride: ()
         call(scoped(scope) + listOfNotNull("get", resource.arg, name, selector?.let { "--selector=$it" }) + listOf("-o", "json"), scope) {
             runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull()
         }
+
+    /**
+     * `logs POD -c CONTAINER --tail=N [--previous | --follow] [--timestamps]` for exactly one pod and container.
+     * A follow stream has no request timeout (kubectl would cut the stream); cancelling the flow kills the process.
+     */
+    fun logs(scope: KubeScope, request: KubeLogRequest): Flow<LogEvent> {
+        val args = listOf("--context", scope.context, "--namespace", scope.namespace) + (if (request.follow) emptyList() else listOf(TIMEOUT_FLAG)) +
+            listOf("logs", request.pod, "-c", request.container, "--tail=${request.tail}") +
+            listOfNotNull("--previous".takeIf { request.previous }, "--follow".takeIf { request.follow }, "--timestamps".takeIf { request.timestamps })
+        if (!KubeReadOnly.allows(args)) return flowOf(LogEvent.Unavailable("PipeDeck only runs read-only kubectl commands with an explicit context and namespace"))
+        val exe = when (val r = executable()) {
+            is Executables.Resolution.Found -> r.path
+            is Executables.Resolution.NotFound -> return flowOf(LogEvent.Unavailable(r.message))
+        }
+        val spec = CommandSpec(exe, args, timeout = Duration.ofSeconds(60), maxStderrBytes = 16 * 1024, env = environment(exe))
+        return KubeLogs.events(runner.stream(spec), scope, request)
+    }
 
     internal fun scoped(scope: KubeScope) = listOf("--context", scope.context, "--namespace", scope.namespace, TIMEOUT_FLAG)
 

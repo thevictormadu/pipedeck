@@ -1,5 +1,6 @@
 package dev.pipedeck
 
+import kotlinx.coroutines.flow.toList
 import dev.pipedeck.infrastructure.cli.ProcessCommandRunner
 import dev.pipedeck.infrastructure.kube.*
 import kotlinx.coroutines.runBlocking
@@ -40,6 +41,30 @@ class KubectlLiveTest {
                 "routes=${snap.routes?.size} leases=${snap.leases?.size} unavailable=${snap.unavailable.keys}")
             assertNull(snap.failure)
             assertNotNull(snap.pods)
+
+            // PD-064: log content is never printed, only shapes and counts.
+            val pod = snap.pods!!.first { it.current }
+            val c = pod.app.first()
+            fun lines(evs: List<dev.pipedeck.domain.ports.LogEvent>) =
+                evs.filterIsInstance<dev.pipedeck.domain.ports.LogEvent.Chunk>().sumOf { it.text.count { ch -> ch == '\n' } }
+            val prev = cli.logs(scope, KubeLogRequest(pod.name, c.name, previous = true, follow = false, tail = 5)).toList()
+            println("LIVE previous logs (restarts=${c.restarts}): lines=${lines(prev)} end=${prev.lastOrNull()?.let { it::class.simpleName }} " +
+                ((prev.lastOrNull() as? dev.pipedeck.domain.ports.LogEvent.Unavailable)?.reason ?: ""))
+            val t1 = System.nanoTime()
+            val follow = mutableListOf<dev.pipedeck.domain.ports.LogEvent>()
+            kotlinx.coroutines.withTimeoutOrNull(4_000) {
+                cli.logs(scope, KubeLogRequest(pod.name, c.name, previous = false, follow = true, tail = 20)).collect { follow += it }
+            }
+            println("LIVE follow tail=20 for 4s: lines=${lines(follow)} ended=${follow.lastOrNull()?.takeIf { it !is dev.pipedeck.domain.ports.LogEvent.Chunk }} " +
+                "cancelled after ${(System.nanoTime() - t1) / 1_000_000}ms")
+            assertTrue(follow.none { it is dev.pipedeck.domain.ports.LogEvent.Unavailable })
+
+            // PD-065
+            val t2 = System.nanoTime()
+            val ev = dev.pipedeck.application.workload.WorkloadEvents.load(cli, dev.pipedeck.application.workload.EventScope.Deployment(binding), java.time.Instant.now())
+            println("LIVE events in ${(System.nanoTime() - t2) / 1_000_000}ms objects=${ev.objects} events=${ev.events.size} " +
+                "warnings=${ev.events.count { it.warning }} reasons=${ev.events.map { it.reason }.distinct()} partial=${ev.partial} failure=${ev.failure?.kind}")
+            assertNull(ev.failure)
         }
         Unit
     }

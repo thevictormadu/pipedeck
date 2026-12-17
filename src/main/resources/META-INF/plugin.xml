@@ -17,6 +17,7 @@
                     factoryClass="dev.pipedeck.ui.toolwindow.PipeDeckToolWindowFactory"/>
         <notificationGroup id="PipeDeck" displayType="BALLOON" bundle="messages.PipeDeckBundle" key="notification.group.pipedeck"/>
         <fileEditorProvider implementation="dev.pipedeck.ui.editor.LogFileEditorProvider"/>
+        <fileEditorProvider implementation="dev.pipedeck.ui.editor.KubeEditorProvider"/>
         <editorTabTitleProvider implementation="dev.pipedeck.ui.editor.LogTabTitleProvider"/>
         <applicationConfigurable parentId="tools" instance="dev.pipedeck.ui.settings.PipeDeckConfigurable"
                                  id="dev.pipedeck.settings" bundle="messages.PipeDeckBundle" key="configurable.pipedeck"/>

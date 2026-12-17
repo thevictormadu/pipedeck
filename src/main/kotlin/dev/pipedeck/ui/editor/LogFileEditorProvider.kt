@@ -52,6 +52,6 @@ class LogFileEditor(private val project: Project, private val vFile: LogVirtualF
 
 /** Tab title is the readable build title; the tooltip carries the full scope. */
 class LogTabTitleProvider : EditorTabTitleProvider {
-    override fun getEditorTabTitle(project: Project, file: VirtualFile): String? = (file as? LogVirtualFile)?.title
-    override fun getEditorTabTooltipText(project: Project, virtualFile: VirtualFile): String? = (virtualFile as? LogVirtualFile)?.scopeText
+    override fun getEditorTabTitle(project: Project, file: VirtualFile): String? = (file as? PipeDeckTabFile)?.title
+    override fun getEditorTabTooltipText(project: Project, virtualFile: VirtualFile): String? = (virtualFile as? PipeDeckTabFile)?.scopeText
 }

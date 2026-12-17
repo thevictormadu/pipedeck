@@ -80,7 +80,7 @@ class FakeFlyTest {
     private fun alive(pid: Path) = Files.exists(pid) && ProcessHandle.of(Files.readString(pid).trim().toLong()).map { it.isAlive }.orElse(false)
 
     private fun session(p: FlyCiProvider, build: BuildKey, scope: kotlinx.coroutines.CoroutineScope) =
-        dev.pipedeck.application.logs.LogSession(dev.pipedeck.application.logs.LogStreamKey(build), "t", { p.logs(it) }, scope, 1_000,
+        dev.pipedeck.application.logs.LogSession(dev.pipedeck.application.logs.LogStreamKey(build), "t", { p.logs(build) }, scope, 1_000,
             dispatch = { it() }, retryDelaysMs = listOf(20, 20, 20))
 
     @Test fun closingALogKillsOnlyTheLocalWatcherAndLostStreamsResume() = runBlocking {

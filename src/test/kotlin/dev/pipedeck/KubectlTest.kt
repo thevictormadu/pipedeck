@@ -6,7 +6,9 @@ import dev.pipedeck.infrastructure.cli.CommandSpec
 import dev.pipedeck.infrastructure.cli.StreamEvent
 import dev.pipedeck.infrastructure.kube.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.toList
+import dev.pipedeck.domain.ports.LogEvent
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -17,10 +19,10 @@ import java.time.Duration
 class KubectlTest {
     private val scope = KubeScope("dev-eks", "team-a")
 
-    private class FakeRunner(val answer: (List<String>) -> CommandResult) : CommandRunner {
+    private class FakeRunner(val streamed: List<StreamEvent> = emptyList(), val answer: (List<String>) -> CommandResult) : CommandRunner {
         val calls = mutableListOf<CommandSpec>()
         override suspend fun run(spec: CommandSpec): CommandResult { synchronized(calls) { calls += spec }; return answer(spec.args) }
-        override fun stream(spec: CommandSpec): Flow<StreamEvent> = emptyFlow()
+        override fun stream(spec: CommandSpec): Flow<StreamEvent> { synchronized(calls) { calls += spec }; return streamed.asFlow() }
     }
 
     private fun ok(out: String) = CommandResult.Exited(0, out.toByteArray(), "", Duration.ZERO)
@@ -121,5 +123,45 @@ class KubectlTest {
         assertTrue("optional resources may be missing", r2.usable)
         assertEquals(KubeFailureKind.FORBIDDEN, (r2.resources[KubeResource.EVENTS] as KubeAccess.Outcome.Failed).failure.kind)
         assertEquals(KubeFailureKind.UNSUPPORTED, (r2.resources[KubeResource.HTTPROUTES] as KubeAccess.Outcome.Failed).failure.kind)
+    }
+
+    @Test fun podLogsNameOnePodAndContainerAndFollowWithoutARequestTimeout() = runBlocking {
+        val runner = FakeRunner(listOf(StreamEvent.Output("line 1\nline 2\n"), StreamEvent.Exited(0, ""))) { ok("") }
+        val cli = KubectlCli(runner) { fakeKubectl.toString() }
+        val live = cli.logs(scope, KubeLogRequest("web-7d9-abc", "app", previous = false, follow = true, tail = 1000, timestamps = true)).toList()
+        assertEquals(listOf(LogEvent.Chunk("line 1\nline 2\n"), LogEvent.Completed), live)
+        assertEquals(listOf("--context", "dev-eks", "--namespace", "team-a", "logs", "web-7d9-abc", "-c", "app", "--tail=1000", "--follow", "--timestamps"),
+            runner.calls.last().args)
+
+        cli.logs(scope, KubeLogRequest("web-7d9-abc", "app", previous = true, follow = false, tail = 1000)).toList()
+        assertEquals(listOf("--context", "dev-eks", "--namespace", "team-a", KubectlCli.TIMEOUT_FLAG, "logs", "web-7d9-abc", "-c", "app", "--tail=1000", "--previous"),
+            runner.calls.last().args)
+        runner.calls.forEach { assertTrue("${it.args}", KubeReadOnly.allows(it.args)) }
+
+        // A pod name that looks like a flag never starts a process.
+        val before = runner.calls.size
+        val bad = cli.logs(scope, KubeLogRequest("--all-containers", "app", previous = false, follow = true, tail = 10)).toList()
+        assertTrue(bad.single() is LogEvent.Unavailable)
+        assertEquals(before, runner.calls.size)
+        assertThrows(IllegalArgumentException::class.java) { KubeLogRequest("p", "c", previous = true, follow = true, tail = 1) }
+        Unit
+    }
+
+    @Test fun podLogEndingsAreExplainedAndNeverRetried() = runBlocking {
+        fun run(vararg e: StreamEvent, previous: Boolean = false) = runBlocking {
+            KubectlCli(FakeRunner(e.toList()) { ok("") }) { fakeKubectl.toString() }
+                .logs(scope, KubeLogRequest("web-1", "app", previous = previous, follow = !previous, tail = 100)).toList()
+        }
+        val noPrev = run(StreamEvent.Exited(1, "Error from server (BadRequest): previous terminated container \"app\" in pod \"web-1\" not found"), previous = true)
+        assertTrue((noPrev.single() as LogEvent.Unavailable).reason.contains("has not restarted"))
+
+        val gone = run(StreamEvent.Exited(1, "Error from server (NotFound): pods \"web-1\" not found"))
+        assertTrue((gone.single() as LogEvent.Unavailable).reason.contains("does not switch to a replacement pod"))
+
+        // Output then an error: the shown lines stay, the stream is marked disconnected and not retried.
+        val cut = run(StreamEvent.Output("a\n"), StreamEvent.Exited(1, "error: unexpected EOF"))
+        val d = cut.last() as LogEvent.Disconnected
+        assertFalse(d.retryable)
+        Unit
     }
 }

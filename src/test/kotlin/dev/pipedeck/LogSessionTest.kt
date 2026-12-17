@@ -26,7 +26,7 @@ class LogSessionTest {
 
     private fun session(vararg connections: List<LogEvent>, mode: LogMode = LogMode.LIVE, ended: () -> Unit = {}): Pair<LogSession, AtomicInteger> {
         val opened = AtomicInteger()
-        val s = LogSession(key, "t", { _ ->
+        val s = LogSession(key, "t", {
             val events = connections[minOf(opened.getAndIncrement(), connections.size - 1)]
             LogStreamInfo(mode, flow { events.forEach { emit(it) } })
         }, scope, 1_000, dispatch = { it() }, onLiveEnded = ended, retryDelaysMs = listOf(5, 5, 5))

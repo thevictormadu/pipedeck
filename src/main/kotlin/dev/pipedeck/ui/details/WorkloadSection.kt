@@ -1,5 +1,9 @@
 package dev.pipedeck.ui.details
 
+import dev.pipedeck.application.workload.EventScope
+import dev.pipedeck.application.workload.PodInfo
+import dev.pipedeck.ui.editor.KubeEditorOpener
+import dev.pipedeck.ui.editor.KubeLogFile
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.DefaultActionGroup
@@ -85,6 +89,8 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
                 more = { c -> menu(b, c) },
                 togglePods = { podsToggled[b.id] = !expanded; refresh() },
                 copy = { CopyPasteManager.getInstance().setContents(StringSelection(it)) },
+                pod = { p, c -> podMenu(b, p, c) },
+                events = { KubeEditorOpener.openEvents(project, EventScope.Deployment(b), key) },
             )))
         }
         rows.revalidate(); rows.repaint()
@@ -101,6 +107,10 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
 
     private fun menu(b: WorkloadBinding, c: java.awt.Component) {
         val menu = DefaultActionGroup().apply {
+            add(action("Deployment Events", "Recent events for the Deployment, its ReplicaSets and pods", AllIcons.General.Information) {
+                KubeEditorOpener.openEvents(project, EventScope.Deployment(b), key)
+            })
+            addSeparator()
             add(action("Edit Link…", null, AllIcons.Actions.Edit) { openDialog(b) })
             add(action("Copy kubectl Command", "A read-only command for this workload, to run yourself", AllIcons.Actions.Copy) {
                 CopyPasteManager.getInstance().setContents(StringSelection("kubectl --context ${b.context} -n ${b.namespace} get deployment ${b.name}"))
@@ -109,6 +119,29 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
             add(action("Remove Link", null, AllIcons.General.Remove) { remove(b) })
         }
         ActionManager.getInstance().createActionPopupMenu("PipeDeckWorkload", menu).component.show(c, 0, c.height)
+    }
+
+    /** Logs per container (the link's default container first), previous logs, and pod events. */
+    private fun podMenu(b: WorkloadBinding, p: PodInfo, c: java.awt.Component) {
+        val containers = p.app.sortedBy { if (it.name == b.container) 0 else 1 }
+        val group = DefaultActionGroup().apply {
+            for (ct in containers) {
+                val suffix = if (containers.size > 1) " · ${ct.name}" else ""
+                add(action("Logs$suffix", "Last ${KubeLogFile.TAIL} lines, then live, in the editor", AllIcons.Debugger.Console) {
+                    KubeEditorOpener.openLogs(project, b, key, p, ct.name, previous = false)
+                })
+                add(action("Previous Logs$suffix", "The container instance before its last restart" +
+                    if (ct.restarts == 0) " (no restarts recorded)" else "", AllIcons.Vcs.History) {
+                    KubeEditorOpener.openLogs(project, b, key, p, ct.name, previous = true)
+                })
+            }
+            addSeparator()
+            add(action("Pod Events", "Recent events for this pod only", AllIcons.General.Information) {
+                KubeEditorOpener.openEvents(project, EventScope.Pod(b, p.name, p.uid), key)
+            })
+            add(action("Copy Pod Name", null, AllIcons.Actions.Copy) { CopyPasteManager.getInstance().setContents(StringSelection(p.name)) })
+        }
+        ActionManager.getInstance().createActionPopupMenu("PipeDeckWorkload", group).component.show(c, 0, c.height)
     }
 
     private fun openDialog(existing: WorkloadBinding?) {

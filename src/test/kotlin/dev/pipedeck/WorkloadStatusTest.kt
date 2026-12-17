@@ -252,4 +252,67 @@ class WorkloadStatusTest {
         assertFalse(KubeReadOnly.allows(base + listOf("pods", "web-1", "--selector=app=web", "-o", "json")))
         assertNull(KubeScope.selector(emptyMap()))
     }
+
+    // ---- PD-065 events ---------------------------------------------------------------------------------------------
+
+    private fun event(uid: String, kind: String, name: String, objUid: String, reason: String, type: String = "Normal", last: String = "2026-12-17T11:50:00Z", count: Int = 1) =
+        """{"metadata":{"name":"$name.$uid","uid":"$uid","creationTimestamp":"2026-12-17T11:00:00Z"},
+           "involvedObject":{"kind":"$kind","name":"$name","uid":"$objUid"},"type":"$type","reason":"$reason","message":"m $reason",
+           "count":$count,"firstTimestamp":"2026-12-17T11:00:00Z","lastTimestamp":"$last","source":{"component":"kubelet"}}"""
+
+    @Test fun eventsMatchTheDeploymentItsReplicaSetsAndPodsByUidOnly() = runBlocking {
+        val events = list(
+            event("e1", "Deployment", "web", "dep-uid", "ScalingReplicaSet", last = "2026-12-17T11:40:00Z"),
+            event("e2", "ReplicaSet", "web-new", "web-new-uid", "SuccessfulCreate"),
+            event("e3", "Pod", "web-new-a", "web-new-a-uid", "BackOff", type = "Warning", count = 7, last = "2026-12-17T11:55:00Z"),
+            event("e4", "Pod", "web-new-a", "old-incarnation-uid", "Killing"), // same name, recreated pod
+            event("e5", "Pod", "web-newer-x", "other-uid", "Pulled"),           // name prefix only
+            event("e6", "Deployment", "api", "api-uid", "ScalingReplicaSet"),   // same namespace, other workload
+        )
+        val runner = Runner { a ->
+            when {
+                "deployments" in a -> ok(deployment())
+                "replicasets" in a -> ok(list(rs("web-new", "7", 3)))
+                "pods" in a -> ok(list(pod("web-new-a", "web-new")))
+                "events" in a -> ok(events)
+                else -> ok(list())
+            }
+        }
+        val cli = KubectlCli(runner) { kubectl.toString() }
+        val r = WorkloadEvents.load(cli, EventScope.Deployment(binding), now)
+        assertNull(r.failure)
+        assertEquals(listOf("e1", "e2", "e3"), r.events.map { it.uid })
+        val backOff = r.events.last()
+        assertTrue(backOff.warning); assertEquals(7, backOff.count); assertEquals("kubelet", backOff.source)
+        assertEquals(Instant.parse("2026-12-17T11:00:00Z"), backOff.firstSeen)
+        runner.calls.forEach { assertTrue("$it", KubeReadOnly.allows(it)); assertFalse("-w" in it) }
+
+        val pod = WorkloadEvents.load(cli, EventScope.Pod(binding, "web-new-a", "web-new-a-uid"), now)
+        assertEquals(listOf("e3"), pod.events.map { it.uid })
+        Unit
+    }
+
+    @Test fun forbiddenPodsMakeEventsPartialAndForbiddenEventsAreAFailure() = runBlocking {
+        val forbidden = err("Error from server (Forbidden): pods is forbidden: User \"dev\" cannot list resource \"pods\"")
+        var eventsAllowed = true
+        val cli = KubectlCli(Runner { a ->
+            when {
+                "deployments" in a -> ok(deployment())
+                "replicasets" in a -> ok(list(rs("web-new", "7", 3)))
+                "pods" in a -> forbidden
+                "events" in a -> if (eventsAllowed) ok(list(event("e1", "Deployment", "web", "dep-uid", "ScalingReplicaSet")))
+                    else err("Error from server (Forbidden): events is forbidden: User \"dev\" cannot list resource \"events\"")
+                else -> ok(list())
+            }
+        }) { kubectl.toString() }
+        val r = WorkloadEvents.load(cli, EventScope.Deployment(binding), now)
+        assertEquals(1, r.events.size)
+        assertTrue(r.partial.single().startsWith("Pods"))
+
+        eventsAllowed = false
+        val f = WorkloadEvents.load(cli, EventScope.Deployment(binding), now)
+        assertEquals(KubeFailureKind.FORBIDDEN, f.failure?.kind)
+        assertTrue(f.events.isEmpty())
+        Unit
+    }
 }

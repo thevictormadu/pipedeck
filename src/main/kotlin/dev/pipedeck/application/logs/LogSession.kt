@@ -16,7 +16,7 @@ import kotlinx.coroutines.*
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Identity of a log stream; the exact build, never "latest". */
+/** Identity of a log stream; the exact build, never "latest". Other sources (pod logs) use their own exact keys. */
 data class LogStreamKey(val build: BuildKey)
 
 enum class LogState(val label: String, val active: Boolean) {
@@ -36,9 +36,9 @@ enum class LogState(val label: String, val active: Boolean) {
  * user must fix (expired login) are not retried. Only the local stream is ever stopped, never the build.
  */
 class LogSession(
-    val key: LogStreamKey,
+    val key: Any,
     val title: String,
-    private val open: (BuildKey) -> LogStreamInfo,
+    private val open: () -> LogStreamInfo,
     private val parentScope: CoroutineScope,
     maxLines: Int,
     private val dispatch: (() -> Unit) -> Unit = { r -> ApplicationManager.getApplication().invokeLater(r, ModalityState.any()) },
@@ -136,7 +136,7 @@ class LogSession(
     private suspend fun connectOnce(): Outcome {
         var outcome: Outcome = Outcome.Failed("The log stream ended unexpectedly.", true)
         try {
-            val info = open(key.build)
+            val info = open()
             connections++
             mode = info.mode
             replay.beginReplay()
@@ -200,33 +200,41 @@ class LogSession(
 
 @Service(Service.Level.PROJECT)
 class LogSessionManager(private val project: Project) : Disposable {
-    private val sessions = HashMap<LogStreamKey, LogSession>()
-    private val refs = HashMap<LogStreamKey, Int>()
+    private val sessions = HashMap<Any, LogSession>()
+    private val refs = HashMap<Any, Int>()
 
     /** Returns the existing session for this exact stream, or starts one. Null when the live-session cap is hit. */
     @Synchronized
     fun getOrCreate(key: LogStreamKey, title: String): LogSession? {
+        val svc = PipeDeckService.getInstance(project)
+        return getOrCreate(key) { lines ->
+            LogSession(key, title, { svc.provider.logs(key.build) }, svc.scope, lines, onLiveEnded = { svc.refreshPipeline(key.build.job.pipeline) })
+        }
+    }
+
+    /**
+     * Any exact stream (build or pod log). Build and pod logs share the live-stream cap. [create] receives the
+     * retained-line limit.
+     */
+    @Synchronized
+    fun getOrCreate(key: Any, create: (maxLines: Int) -> LogSession): LogSession? {
         sessions[key]?.let { return it }
         val max = AppSettings.getInstance().state.maxLiveSessions
         if (sessions.values.count { it.state.active } >= max) return null
-        val svc = PipeDeckService.getInstance(project)
-        val s = LogSession(
-            key, title, { svc.provider.logs(it) }, svc.scope, AppSettings.getInstance().state.maxRetainedLines.coerceIn(1_000, 100_000),
-            onLiveEnded = { svc.refreshPipeline(key.build.job.pipeline) },
-        )
+        val s = create(AppSettings.getInstance().state.maxRetainedLines.coerceIn(1_000, 100_000))
         sessions[key] = s
         s.start()
         return s
     }
 
     @Synchronized
-    fun attach(key: LogStreamKey) {
+    fun attach(key: Any) {
         refs[key] = (refs[key] ?: 0) + 1
     }
 
     /** Called when an editor for the stream closes; the last one stops the local stream. */
     @Synchronized
-    fun release(key: LogStreamKey): Boolean {
+    fun release(key: Any): Boolean {
         val n = (refs[key] ?: 0) - 1
         if (n > 0) {
             refs[key] = n; return false
@@ -237,7 +245,7 @@ class LogSessionManager(private val project: Project) : Disposable {
     }
 
     @Synchronized
-    fun session(key: LogStreamKey): LogSession? = sessions[key]
+    fun session(key: Any): LogSession? = sessions[key]
 
     @Synchronized
     fun activeCount(): Int = sessions.values.count { it.state.active }

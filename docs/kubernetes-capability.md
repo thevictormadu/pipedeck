@@ -56,3 +56,8 @@ or `config set-*` were run, and no Secrets or ConfigMaps were read. Raw output w
 Per bound Deployment, when its pipeline tab is showing: `get deployment NAME`, then `get replicasets --selector=…` and
 `get pods --selector=…` (≈2.9 s for the approved namespace, 3/3 ready, 3 pods). HTTPRoutes, Services (only when there are routes)
 and Leases are optional, cached 2 minutes per context/namespace, and skipped for good when the cluster lacks the type.
+
+## PD-064/065 logs and events (decision 60)
+- `logs POD -c CONTAINER --tail=1000 --follow [--timestamps]` (no `--request-timeout`, which would cut the stream) and `logs POD -c CONTAINER --tail=1000 --previous` (with timeout). Cancelling the tab's stream kills the process; verified none remains.
+- kubectl 1.36 message for an unrestarted container: `previous terminated container "C" in pod "P" not found` → NO_PREVIOUS.
+- Events: one `get events -o json` per refresh in the namespace (0 events in the approved namespace at test time; 3.5 s including the Deployment/ReplicaSet/Pod reads used to collect UIDs). Matching uses `involvedObject.uid`; `series.count`/`count`, `lastTimestamp`/`series.lastObservedTime`/`eventTime` fallbacks.

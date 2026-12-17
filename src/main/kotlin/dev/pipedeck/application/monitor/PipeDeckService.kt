@@ -460,8 +460,8 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
 
     // ---- Kubernetes workload links (read-only) -------------------------------------------------------------
 
-    /** Read-only kubectl; at most 2 commands at a time from this project. */
-    val kubectl = dev.pipedeck.infrastructure.kube.KubectlCli(ProcessCommandRunner(maxConcurrent = 2)) { AppSettings.getInstance().state.kubectlPath }
+    /** Read-only kubectl; at most 2 `get` commands at a time; log streams are capped by the live-log limit (max 10). */
+    val kubectl = dev.pipedeck.infrastructure.kube.KubectlCli(ProcessCommandRunner(maxConcurrent = 2, maxStreams = 10)) { AppSettings.getInstance().state.kubectlPath }
 
     val kubernetesEnabled: Boolean get() = AppSettings.getInstance().state.kubernetesEnabled
 

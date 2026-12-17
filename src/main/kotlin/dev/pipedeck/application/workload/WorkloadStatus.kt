@@ -227,6 +227,28 @@ object KubeParse {
         Triple(name, holder, o.obj("spec")?.time("renewTime"))
     }
 
+    /** core/v1 Events (as returned by `kubectl get events -o json`); malformed items are skipped. */
+    fun events(list: JsonObject): List<KubeEventInfo> = list.arr("items").objects().mapNotNull { o ->
+        runCatching {
+            val meta = o.obj("metadata")!!
+            val obj = o.obj("involvedObject")!!
+            val series = o.obj("series")
+            KubeEventInfo(
+                uid = meta.str("uid") ?: meta.str("name")!!,
+                type = o.str("type") ?: "Normal",
+                reason = o.str("reason").orEmpty(),
+                message = o.str("message").orEmpty().trim(),
+                objectKind = obj.str("kind").orEmpty(),
+                objectName = obj.str("name").orEmpty(),
+                objectUid = obj.str("uid"),
+                count = series?.int("count") ?: o.int("count") ?: 1,
+                firstSeen = o.time("firstTimestamp") ?: o.time("eventTime") ?: meta.time("creationTimestamp"),
+                lastSeen = series?.time("lastObservedTime") ?: o.time("lastTimestamp") ?: o.time("eventTime") ?: meta.time("creationTimestamp"),
+                source = o.str("reportingComponent")?.takeIf { it.isNotBlank() } ?: o.obj("source")?.str("component"),
+            )
+        }.getOrNull()
+    }
+
     private fun container(c: JsonObject, init: Boolean): ContainerInfo {
         val state = c.obj("state")
         val (kind, detail) = listOf("waiting", "terminated", "running").firstNotNullOfOrNull { k -> state?.obj(k)?.let { k to it } } ?: (null to null)

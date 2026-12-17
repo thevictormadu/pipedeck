@@ -173,3 +173,10 @@ Manual (owner): enable Kubernetes in settings, open a pipeline tab → RUNTIME �
 `KubectlLiveTest` (opt-in) also fetches a live snapshot of the approved Deployment: READY, 3/3, 3 pods, no unavailable reads, 2.9 s.
 Smoke adds `workloads-320/900` (ready, rolling, degraded, pods forbidden, not signed in), 13 PNGs; notices wrap instead of clipping (`WrappingText`).
 Manual (owner): enable Kubernetes, open a pipeline with a linked workload → RUNTIME shows the status pill, summary and pods; Refresh; hover a pod for containers/digests.
+
+## PD-064/065 Pod logs and events (decision 60)
+`KubectlTest`: logs argv for follow (no request timeout, `--tail`, `-c`, `--timestamps`) and previous (with timeout), all within the allowlist; flag-like pod name never starts a process; previous+follow refused; endings: no previous container and pod gone are explained (Unavailable), output then error is Disconnected and not retryable, exit 0 is Completed.
+`WorkloadStatusTest`: events matched by UID for Deployment scope (Deployment, owned ReplicaSet and pod included; same-name recreated pod, name-prefix pod and another Deployment in the namespace excluded) and pod scope; count/first/last seen/source parsed; forbidden Pods → partial result with the Deployment's events; forbidden Events → failure, not "no events". 156 unit tests.
+`KubectlLiveTest` (opt-in): previous logs of an unrestarted container → "has not restarted" (no process left behind); follow tail of 20 lines for 4 s then cancelled (no kubectl process remains); Deployment events: 15 objects, 0 events in the retention window, 3.5 s. Log content is not printed.
+Smoke adds `pod-log-420/1000` and `events-420/1000` (synthetic, no cluster), 17 PNGs.
+Manual (owner): open a pipeline with a linked workload → click a pod → Logs (live tail, Follow/Stop/Reconnect, Timestamps), Previous Logs (message when not restarted), Pod Events; "Events" link → Deployment events with Warnings only and Reason filters.

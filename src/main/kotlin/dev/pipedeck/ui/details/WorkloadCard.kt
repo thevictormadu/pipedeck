@@ -38,6 +38,9 @@ internal object WorkloadCard {
         val more: (Component) -> Unit,
         val togglePods: () -> Unit,
         val copy: (String) -> Unit,
+        /** Click on a pod row: offer its logs and events. */
+        val pod: (PodInfo, Component) -> Unit = { _, _ -> },
+        val events: () -> Unit = {},
     )
 
     fun build(
@@ -139,14 +142,17 @@ internal object WorkloadCard {
             setIcon(if (expanded) AllIcons.General.ArrowDown else AllIcons.General.ArrowRight, false)
             font = smallFont()
         }
-        val out = mutableListOf<JComponent>(flow(toggle).apply { border = JBUI.Borders.emptyTop(2) })
+        val events = ActionLink("Events") { actions.events() }.apply {
+            font = smallFont(); toolTipText = "Recent events for the Deployment, its ReplicaSets and pods (opens in the editor)"
+        }
+        val out = mutableListOf<JComponent>(flow(toggle, javax.swing.Box.createHorizontalStrut(JBUI.scale(12)) as JComponent, events).apply { border = JBUI.Borders.emptyTop(2) })
         if (!expanded) return out
         if (pods.isEmpty()) out += muted("No pods.")
-        pods.forEach { out += podRow(it, now) }
+        pods.forEach { out += podRow(it, now, actions) }
         return out
     }
 
-    private fun podRow(p: PodInfo, now: Instant): JComponent {
+    private fun podRow(p: PodInfo, now: Instant, actions: Actions): JComponent {
         val total = p.app.size
         val icon = when {
             p.deleting -> StatusUi.icon(BuildStatus.ABORTED)
@@ -167,6 +173,10 @@ internal object WorkloadCard {
             alignmentX = 0f
             border = JBUI.Borders.empty(1, 14, 1, 0)
             toolTipText = podTooltip(p, now)
+            cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+            addMouseListener(object : java.awt.event.MouseAdapter() {
+                override fun mouseClicked(e: java.awt.event.MouseEvent) { actions.pod(p, e.component) }
+            })
         }
     }
 
@@ -188,7 +198,7 @@ internal object WorkloadCard {
             }
             c.message?.takeIf { it.isNotBlank() }?.let { append("<br>").append(esc(StringUtil.shortenTextWithEllipsis(it, 160, 0))) }
         }
-        append("</html>")
+        append("<br><br><i>Click for logs and events</i></html>")
     }
 
     private fun extras(s: WorkloadSnapshot): List<JComponent> {

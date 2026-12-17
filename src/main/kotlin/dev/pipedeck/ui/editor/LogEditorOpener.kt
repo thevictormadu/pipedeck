@@ -10,9 +10,15 @@ import dev.pipedeck.application.logs.LogStreamKey
 import dev.pipedeck.application.monitor.PipeDeckService
 import dev.pipedeck.domain.model.BuildKey
 
+/** A PipeDeck main-editor tab: readable [title], full identity in [scopeText] (tooltip). */
+interface PipeDeckTabFile {
+    val title: String
+    val scopeText: String
+}
+
 /** Virtual file standing for one exact log stream. Equality is by stream identity. */
-class LogVirtualFile(val key: LogStreamKey, val title: String, val scopeText: String) :
-    LightVirtualFile(title, PlainTextFileType.INSTANCE, "") {
+class LogVirtualFile(val key: LogStreamKey, override val title: String, override val scopeText: String) :
+    LightVirtualFile(title, PlainTextFileType.INSTANCE, ""), PipeDeckTabFile {
     init {
         isWritable = false
     }

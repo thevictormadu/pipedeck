@@ -119,6 +119,37 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         for (width in listOf(320, 900)) paint(panel, width, "workloads", 1800)
     }
 
+    fun testPodLogAndEventsPanelsRender() {
+        val now = java.time.Instant.now()
+        val b = dev.pipedeck.application.workload.WorkloadBinding("b", "g", "deploy-dev", "dev", "dev-eks", "team-a", "web", "app", "uid", now)
+        val key = dev.pipedeck.ui.editor.KubeLogKey("dev-eks", "team-a", "web-7d9-abc", "pod-uid", "app", previous = false)
+        val file = dev.pipedeck.ui.editor.KubeLogFile(key, b, null, listOf("app", "sidecar"), "web-7d9-abc · app", "scope")
+        val text = (1..40).joinToString("") { i -> if (i == 31) "ERROR failed to reach upstream (synthetic)\n" else "2026-12-17 request $i handled in ${i}ms\n" }
+        val session = dev.pipedeck.application.logs.LogSession(key, "t", {
+            dev.pipedeck.domain.ports.LogStreamInfo(dev.pipedeck.domain.ports.LogMode.LIVE, kotlinx.coroutines.flow.flowOf(
+                dev.pipedeck.domain.ports.LogEvent.Chunk(text), dev.pipedeck.domain.ports.LogEvent.Completed))
+        }, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), 1000, retryDelaysMs = emptyList())
+        session.start()
+        val logPanel = dev.pipedeck.ui.editor.KubeLogPanel(project, file, session)
+        com.intellij.openapi.util.Disposer.register(testRootDisposable, logPanel)
+        com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals(dev.pipedeck.application.logs.LogState.COMPLETED, session.state)
+        for (width in listOf(420, 1000)) paint(logPanel.component, width, "pod-log", 600)
+
+        val scope = dev.pipedeck.application.workload.EventScope.Deployment(b)
+        val events = dev.pipedeck.ui.editor.KubeEventsPanel(project, dev.pipedeck.ui.editor.KubeEventsFile(scope, null, "Events · web", "scope"), autoLoad = false)
+        com.intellij.openapi.util.Disposer.register(testRootDisposable, events)
+        fun e(type: String, reason: String, kind: String, name: String, msg: String, ago: Long, count: Int = 1) =
+            dev.pipedeck.application.workload.KubeEventInfo("u$reason$ago", type, reason, msg, kind, name, "x", count, now.minusSeconds(ago + 600), now.minusSeconds(ago), "kubelet")
+        events.show(dev.pipedeck.application.workload.EventsResult(now, listOf(
+            e("Normal", "ScalingReplicaSet", "Deployment", "web", "Scaled up replica set web-8 to 1", 900),
+            e("Normal", "Pulled", "Pod", "web-8-a", "Container image already present on machine", 840),
+            e("Warning", "BackOff", "Pod", "web-8-a", "Back-off restarting failed container app in pod web-8-a", 60, 14),
+            e("Warning", "Unhealthy", "Pod", "web-8-a", "Readiness probe failed: HTTP probe failed with statuscode: 503", 30, 6),
+        ), partial = listOf("Pods (not allowed)"), objects = 3))
+        for (width in listOf(420, 1000)) paint(events.component, width, "events", 500)
+    }
+
     private fun paint(c: javax.swing.JComponent, width: Int, label: String, height: Int = 900) {
         c.setSize(width, height)
         repeat(3) {
