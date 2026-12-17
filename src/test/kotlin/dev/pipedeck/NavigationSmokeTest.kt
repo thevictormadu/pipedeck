@@ -80,6 +80,13 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             configurable.disposeUIResources()
             settings.dataSource = before
         }
+        // Full-page sign-in state (demo has no target, so the button is disabled; layout is what matters).
+        val login = dev.pipedeck.ui.common.LoginRequiredPanel(service) {}
+        try {
+            for (w in listOf(320, 600)) paint(login.component, w, "login")
+        } finally {
+            com.intellij.openapi.util.Disposer.dispose(login)
+        }
     }
 
     private fun paint(c: javax.swing.JComponent, width: Int, label: String) {

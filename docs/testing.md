@@ -76,6 +76,7 @@
 - [ ] View Logs on a running build: "Live", lines arrive as the build runs, ends Completed when it finishes.
 - [ ] Stop / close the tab: `ps aux | grep "fly.*watch"` shows no leftover process; the build keeps running in Concourse.
 - [ ] With an expired login: the log tab says Authentication expired with `fly -t X login`.
+- [ ] With an expired login the Pipelines tab shows the full-page Sign in to Concourse state; Log In with Browser opens the Concourse sign-in page, shows "Waiting…" with Cancel/Open again, and after signing in the list returns without pressing Retry. Show last known status returns to the stale list with a compact banner.
 
 ### Refresh and last-known status (manual, PD-025)
 - [ ] Restart the IDE with Fly selected: the list appears at once with "Last known status from HH:MM (previous session). Refreshing…"; the note disappears after the first refresh; no notifications for old changes.
@@ -165,3 +166,4 @@ Owner checks to close the Phase 2 gate: push a commit from the sandbox project t
 ## PD-061 Workload links (decision 57)
 `WorkloadBindingTest`: Deployment facts (UID, desired/ready with omitted zero, revision, containers, selector) from synthetic JSON; verification reads exactly the chosen Deployment with explicit scope, then ReplicaSets/Pods/Events; forbidden Events still verifies, forbidden Pods does not; not found names namespace and context; no selector refused; flag-like names never start a process; Deployment list sorted. Store: round trip with and without optional fields, corrupt entries (bad namespace, flag-like name) dropped, duplicates per pipeline refused, same workload from another pipeline allowed, edit by id. Unit tests: 132. `KubectlLiveTest` (opt-in) also lists and verifies the real Deployment in the approved namespace.
 Manual (owner): enable Kubernetes in settings, open a pipeline tab → RUNTIME → Link Workload…, List Deployments, Verify, Save; edit and remove from the ⋮ menu.
+- Fly login (decision 58), `FlyLoginTest` through a real process and fake `fly`: exact argv `-t T login -b`, sign-in URL reported, failure classified without echoing stderr, abandoned login times out and the process is killed promptly (stream-runner cancel fix), flag-like/blank targets refused before any process starts. 137 unit tests. Smoke adds login-320/600 snapshots (11 PNGs).

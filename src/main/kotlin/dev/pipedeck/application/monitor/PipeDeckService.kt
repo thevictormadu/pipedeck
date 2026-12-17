@@ -37,6 +37,14 @@ data class PipelineView(val snapshot: PipelineSnapshot, val summary: PipelineSum
 
 enum class Phase { LOADING, READY, FAILED }
 
+/** A user-started `fly login` (decision 58). */
+sealed interface LoginState {
+    data object Idle : LoginState
+    /** Fly is waiting for the browser sign-in; [url] reopens the page if the browser did not open. */
+    data class Waiting(val target: String, val url: String?) : LoginState
+    data class Failed(val message: String) : LoginState
+}
+
 sealed interface StepHint {
     data object Loading : StepHint
     data class Failed(val stepName: String) : StepHint
@@ -405,6 +413,49 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         prefs.state.linkedRoots = bindings.filterValues { it.rootPath.isNotBlank() }.mapValues { it.value.rootPath }.toMutableMap()
         prefs.state.linkedResources = bindings.filterValues { it.resource.isNotBlank() }.mapValues { it.value.resource }.toMutableMap()
         update { it }
+    }
+
+    // ---- Fly login (user-started only) -----------------------------------------------------------------------
+
+    private val flyLogin = dev.pipedeck.infrastructure.fly.FlyLogin(ProcessCommandRunner(maxConcurrent = 1, maxStreams = 1), flyCli::executable)
+    private var loginJob: Job? = null
+
+    @Volatile
+    var login: LoginState = LoginState.Idle
+        private set
+
+    /** The target whose session must be renewed; null in demo mode or without a configured target. */
+    val loginTarget: String? get() = settings.state.flyTarget.takeIf { !isDemo && it.isNotBlank() }
+
+    /** Runs `fly -t TARGET login -b` after an explicit click: Fly opens the browser and saves the session itself. */
+    @Synchronized
+    fun startLogin() {
+        val target = loginTarget ?: return
+        if (login is LoginState.Waiting) return
+        login = LoginState.Waiting(target, null)
+        touch()
+        loginJob = scope.launch {
+            val outcome = flyLogin.login(target) { url -> login = LoginState.Waiting(target, url); touch() }
+            login = when (outcome) {
+                dev.pipedeck.infrastructure.fly.FlyLogin.Outcome.Success -> LoginState.Idle
+                dev.pipedeck.infrastructure.fly.FlyLogin.Outcome.TimedOut -> LoginState.Failed("Login was not completed within 5 minutes.")
+                is dev.pipedeck.infrastructure.fly.FlyLogin.Outcome.Failed -> LoginState.Failed(outcome.message)
+            }
+            touch()
+            if (outcome == dev.pipedeck.infrastructure.fly.FlyLogin.Outcome.Success) {
+                lastRefreshStart = 0
+                refreshNow()
+            }
+        }
+    }
+
+    /** Stops the local `fly login` process; nothing on the server changes. */
+    @Synchronized
+    fun cancelLogin() {
+        loginJob?.cancel()
+        loginJob = null
+        login = LoginState.Idle
+        touch()
     }
 
     // ---- Kubernetes workload links (read-only) -------------------------------------------------------------

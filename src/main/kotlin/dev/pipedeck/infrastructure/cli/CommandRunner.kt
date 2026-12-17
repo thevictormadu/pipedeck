@@ -3,6 +3,8 @@ package dev.pipedeck.infrastructure.cli
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -125,6 +127,10 @@ class ProcessCommandRunner(maxConcurrent: Int = 3, maxStreams: Int = 3) : Comman
             }
             coroutineScope {
                 val err = async(Dispatchers.IO) { drain(process.errorStream, spec.maxStderrBytes) }
+                // A blocked stdout read ignores cancellation; killing the process on cancel is what unblocks it.
+                val killer = launch(Dispatchers.IO) {
+                    try { awaitCancellation() } finally { if (process.isAlive) killTree(process) }
+                }
                 // Kill before leaving the scope: the stderr drain only finishes once the process is gone.
                 try {
                     // A Reader decodes UTF-8 across chunk boundaries, so multi-byte characters are never split.
@@ -139,6 +145,7 @@ class ProcessCommandRunner(maxConcurrent: Int = 3, maxStreams: Int = 3) : Comman
                     emit(StreamEvent.Exited(code, err.await().text()))
                 } finally {
                     if (process.isAlive) killTree(process)
+                    killer.cancel()
                 }
             }
         }

@@ -39,11 +39,11 @@ Settings are stored per machine in `pipedeck.xml` (not synced). Favourites, subs
 - Read-only by design: no trigger, abort, pause or retry.
 - No Git ("My branch") correlation beyond manual pipeline links; no Kubernetes integration (later phases).
 - Fly prints a version-mismatch warning when CLI and server versions differ; PipeDeck tolerates it, but use a matching `fly` where possible.
-- Expired logins are reported with a copyable `fly -t <target> login` command; PipeDeck never logs in for you.
+- Expired logins show a full-page **Sign in to Concourse** state. **Log In with Browser** runs `fly -t <target> login -b` only when you click it (Fly opens your browser and saves the session; PipeDeck never sees your password or token). Or copy the command and run it yourself, then Retry.
 - Very large logs keep only the most recent lines up to the retained-line limit (Settings; default 10,000). **Save** writes the displayed lines; raise the limit, or use `fly watch` in a terminal, for the complete log.
 
 ## 6. Privacy and security
-- Runs only `fly targets`, `userinfo`, `pipelines`, `jobs`, `builds`, `watch` and `--version`, enforced in code. No commands that change targets, logins or pipelines; no `fly curl`.
+- Runs only `fly targets`, `userinfo`, `pipelines`, `jobs`, `builds`, `watch` and `--version`, enforced in code. No commands that change targets or pipelines; no `fly curl`. The only exception is `fly -t <target> login -b`, run solely when you click Log In with Browser.
 - Never reads `~/.flyrc` tokens, never stores credentials, sends nothing anywhere, and has no telemetry.
 - Error messages are sanitised (host only; tokens and credentials in URLs removed). The capability report leaves out target, team names and custom paths unless you choose to include them.
 - Pipeline names, statuses and log text stay on your machine (the last-known cache stores metadata only, not logs).

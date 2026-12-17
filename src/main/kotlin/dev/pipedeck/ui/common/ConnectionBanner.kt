@@ -21,7 +21,12 @@ import javax.swing.BoxLayout
 import javax.swing.JPanel
 
 /** Explains connection health: loading, failed, stale, partial, paused. Never shows cached data as fresh. */
-class ConnectionBanner(private val project: Project, private val service: PipeDeckService) : Disposable {
+class ConnectionBanner(
+    private val project: Project,
+    private val service: PipeDeckService,
+    /** The full-page sign-in state is explaining the failure, so the banner stays quiet about it. */
+    private val loginPageShown: () -> Boolean = { false },
+) : Disposable {
     val component = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); border = JBUI.Borders.empty(2, 8) }
 
     init {
@@ -49,7 +54,7 @@ class ConnectionBanner(private val project: Project, private val service: PipeDe
         // Healthy state shows nothing: demo mode is a chip in the list header and the refresh time is in the Refresh tooltip.
         component.removeAll()
 
-        val f = s.failure
+        val f = s.failure?.takeUnless { loginPageShown() }
         when {
             s.phase == Phase.LOADING && f == null ->
                 component.add(row(JBLabel("Loading pipelines…", AnimatedIcon.Default.INSTANCE, JBLabel.LEFT)))
@@ -57,7 +62,13 @@ class ConnectionBanner(private val project: Project, private val service: PipeDe
                 val title = if (s.stale) "Showing data from ${StatusUi.clock(s.lastSuccess!!)}. Refresh failed: ${f.reason.title}" else f.reason.title
                 component.add(text("<b>${StringUtil.escapeXmlEntities(title)}</b>"))
                 component.add(text(StringUtil.escapeXmlEntities(f.message)))
-                // PipeDeck never logs in or edits targets: it shows the command for the user to run themselves.
+                // Logging in only ever starts from an explicit click (decision 58); otherwise the command is shown to copy.
+                if (f.reason == FailureReason.AUTH_EXPIRED && service.loginTarget != null) component.add(
+                    if (service.login is dev.pipedeck.application.monitor.LoginState.Waiting) row(
+                        JBLabel("Waiting for the browser sign-in…", AnimatedIcon.Default.INSTANCE, JBLabel.LEFT),
+                        ActionLink("Cancel") { service.cancelLogin() },
+                    ) else row(ActionLink("Log In with Browser…") { service.startLogin() }),
+                )
                 f.hint?.let { hint ->
                     val label = if (f.reason == FailureReason.AUTH_EXPIRED) "Run in a terminal:" else "To check, run:"
                     component.add(row(
