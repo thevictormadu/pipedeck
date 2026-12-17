@@ -29,8 +29,8 @@ internal class FlyConnectionForm(private val s: AppSettings.State) {
     private val targetModel = CollectionComboBoxModel<String>()
     private val targetBox = ComboBox(targetModel)
     private val teamField = JBTextField()
-    private val targetInfo = JBLabel().apply { foreground = UIUtil.getContextHelpForeground(); setCopyable(true) }
-    private val testResult = JBLabel().apply { setCopyable(true) }
+    private lateinit var targetInfo: javax.swing.JEditorPane
+    private lateinit var testResult: javax.swing.JEditorPane
     private var targets: List<FlyTarget> = emptyList()
 
     fun build(panel: Panel, dataSource: javax.swing.JComboBox<DataSource>) = with(panel) {
@@ -44,21 +44,21 @@ internal class FlyConnectionForm(private val s: AppSettings.State) {
                     .comment(detectedComment())
             }
             row("Target:") {
-                cell(targetBox).bindItem({ s.flyTarget.ifEmpty { null } }, { s.flyTarget = it.orEmpty() })
+                cell(targetBox).bindItem({ s.flyTarget.ifEmpty { null } }, { s.flyTarget = it.orEmpty() }).columns(COLUMNS_SHORT)
                 link("Reload") { loadTargets() }
             }
-            row("") { cell(targetInfo) }
+            row("") { targetInfo = comment("", MAX_LINE_LENGTH_WORD_WRAP).component }
             row("Team:") {
                 cell(teamField).bindText(s::flyTeam).columns(COLUMNS_MEDIUM)
                     .comment("Leave empty to use the team the target was logged in with.")
             }
-            row {
-                button("Test Connection") { test() }
-                cell(testResult)
-            }
+            row { button("Test Connection") { test() } }
+            // Own row with word wrap: a long result must never widen the settings page.
+            row { testResult = text("", MAX_LINE_LENGTH_WORD_WRAP).align(AlignX.FILL).component }
             row {
                 comment(
-                    "PipeDeck runs read-only fly commands against the target you choose. It never logs in, syncs or reads " +
+                    maxLineLength = MAX_LINE_LENGTH_WORD_WRAP,
+                    comment = "PipeDeck runs read-only fly commands against the target you choose. It never logs in, syncs or reads " +
                         "tokens. If your session expires, run <code>fly -t TARGET login</code> in a terminal.",
                 )
             }
@@ -99,7 +99,7 @@ internal class FlyConnectionForm(private val s: AppSettings.State) {
                         targets = emptyList()
                         targetModel.replaceAll(listOfNotNull(saved))
                         targetBox.selectedItem = saved
-                        targetInfo.text = r.failure.message
+                        targetInfo.text = esc(r.failure.message)
                     }
                 }
             }
@@ -109,35 +109,32 @@ internal class FlyConnectionForm(private val s: AppSettings.State) {
     private fun describeTarget() {
         val name = targetBox.selectedItem as? String
         val t = targets.firstOrNull { it.name == name }
-        targetInfo.foreground = UIUtil.getContextHelpForeground()
         targetInfo.text = when {
-            name == null -> if (targets.isEmpty()) "No saved targets. Create one with fly -t NAME login -c URL in a terminal." else ""
-            t == null -> "\"$name\" is not in fly targets."
+            name == null -> if (targets.isEmpty()) "No saved targets. Create one with <code>fly -t NAME login -c URL</code> in a terminal." else "Choose a target to see its team and session expiry."
+            t == null -> esc("\"$name\" is not in fly targets.")
             else -> {
                 val expiry = t.expiry?.let { e ->
                     val at = TIME.format(e.atZone(ZoneId.systemDefault()))
                     if (t.expired(Instant.now())) "session expired $at" else "session valid until $at"
                 } ?: "session expiry unknown"
-                "Team ${t.team} · ${FlyErrors.sanitize(t.url)} · $expiry"
+                val line = esc("Team ${t.team} · ${FlyErrors.sanitize(t.url)} · $expiry")
+                if (t.expired(Instant.now())) "$line. Run <code>${esc("fly -t ${t.name} login")}</code> in a terminal." else line
             }
         }
-        if (t?.expired(Instant.now()) == true) targetInfo.foreground = JBColor.RED
     }
 
     private fun test() {
         val target = (targetBox.selectedItem as? String).orEmpty()
         val team = teamField.text
-        testResult.icon = com.intellij.ui.AnimatedIcon.Default.INSTANCE
         testResult.text = "Checking…"
         background {
             val r = FlyConnection(cli()).check(target, team)
             ui {
-                testResult.icon = null
                 testResult.text = when (r) {
-                    is FlyCall.Ok -> "<html>Connected as <b>${esc(r.value.user.userName)}</b>, team <b>${esc(r.value.team)}</b>." +
-                        " Your teams: ${esc(r.value.user.teams.keys.sorted().joinToString())}</html>"
-                    is FlyCall.Failed -> "<html><b>${esc(r.failure.reason.title)}</b>: ${esc(r.failure.message)}" +
-                        (r.failure.hint?.let { " Run <code>${esc(it)}</code> in a terminal." } ?: "") + "</html>"
+                    is FlyCall.Ok -> "Connected as <b>${esc(r.value.user.userName)}</b>, team <b>${esc(r.value.team)}</b>." +
+                        " Your teams: ${esc(r.value.user.teams.keys.sorted().joinToString())}."
+                    is FlyCall.Failed -> "<b>${esc(r.failure.reason.title)}</b>: ${esc(r.failure.message)}" +
+                        (r.failure.hint?.let { " Run <code>${esc(it)}</code> in a terminal." } ?: "")
                 }
             }
         }

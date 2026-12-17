@@ -36,6 +36,15 @@ class ConnectionBanner(private val project: Project, private val service: PipeDe
             alignmentX = 0f
         }
 
+    /** Word-wrapping text (UI DSL label): long messages wrap to the tool window width instead of being cut off. */
+    private fun text(html: String): JPanel = com.intellij.ui.dsl.builder.panel {
+        row { text(html, com.intellij.ui.dsl.builder.MAX_LINE_LENGTH_WORD_WRAP).align(com.intellij.ui.dsl.builder.AlignX.FILL) }
+    }.apply {
+        isOpaque = false
+        border = JBUI.Borders.empty(2, 6)
+        alignmentX = 0f
+    }
+
     private fun render(s: MonitorState) {
         // Healthy state shows nothing: demo mode is a chip in the list header and the refresh time is in the Refresh tooltip.
         component.removeAll()
@@ -46,8 +55,8 @@ class ConnectionBanner(private val project: Project, private val service: PipeDe
                 component.add(row(JBLabel("Loading pipelines…", AnimatedIcon.Default.INSTANCE, JBLabel.LEFT)))
             f != null -> {
                 val title = if (s.stale) "Showing data from ${StatusUi.clock(s.lastSuccess!!)}. Refresh failed: ${f.reason.title}" else f.reason.title
-                component.add(row(wrappedLabel("<html><b>${StringUtil.escapeXmlEntities(title)}</b></html>")))
-                component.add(row(wrappedLabel("<html>${StringUtil.escapeXmlEntities(f.message)}</html>")))
+                component.add(text("<b>${StringUtil.escapeXmlEntities(title)}</b>"))
+                component.add(text(StringUtil.escapeXmlEntities(f.message)))
                 // PipeDeck never logs in or edits targets: it shows the command for the user to run themselves.
                 f.hint?.let { hint ->
                     val label = if (f.reason == FailureReason.AUTH_EXPIRED) "Run in a terminal:" else "To check, run:"
@@ -64,7 +73,7 @@ class ConnectionBanner(private val project: Project, private val service: PipeDe
             }
         }
         if (f == null && s.warnings.isNotEmpty()) {
-            component.add(row(wrappedLabel("<html><b>Partial data:</b> ${StringUtil.escapeXmlEntities(s.warnings.joinToString(" "))}</html>")))
+            component.add(text("<b>Partial data:</b> ${StringUtil.escapeXmlEntities(s.warnings.joinToString(" "))}"))
         }
         if (s.monitoringPaused) {
             component.add(row(JBLabel("Monitoring paused; data may be out of date."), ActionLink("Resume") { service.setMonitoringPaused(false) }))

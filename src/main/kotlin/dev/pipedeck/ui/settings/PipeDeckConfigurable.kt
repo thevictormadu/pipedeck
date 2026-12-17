@@ -37,6 +37,10 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
                 row("Max retained log lines:") { intTextField(1_000..100_000).bindIntText(s::maxRetainedLines) }
                 row("Max concurrent live logs:") { intTextField(1..10).bindIntText(s::maxLiveSessions) }
             }
+            val demoSelected = object : com.intellij.ui.layout.ComponentPredicate() {
+                override fun invoke() = dataSource?.selectedItem == DataSource.DEMO
+                override fun addListener(listener: (Boolean) -> Unit) = dataSource!!.addActionListener { listener(invoke()) }
+            }
             group("Demo mode") {
                 row("Scenario:") {
                     comboBox(DemoScenario.values().toList()).bindItem({ s.scenario }, { s.scenario = it ?: DemoScenario.NORMAL })
@@ -44,7 +48,7 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
                         .comment("Simulates loading, empty, partial, stale, authentication and CLI-missing states.")
                 }
                 row { checkBox("Simulate build activity on each refresh").bindSelected(s::simulateTransitions) }
-            }
+            }.visibleIf(demoSelected)
             group("Appearance") {
                 row { checkBox("Compact pipeline list (one line per pipeline)").bindSelected(s::compactList) }
             }
@@ -56,7 +60,7 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
                 }
                 row("Version:") { label("PipeDeck 0.1.0 (Phase 1B in progress)") }
                 row("Capabilities:") {
-                    label("Demo: synthetic data, structured steps. Fly: read-only commands only; never logs in, syncs or changes pipelines.")
+                    text("Demo: synthetic data, structured steps. Fly: read-only commands only; never logs in, syncs or changes pipelines.", MAX_LINE_LENGTH_WORD_WRAP)
                 }
             }
         }

@@ -281,6 +281,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             filter.scope == PipelineScope.SUBSCRIBED && attention.subscribed.isEmpty() -> "No subscriptions yet. Click the bell on a pipeline to be notified about it"
             filter.scope == PipelineScope.PROJECT && attention.links.isEmpty() -> "No pipelines are linked to this project yet"
             filter.branch != null && shown.isEmpty() -> "No linked pipeline is known to build ${filter.branch}"
+            state.pipelines.isEmpty() && state.warnings.isNotEmpty() -> "No pipelines loaded: see the message above"
             state.pipelines.isEmpty() -> "No pipelines are visible to this team (this is a valid empty result)"
             else -> "No pipelines match the active filters"
         }

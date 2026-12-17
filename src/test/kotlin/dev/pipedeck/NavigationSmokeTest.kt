@@ -68,6 +68,18 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         } finally {
             com.intellij.openapi.util.Disposer.dispose(list)
         }
+        val settings = dev.pipedeck.application.settings.AppSettings.getInstance().state
+        val before = settings.dataSource
+        settings.dataSource = dev.pipedeck.application.settings.DataSource.FLY
+        val configurable = dev.pipedeck.ui.settings.PipeDeckConfigurable()
+        try {
+            val c = configurable.createComponent()!! as javax.swing.JComponent
+            configurable.reset()
+            paint(c, 600, "settings")
+        } finally {
+            configurable.disposeUIResources()
+            settings.dataSource = before
+        }
     }
 
     private fun paint(c: javax.swing.JComponent, width: Int, label: String) {
