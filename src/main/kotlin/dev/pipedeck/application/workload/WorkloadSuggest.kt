@@ -32,16 +32,22 @@ object KubeNamespaces {
 }
 
 object WorkloadSuggest {
-    /** Instance variables that name an environment; a namespace that ends with another environment is not suggested. */
+    /** Instance variables that name an environment; a namespace ending with that value ranks first. */
     val ENVIRONMENT_VARS = setOf("target", "env", "environment", "stage", "deployment_type", "deploy_target")
+
+    /** A Deployment is suggested when its name starts with this many characters of the pipeline name (owner rule). */
+    const val PREFIX_LENGTH = 7
 
     private fun norm(s: String) = s.lowercase().replace('_', '-').trim('-')
 
+    /** The pipeline-name prefix a suggested Deployment must start with (the whole name when shorter). */
+    fun prefix(pipelineName: String) = norm(pipelineName).take(PREFIX_LENGTH)
+
     /**
-     * Deployments whose name is the pipeline name, or the pipeline name plus a `-suffix` (or the reverse), in the
-     * configured namespaces. When the pipeline instance names an environment (e.g. `target: stable-it-nft`), only
-     * namespaces that are, or end with `-`, that value are kept. No fuzzy matching: a weak guess would show the wrong
-     * service's runtime next to this pipeline.
+     * Deployments in every configured namespace whose name starts with the first [PREFIX_LENGTH] characters of the
+     * pipeline name. Ranked: same name, then pipeline name plus `-suffix` (or the reverse), then other prefix matches;
+     * a namespace that is, or ends with `-`, the instance's environment (e.g. `target: stable-it`) ranks higher but
+     * other namespaces are still offered. Suggestions only prefill the link dialog; the user verifies and saves.
      */
     fun rank(
         pipelineName: String,
@@ -51,19 +57,20 @@ object WorkloadSuggest {
     ): List<WorkloadSuggestion> {
         val p = norm(pipelineName)
         if (p.isEmpty()) return emptyList()
+        val start = prefix(pipelineName)
         val envValues = instanceVars.filterKeys { it.lowercase() in ENVIRONMENT_VARS }.values.map { norm(it) }.filter { it.isNotEmpty() }
         val out = mutableListOf<WorkloadSuggestion>()
         for ((ns, names) in deployments) {
             val nsNorm = norm(ns)
             val env = envValues.filter { nsNorm == it || nsNorm.endsWith("-$it") }.maxByOrNull { it.length }
-            if (envValues.isNotEmpty() && env == null) continue
             for (name in names) {
                 val d = norm(name)
+                if (!d.startsWith(start)) continue
                 val (nameScore, why) = when {
                     d == p -> 100 to "same name as the pipeline"
                     d.startsWith("$p-") -> 60 to "name starts with ${pipelineName}-"
                     p.startsWith("$d-") -> 50 to "pipeline name starts with $name-"
-                    else -> continue
+                    else -> 20 to "name starts with \"$start\""
                 }
                 val reasons = listOfNotNull(why, env?.let { "namespace ends with $it" })
                 out += WorkloadSuggestion(context, ns, name, env, reasons, nameScore + (if (env != null) 30 else 0))

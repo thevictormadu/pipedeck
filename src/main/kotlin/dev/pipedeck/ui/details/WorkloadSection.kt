@@ -21,6 +21,7 @@ import dev.pipedeck.application.monitor.PipeDeckService
 import dev.pipedeck.application.presentation.PipelinePresentation
 import dev.pipedeck.application.workload.WorkloadBinding
 import dev.pipedeck.application.workload.WorkloadHealth
+import dev.pipedeck.application.workload.WorkloadSuggest
 import dev.pipedeck.domain.model.BuildStatus
 import java.time.Instant
 import dev.pipedeck.domain.model.PipelineKey
@@ -44,6 +45,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
     private val group = PipelinePresentation.pipelineGroupKey(key)
     private val rows = JPanel(com.intellij.ui.components.panels.VerticalLayout(0)).apply { isOpaque = false }
     private var shown: Any? = null
+    private var allSuggestions = false
     private var ticks = 0
     /** Pod lists the user toggled; otherwise pods are open unless the workload is Ready. */
     private val podsToggled = HashMap<String, Boolean>()
@@ -88,6 +90,12 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
             val snap = service.workloads.snapshot(b.id)?.takeIf { it.binding == b }
             if (snap == null && component.isShowing) service.requestWorkload(b)
             val expanded = podsToggled[b.id] ?: (snap?.health != WorkloadHealth.READY)
+            // A thin line separates workloads (and the suggestions above them) so each card reads as one unit.
+            if (rows.componentCount > 0) rows.add(JPanel().apply {
+                isOpaque = false
+                border = JBUI.Borders.compound(JBUI.Borders.emptyTop(6), JBUI.Borders.customLineTop(com.intellij.ui.JBColor.border()))
+                preferredSize = JBUI.size(0, 7)
+            })
             rows.add(WorkloadCard.build(b, snap, service.workloads.loading(b.id), ci(b), expanded, now, WorkloadCard.Actions(
                 refresh = { service.requestWorkload(b, force = true) },
                 more = { c -> menu(b, c) },
@@ -103,7 +111,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
     private fun addSuggestions(s: PipeDeckService.WorkloadSuggestions, nothingLinked: Boolean) {
         val labelFont = UIUtil.getLabelFont()
         val hint = UIUtil.getContextHelpForeground()
-        s.suggestions.take(MAX_SUGGESTIONS).forEach { sg ->
+        s.suggestions.take(if (allSuggestions) Int.MAX_VALUE else MAX_SUGGESTIONS).forEach { sg ->
             val text = WrappingText.row(AllIcons.Actions.IntentionBulb,
                 "Suggested: ${sg.deployment} in ${sg.namespace} (${sg.reasons.joinToString("; ")})", labelFont, UIUtil.getLabelForeground())
             val links = JPanel(com.intellij.ui.components.panels.HorizontalLayout(JBUI.scale(12))).apply {
@@ -115,13 +123,20 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
                 isOpaque = false; border = JBUI.Borders.emptyTop(6); add(text); add(links)
             })
         }
+        val more = s.suggestions.size - MAX_SUGGESTIONS
+        if (more > 0) {
+            val toggle = ActionLink(if (allSuggestions) "Show fewer" else "Show $more more") { allSuggestions = !allSuggestions; shown = null; refresh() }
+            rows.add(JPanel(com.intellij.ui.components.panels.HorizontalLayout(0)).apply {
+                isOpaque = false; border = JBUI.Borders.empty(6, JBUI.scale(20), 0, 0); add(toggle)
+            })
+        }
         if (!nothingLinked && s.suggestions.isEmpty()) return
         val note = when {
             s.suggestions.isNotEmpty() -> null
-            s.loading -> "Looking for Deployments named like this pipeline in ${s.namespaces.joinToString()}…"
+            s.loading -> "Looking for Deployments starting with \"${WorkloadSuggest.prefix(key.name)}\" in ${s.namespaces.joinToString()}…"
             s.failures.size == s.namespaces.size -> "Could not look for matching Deployments: " +
                 s.failures.entries.joinToString("; ") { (ns, f) -> "$ns: ${f.kind.title.lowercase()}" }
-            else -> "No Deployment named like ${key.name} in ${s.namespaces.joinToString()}" +
+            else -> "No Deployment starting with \"${WorkloadSuggest.prefix(key.name)}\" in ${s.namespaces.joinToString()}" +
                 (s.failures.takeIf { it.isNotEmpty() }?.let { f -> " (not readable: ${f.keys.joinToString()})" } ?: "") +
                 ". Add namespaces in Settings › PipeDeck › Kubernetes."
         }
@@ -191,6 +206,6 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
     }
 
     private companion object {
-        const val MAX_SUGGESTIONS = 3
+        const val MAX_SUGGESTIONS = 5
     }
 }

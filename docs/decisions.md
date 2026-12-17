@@ -163,3 +163,9 @@ The plan and events API would give exact per-step status and logs, but `fly curl
 - Stale values are dropped: a team or instance-variable value that is no longer loaded is cleared rather than kept hidden. A restored branch stays visible, so it can be cleared, while VCS is still loading.
 - A saved view takes precedence over the "This project" default.
 - An INFO log line on load records how many workload links and favourites were restored; this confirmed links survive restarts with decision 64.
+
+## 67. Wider link suggestions and dividers (owner request)
+- Supersedes the matching rule in decision 61. A Deployment is suggested when its name starts with the first 7 characters of the pipeline name (underscores count as dashes). Every configured namespace is searched, and the instance's environment variable no longer excludes namespaces.
+- Ranking order: same name (100), pipeline name plus `-suffix` (60), the reverse (50), other prefix matches (20). A namespace matching the instance environment adds 30.
+- The top 5 are shown, followed by a "Show N more" / "Show fewer" link. Suggestions still only prefill the dialog; Verify and Save stay manual.
+- A thin divider separates workload cards in RUNTIME.

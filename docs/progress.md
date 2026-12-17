@@ -69,3 +69,4 @@ Link suggestions (decision 61): Deployments named like the pipeline in user-conf
 Persistence fix (decision 64): workload links, favourites, subscriptions, repository links and dismissed suggestions schedule a project save at once, so a forced quit no longer loses them.
 Link dialog (decision 65): namespace dropdown of configured namespaces (still editable) and an "Add in Settings…" link.
 Pipelines view persistence (decision 66): sort, grouping and filter chips survive restarts (not search). Workload links confirmed surviving a sandbox restart (log: "loaded: 2 workload links"). 163 unit tests; smoke 18 PNGs.
+Suggestions (decision 67): 7-character name prefix across all configured namespaces, environment ranks but no longer filters, top 5 + Show more; dividers between RUNTIME cards. Links survived another restart.

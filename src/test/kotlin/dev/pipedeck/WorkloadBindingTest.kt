@@ -102,30 +102,30 @@ class WorkloadBindingTest {
 
     // ---- link suggestions -----------------------------------------------------------------------------------------
 
-    @Test fun suggestionsNeedTheSameNameAndTheInstanceEnvironment() {
+    @Test fun suggestionsMatchTheFirstSevenCharactersInEveryNamespace() {
         val found = mapOf(
-            "cp-olympus-leasedo-stable-it" to listOf("leas-ed-orchestrator", "leas-ecp-api", "other"),
-            "cp-olympus-leasedo-stable-it-nft" to listOf("leas-ed-orchestrator"),
+            "cp-olympus-leasedo-stable-it" to listOf("leas-ed-orchestrator", "leas-ed-api", "leas-ecp-api", "other"),
+            "cp-olympus-leasedo-ft" to listOf("leas-ed-orchestrator"),
             "cp-olympus-leasedo-prod" to listOf("leas-ed-orchestrator-worker"),
         )
         val stableIt = WorkloadSuggest.rank("leas-ed-orchestrator", mapOf("phase" to "cd", "target" to "stable-it"), "ctx", found)
-        assertEquals(listOf("cp-olympus-leasedo-stable-it|leas-ed-orchestrator"), stableIt.map { "${it.namespace}|${it.deployment}" })
-        assertEquals("stable-it", stableIt.single().environment)
-        assertEquals(listOf("same name as the pipeline", "namespace ends with stable-it"), stableIt.single().reasons)
+        // Other environments' namespaces are still offered; the instance's environment and exact names rank first.
+        assertEquals(listOf(
+            "cp-olympus-leasedo-stable-it|leas-ed-orchestrator",
+            "cp-olympus-leasedo-ft|leas-ed-orchestrator",
+            "cp-olympus-leasedo-prod|leas-ed-orchestrator-worker",
+            "cp-olympus-leasedo-stable-it|leas-ed-api",
+        ), stableIt.map { "${it.namespace}|${it.deployment}" })
+        assertEquals("stable-it", stableIt.first().environment)
+        assertEquals(listOf("same name as the pipeline", "namespace ends with stable-it"), stableIt.first().reasons)
+        assertNull(stableIt[1].environment)
+        assertEquals(listOf("name starts with \"leas-ed\"", "namespace ends with stable-it"), stableIt.last().reasons)
 
-        // The longer environment wins: -stable-it-nft is not "stable-it".
-        val nft = WorkloadSuggest.rank("leas-ed-orchestrator", mapOf("target" to "stable-it-nft"), "ctx", found)
-        assertEquals(listOf("cp-olympus-leasedo-stable-it-nft"), nft.map { it.namespace })
-
-        // Prefix match, environment filter.
-        assertEquals(listOf("leas-ed-orchestrator-worker"),
-            WorkloadSuggest.rank("leas-ed-orchestrator", mapOf("target" to "prod"), "ctx", found).map { it.deployment })
-
-        // No environment variable (e.g. phase: ci): every namespace is considered, exact names first; no fuzzy matches.
-        val any = WorkloadSuggest.rank("leas_ed_orchestrator", mapOf("phase" to "ci"), "ctx", found)
-        assertEquals(listOf("leas-ed-orchestrator", "leas-ed-orchestrator", "leas-ed-orchestrator-worker"), any.map { it.deployment })
-        assertTrue(WorkloadSuggest.rank("leas-ed-orch", emptyMap(), "ctx", mapOf("ns" to listOf("leas-ed-orchestrator2", "leased-orch"))).isEmpty())
-        assertTrue(WorkloadSuggest.rank("canonical-service", mapOf("target" to "stable-it-nft"), "ctx", found).isEmpty())
+        // "leas-ecp-api" shares only 5 characters; underscores count as dashes; short names must match whole.
+        assertEquals("leas-ed", WorkloadSuggest.prefix("leas_ed_orchestrator"))
+        assertTrue(WorkloadSuggest.rank("leas_ed_orchestrator", emptyMap(), "ctx", found).none { it.deployment == "leas-ecp-api" })
+        assertEquals(listOf("web-api"), WorkloadSuggest.rank("web", emptyMap(), "ctx", mapOf("ns" to listOf("web-api", "we"))).map { it.deployment })
+        assertTrue(WorkloadSuggest.rank("canonical-service", mapOf("target" to "ft"), "ctx", found).isEmpty())
     }
 
     @Test fun configuredNamespacesAreParsedStrictly() {
