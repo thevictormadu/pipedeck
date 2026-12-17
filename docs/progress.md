@@ -48,3 +48,4 @@ Status colours aligned with Concourse (decision 44): amber running, grey pending
 Fixed log tab Disposer leak (panel now parented to its FileEditor; reported at IDE shutdown).
 Several teams per target (decision 45), amber clock / grey dashed ring status icons, searchable instance-variable filters, View Options in the filter bar (decision 46). 96 unit tests.
 PD-040 spike done (docs/fly-capability.md): plan + events give exact step attribution; needs owner decision on fly curl token-in-argv exposure before PD-041.
+Decision 47: fly curl rejected; PD-041/042 deferred; release = job/build monitor beta. Next: PD-043..045.
