@@ -145,3 +145,7 @@ The plan and events API would give exact per-step status and logs, but `fly curl
 - **Format JSON** (pod logs toolbar): detected when ≥ 1/3 of non-blank lines are strict JSON objects/arrays (an optional short prefix such as a kubectl timestamp is kept). Display only: lines that are not JSON are shown as received, error marks and the line cap still apply, and toggling re-renders the retained lines. Disabled when no JSON was detected.
 - Fixed a ClassCastException when clicking the card's ⋮/refresh icon buttons (the platform passes the mouse event as the source).
 - Links are stored in the project's `.idea/workspace.xml` (per machine, not shared through VCS); a test confirms they survive save/reload.
+
+## 63. RUNTIME below the pipeline (owner request)
+- The RUNTIME section moved from under the pipeline header to a bottom pane under jobs/builds/steps (vertical splitter, position remembered as `PipeDeck.detail.runtime`, own scrolling, wraps to the pane width). With Kubernetes off the pane is hidden and the jobs use the full height.
+- Owner decision: workload links stay **per pipeline group** (all instances), with multiple Deployments allowed; no migration.

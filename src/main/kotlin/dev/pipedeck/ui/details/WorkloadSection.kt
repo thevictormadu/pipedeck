@@ -49,7 +49,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
     private val podsToggled = HashMap<String, Boolean>()
 
     val component = JPanel(BorderLayout()).apply {
-        border = JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(6, 12, 8, 8))
+        border = JBUI.Borders.empty(6, 12, 8, 8)
         val head = JPanel(BorderLayout()).apply {
             isOpaque = false
             add(JBLabel("RUNTIME").apply { font = smallFont().deriveFont(java.awt.Font.BOLD); foreground = UIUtil.getContextHelpForeground() }, BorderLayout.WEST)

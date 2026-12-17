@@ -179,11 +179,7 @@ class PipelineDetailPanel(
             border = JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(8, 12, 10, 6))
             for (c in listOf<JComponent>(titleRow, tagStrip, gap(4), subtitle, gap(8), statusRow)) { c.alignmentX = 0f; add(c) }
         }
-        component.add(JPanel(BorderLayout()).apply {
-            isOpaque = false
-            add(header, BorderLayout.NORTH)
-            add(workloads.component, BorderLayout.SOUTH)
-        }, BorderLayout.NORTH)
+        component.add(header, BorderLayout.NORTH)
     }
 
     private fun buildBody() {
@@ -233,7 +229,26 @@ class PipelineDetailPanel(
         }
         splitter.firstComponent = JBScrollPane(jobsList).apply { border = JBUI.Borders.empty() }
         splitter.secondComponent = right
-        component.add(splitter, BorderLayout.CENTER)
+        // RUNTIME sits under the pipeline's jobs and builds; the split position is remembered.
+        val vertical = OnePixelSplitter(true, "PipeDeck.detail.runtime", 0.62f).apply {
+            firstComponent = splitter
+            val tracking = object : JPanel(BorderLayout()), javax.swing.Scrollable {
+                override fun getPreferredScrollableViewportSize() = preferredSize
+                override fun getScrollableUnitIncrement(r: java.awt.Rectangle, o: Int, d: Int) = JBUI.scale(16)
+                override fun getScrollableBlockIncrement(r: java.awt.Rectangle, o: Int, d: Int) = r.height
+                override fun getScrollableTracksViewportWidth() = true
+                override fun getScrollableTracksViewportHeight() = false
+            }.apply { add(workloads.component, BorderLayout.NORTH) }
+            val pane = JBScrollPane(tracking).apply { border = JBUI.Borders.empty(); horizontalScrollBarPolicy = JBScrollPane.HORIZONTAL_SCROLLBAR_NEVER }
+            secondComponent = pane
+            // Kubernetes off: the section hides itself and the jobs take the whole height.
+            pane.isVisible = workloads.component.isVisible
+            workloads.component.addComponentListener(object : ComponentAdapter() {
+                override fun componentShown(e: ComponentEvent) { pane.isVisible = true; revalidate() }
+                override fun componentHidden(e: ComponentEvent) { pane.isVisible = false; revalidate() }
+            })
+        }
+        component.add(vertical, BorderLayout.CENTER)
         setNoJobSelected()
     }
 
