@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>dev.pipedeck</id>
     <name>PipeDeck for Concourse CI</name>
-    <vendor>PipeDeck</vendor>
+    <vendor email="thevictormadu@gmail.com" url="https://github.com/thevictormadu/pipedeck">Victor Madu</vendor>
     <description><![CDATA[
         <p><b>Concourse CI in your IDE.</b> Watch your Concourse pipelines, jobs and builds next to your code, using the
         <code>fly</code> CLI and the login you already have.</p>
@@ -17,6 +17,15 @@
         <p>PipeDeck never logs in, syncs or changes pipelines, and never reads your tokens. Not affiliated with or endorsed by
         the Concourse project.</p>
     ]]></description>
+    <change-notes><![CDATA[
+        <p><b>1.0.0</b>: first public release.</p>
+        <ul>
+          <li>Pipelines tab for Concourse via <code>fly</code>: several teams, status and favourites filters, "recently updated" order.</li>
+          <li>Pipeline details with jobs and builds, notifications for followed pipelines, live build logs in editor tabs.</li>
+          <li>Optional build actions (trigger, rerun with same inputs, abort), each confirmed.</li>
+          <li>Optional read-only Kubernetes view and "Summarise with AI" using your own AI CLI.</li>
+        </ul>
+    ]]></change-notes>
 
     <depends>com.intellij.modules.platform</depends>
     <depends optional="true" config-file="pipedeck-git.xml">Git4Idea</depends>

@@ -74,7 +74,7 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
         tab("AI Summary") { group("Summarise with AI") { AiSettingsForm(s).build(this) } }
         tab("Diagnostics") {
             group("About") {
-                row("Version:") { label("PipeDeck ${CapabilityReport.pluginVersion()} (job/build monitor beta)") }
+                row("Version:") { label("PipeDeck ${CapabilityReport.pluginVersion()}") }
                 row("Capabilities:") {
                     text("Read-only fly commands, plus trigger/rerun/abort only when Build Actions are enabled and confirmed; never logs in, syncs or changes pipelines. " +
                         "Fly builds show the full build log; structured steps are not available.", MAX_LINE_LENGTH_WORD_WRAP)

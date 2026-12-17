@@ -1,4 +1,4 @@
 # Verifier false positive on IntelliJ 2026.3 (263): the unresolved reference is inside Git4Idea itself
 # (git4idea.repo.GitRepository extends com.intellij.dvcs.repo.Repository, which moved to the bundled platform-vcs-plugin).
 # PipeDeck does not reference com.intellij.dvcs directly; the IDE loads it with Git4Idea at runtime. See docs/compatibility.md.
-dev.pipedeck:0.1.0-beta.1:Package 'com.intellij.dvcs.repo' is not found.*
+dev.pipedeck::Package 'com.intellij.dvcs.repo' is not found.*

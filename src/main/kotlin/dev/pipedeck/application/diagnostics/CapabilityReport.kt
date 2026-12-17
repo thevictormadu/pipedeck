@@ -25,7 +25,7 @@ object CapabilityReport {
         fun identity(value: String, hidden: String) = if (value.isBlank()) "not set" else if (includeIdentities) value else hidden
         return buildString {
             appendLine("PipeDeck capability report")
-            appendLine("Plugin: ${i.pluginVersion} (job/build monitor beta)")
+            appendLine("Plugin: ${i.pluginVersion}")
             appendLine("IDE: ${i.ideBuild}")
             appendLine("OS: ${i.os}; Java: ${i.java}")
             appendLine("Fly CLI: ${i.flyVersion ?: "not found"} (${if (s.flyPath.isBlank()) "auto-detected" else identity(s.flyPath, "custom path")})")

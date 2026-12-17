@@ -15,7 +15,7 @@
 ## Plugin verifier, 0.1.0-beta.1 (17 Dec 2026)
 `./gradlew verifyPlugin` checks Rider and, when installed, IntelliJ IDEA:
 - `RD-262.10315.191`: **Compatible**, no internal API (3 internal usages removed in PD-044).
-- `IU-263.8311.190`: **Compatible** with one ignored false positive (`verifier-ignored-problems.txt`). In 263, `com.intellij.dvcs.repo.Repository` (the superinterface of Git4Idea's `GitRepository`) moved into the bundled `platform-vcs-plugin`, and the verifier doesn't resolve Git4Idea's new dependency. PipeDeck doesn't reference `com.intellij.dvcs` itself. The ignore line is pinned to the plugin version: update it when bumping `version`.
+- `IU-263.8311.190`: **Compatible** with one ignored false positive (`verifier-ignored-problems.txt`). In 263, `com.intellij.dvcs.repo.Repository` (the superinterface of Git4Idea's `GitRepository`) moved into the bundled `platform-vcs-plugin`, and the verifier doesn't resolve Git4Idea's new dependency. PipeDeck doesn't reference `com.intellij.dvcs` itself. The ignore line applies to every plugin version (`dev.pipedeck::…`).
 - Remaining non-blocking warnings: deprecated/experimental API from overriding `ToolWindowFactory` and `EditorTabTitleProvider` default methods, `FileSaverDescriptor` ctor, `FileEditorManager.openFile(VirtualFile, Boolean)` (263).
 - ZIP contents checked: plugin jar (classes, icons, plugin.xml, bundle) and searchable options only; no local configs, no bundled Kotlin stdlib.
 

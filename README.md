@@ -1,4 +1,4 @@
-# PipeDeck for Concourse CI 0.1.0-beta.1 (internal beta)
+# PipeDeck for Concourse CI
 
 ![PipeDeck logo](docs/images/logo-sheet.png)
 
@@ -14,4 +14,4 @@ available for Fly builds (see `docs/install.md` → Known limitations).
 - Project docs: `docs/progress.md`, `docs/decisions.md`, `docs/compatibility.md`, `docs/fly-capability.md`, `docs/testing.md`,
   and the spec `docs/pipedeck-implementation-plan.md`.
 
-Not published to JetBrains Marketplace; distribute the ZIP internally only.
+Published on JetBrains Marketplace as "PipeDeck for Concourse CI". MIT licensed (see `LICENSE`).

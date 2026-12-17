@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0 (first public release, JetBrains Marketplace)
+Published as "PipeDeck for Concourse CI" (MIT).
+- Pipelines tab only (inbox = "Recently updated" order), status/favourites/team filters, closable detail tabs.
+- Job and build history, followed-pipeline notifications, live and historical build logs in editor tabs with source links.
+- Optional build actions with confirmation: Trigger New Build, Rerun with Same Inputs, Abort (decision 74).
+- Optional read-only Kubernetes view: Deployments (collapsible), pods, logs of all pods, events, HTTPRoutes, ConfigMaps and Secrets; kubectl terminal shortcuts (decisions 73–75).
+- Optional "Summarise with AI" using your own AI CLI on a masked excerpt (decision 76).
+- Settings in tabs; Demo data source removed; Concourse-first name and logo (decisions 77–79).
+
 ## 0.1.0-beta.1 (internal beta, not published)
 Job/build monitor beta for Concourse via the Fly CLI.
 - Pipelines tab with status, favourites, team and instance-variable filters, search, grouping, "recently updated" inbox order and unread state.
