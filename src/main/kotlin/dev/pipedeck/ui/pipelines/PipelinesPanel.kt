@@ -1,6 +1,8 @@
 package dev.pipedeck.ui.pipelines
 
 import com.intellij.icons.AllIcons
+import com.intellij.openapi.actionSystem.IdeActions
+import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.ide.CopyPasteManager
@@ -60,7 +62,20 @@ class PipelinesPanel(private val project: Project) : Disposable {
 
     private var grouping = RowGrouping.PIPELINE
     private var relatedRevisions: List<String> = emptyList()
-    private val collapsed = mutableSetOf<String>()
+    private val collapsed = dev.pipedeck.application.settings.ProjectSettings.getInstance(project).state.collapsedGroups.toMutableSet()
+
+    private fun saveCollapsed() {
+        dev.pipedeck.application.settings.ProjectSettings.getInstance(project).state.collapsedGroups =
+            collapsed.filter { it != RELATED_GROUP }.sorted().toMutableList()
+    }
+
+    /** Pipeline groups with a header (several instances, or instance variables), as in [refresh]. */
+    private fun groupKeys(): Set<String> = service.state.pipelines.groupBy { PipelinePresentation.pipelineGroupKey(it) }
+        .filter { (_, g) -> g.size > 1 || g.any { it.key.instanceVars.isNotEmpty() } }.keys
+
+    /** Collapses every pipeline group; "Related to your push" stays open, it is what you most likely want to see. */
+    fun collapseAll() { collapsed += groupKeys(); saveCollapsed(); refresh() }
+    fun expandAll() { collapsed.clear(); saveCollapsed(); refresh() }
     private var knownProblems: Set<String>? = null
     private var facets: List<VarFacet> = emptyList()
     private val facetChips = mutableListOf<FilterChip<VarChoice>>()
@@ -89,6 +104,21 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private val chips = JPanel(WrapLayout(FlowLayout.LEFT, 0, 0)).apply { isOpaque = false }
     private var hiddenChips: List<FilterChip<*>> = emptyList()
     private val moreChip = OverflowChip { hiddenChips }
+    private val groupsShown get() = grouping == RowGrouping.PIPELINE && list.model.items.any { it.isHeader && it.groupKey != null }
+    private val expandAllAction by lazy {
+        action("Expand All Groups", "Show the pipelines of every group", AllIcons.Actions.Expandall,
+            enabled = { groupsShown && list.model.items.any { it.isHeader && it.groupKey in collapsed } }) { expandAll() }
+    }
+    private val collapseAllAction by lazy {
+        action("Collapse All Groups", "Show only group headers (Related to your push stays open)", AllIcons.Actions.Collapseall,
+            enabled = { groupsShown && (groupKeys() - collapsed).isNotEmpty() }) { collapseAll() }
+    }
+
+    init {
+        expandAllAction.registerCustomShortcutSet(ActionManager.getInstance().getAction(IdeActions.ACTION_EXPAND_ALL).shortcutSet, list)
+        collapseAllAction.registerCustomShortcutSet(ActionManager.getInstance().getAction(IdeActions.ACTION_COLLAPSE_ALL).shortcutSet, list)
+    }
+
     private val viewToolbar = com.intellij.openapi.actionSystem.ActionManager.getInstance()
         .createActionToolbar("PipeDeckViewOptions", DefaultActionGroup(linkPipelinesAction(), viewOptions()), true).apply {
             component.isOpaque = false
@@ -148,6 +178,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private fun viewOptions() = DefaultActionGroup("View Options", true).apply {
         templatePresentation.icon = AllIcons.Actions.GroupBy
         templatePresentation.description = "Sort and group pipelines"
+        add(expandAllAction); add(collapseAllAction)
         add(com.intellij.openapi.actionSystem.Separator.create("Sort By"))
         PipelineSort.values().forEach { s ->
             add(toggle(s.label, "Sort by ${s.label.lowercase()}", { filter.sort == s }) { if (it) { filter = filter.copy(sort = s); refresh() } })
@@ -213,12 +244,13 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private fun expandOnNewProblems(all: List<PipelineView>) {
         val now = all.filter { PipelinePresentation.attentionGroup(it.summary) == AttentionGroup.NEEDS_ATTENTION }
         val ids = now.map { it.key.stableId }.toSet()
-        knownProblems?.let { before -> now.filter { it.key.stableId !in before }.forEach { collapsed -= PipelinePresentation.pipelineGroupKey(it) } }
+        knownProblems?.let { before -> now.filter { it.key.stableId !in before }.forEach { collapsed -= PipelinePresentation.pipelineGroupKey(it); saveCollapsed() } }
         knownProblems = ids
     }
 
     private fun toggleGroup(key: String) {
         if (!collapsed.remove(key)) collapsed += key
+        saveCollapsed()
         refresh()
     }
 
