@@ -67,6 +67,10 @@ class KubeLogPanel(
     private var newLines = 0
     private var epoch = -1
     private val errorHighlighters = ArrayList<RangeHighlighter>()
+    /** Display-only JSON pretty-printing; [shownLines] is how many document lines each retained log line occupies. */
+    private var formatJson = false
+    private var jsonDetected = false
+    private val shownLines = ArrayDeque<Int>()
 
     private val badge = BadgeComponent()
     private val metaLabel = JBLabel().apply { foreground = UIUtil.getContextHelpForeground(); font = smallFont() }
@@ -114,6 +118,18 @@ class KubeLogPanel(
                 .also { it.templatePresentation.icon = AllIcons.RunConfigurations.Scroll_down })
             add(toggle("Soft-wrap", "Wrap long lines", { editor.settings.isUseSoftWraps }) { editor.settings.isUseSoftWraps = it }
                 .also { it.templatePresentation.icon = AllIcons.Actions.ToggleSoftWrap })
+            add(object : com.intellij.openapi.project.DumbAwareToggleAction("Format JSON",
+                "Pretty-print JSON log lines (display only; other lines are shown as received)", AllIcons.Actions.PrettyPrint) {
+                override fun isSelected(e: com.intellij.openapi.actionSystem.AnActionEvent) = formatJson
+                override fun setSelected(e: com.intellij.openapi.actionSystem.AnActionEvent, state: Boolean) { formatJson = state; rerender() }
+                override fun update(e: com.intellij.openapi.actionSystem.AnActionEvent) {
+                    super.update(e)
+                    e.presentation.isEnabled = jsonDetected || formatJson
+                    e.presentation.description = if (jsonDetected) "JSON lines detected: pretty-print them (display only)"
+                        else "No JSON lines detected in this log"
+                }
+                override fun getActionUpdateThread() = com.intellij.openapi.actionSystem.ActionUpdateThread.EDT
+            })
             add(toggle("Show Timestamps", "Prefix lines with the time the container wrote them (reloads the last lines)", { file.timestamps }) {
                 file.timestamps = it; session.reconnect()
             }.also { it.templatePresentation.icon = AllIcons.Vcs.History })
@@ -298,32 +314,46 @@ class KubeLogPanel(
         if (d.epoch != epoch) {
             epoch = d.epoch
             runWrite { document.setText("") }
-            errorHighlighters.clear(); clearNewLines()
+            errorHighlighters.clear(); shownLines.clear(); clearNewLines()
+        }
+        if (!jsonDetected && d.added.isNotEmpty() && dev.pipedeck.application.logs.LogFormat.detect(d.added) == dev.pipedeck.application.logs.LogFormat.Kind.JSON) {
+            jsonDetected = true
         }
         if (d.added.isEmpty() && d.droppedFromHead == 0) return
         val start = document.textLength
         runWrite {
             if (d.added.isNotEmpty()) {
-                document.insertString(document.textLength, d.added.joinToString("\n", postfix = "\n"))
+                val shown = d.added.map { if (formatJson) dev.pipedeck.application.logs.LogFormat.pretty(it).joinToString("\n") else it }
+                document.insertString(document.textLength, shown.joinToString("\n", postfix = "\n"))
                 var off = start
-                for (line in d.added) {
+                for ((i, line) in d.added.withIndex()) {
+                    val text = shown[i]
+                    shownLines.addLast(if (text === line) 1 else text.count { it == '\n' } + 1)
                     if (LogSearch.ERROR_LINE.containsMatchIn(line) && errorHighlighters.size < LogEditorPanel.MAX_ERROR_MARKS) {
                         errorHighlighters += editor.markupModel.addRangeHighlighter(
-                            off, off + line.length, HighlighterLayer.SYNTAX + 1,
+                            off, off + text.length, HighlighterLayer.SYNTAX + 1,
                             ConsoleViewContentType.ERROR_OUTPUT.attributes.clone().apply { errorStripeColor = RowColors.failure },
                             HighlighterTargetArea.EXACT_RANGE,
                         ).apply { errorStripeTooltip = "Looks like an error (text match only)"; isThinErrorStripeMark = true }
                     }
-                    off += line.length + 1
+                    off += text.length + 1
                 }
             }
             if (d.droppedFromHead > 0) {
-                val n = minOf(d.droppedFromHead, document.lineCount)
+                var docLines = 0
+                repeat(minOf(d.droppedFromHead, shownLines.size)) { docLines += shownLines.removeFirst() }
+                val n = minOf(docLines, document.lineCount)
                 document.deleteString(0, if (n >= document.lineCount) document.textLength else document.getLineStartOffset(n))
             }
         }
         errorHighlighters.removeAll { !it.isValid }
         if (follow) scrollToEnd() else newLines += d.added.size
+    }
+
+    /** Re-renders every retained line after formatting is toggled. */
+    private fun rerender() {
+        epoch = -1
+        applyDrain()
     }
 
     private fun jumpError(forward: Boolean) {

@@ -23,6 +23,8 @@ class ProjectSettings : PersistentStateComponent<ProjectSettings.State> {
         var collapsedGroups: MutableList<String> = mutableListOf()
         /** User-confirmed pipeline → Kubernetes workload links (personal, never shared). */
         var workloadBindings: MutableList<WorkloadBindingState> = mutableListOf()
+        /** "pipelineGroup|context|namespace|deployment" workload suggestions the user dismissed. */
+        var dismissedWorkloadSuggestions: MutableList<String> = mutableListOf()
     }
 
     /** Serialisable form of [dev.pipedeck.application.workload.WorkloadBinding]. */

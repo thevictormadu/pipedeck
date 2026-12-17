@@ -26,6 +26,7 @@ import java.time.Instant
 import dev.pipedeck.domain.model.PipelineKey
 import dev.pipedeck.ui.common.action
 import dev.pipedeck.ui.common.smallFont
+import dev.pipedeck.ui.common.WrappingText
 import java.awt.BorderLayout
 import java.awt.datatransfer.StringSelection
 import java.time.ZoneId
@@ -73,13 +74,16 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         if (!component.isVisible) return
         val bindings = bindings()
         val now = Instant.now()
-        val state = bindings.map { b -> Triple(b, service.workloads.snapshot(b.id), service.workloads.loading(b.id)) } to ciKey(bindings) to podsToggled.toMap()
+        // Listing Deployments for suggestions runs kubectl, so only while the tab is visible.
+        val suggestions = if (component.isShowing) service.workloadSuggestions(key) else null
+        val state = bindings.map { b -> Triple(b, service.workloads.snapshot(b.id), service.workloads.loading(b.id)) } to ciKey(bindings) to podsToggled.toMap() to suggestions
         if (state == shown) return
         shown = state
         rows.removeAll()
         if (bindings.isEmpty()) {
             rows.add(JBLabel("No workloads linked. Link a Deployment to see its runtime status, pod logs and events here.").apply { foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.emptyTop(4) })
         }
+        suggestions?.let { addSuggestions(it, bindings.isEmpty()) }
         for (b in bindings) {
             val snap = service.workloads.snapshot(b.id)?.takeIf { it.binding == b }
             if (snap == null && component.isShowing) service.requestWorkload(b)
@@ -94,6 +98,34 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
             )))
         }
         rows.revalidate(); rows.repaint()
+    }
+
+    private fun addSuggestions(s: PipeDeckService.WorkloadSuggestions, nothingLinked: Boolean) {
+        val labelFont = UIUtil.getLabelFont()
+        val hint = UIUtil.getContextHelpForeground()
+        s.suggestions.take(MAX_SUGGESTIONS).forEach { sg ->
+            val text = WrappingText.row(AllIcons.Actions.IntentionBulb,
+                "Suggested: ${sg.deployment} in ${sg.namespace} (${sg.reasons.joinToString("; ")})", labelFont, UIUtil.getLabelForeground())
+            val links = JPanel(com.intellij.ui.components.panels.HorizontalLayout(JBUI.scale(12))).apply {
+                isOpaque = false; border = JBUI.Borders.emptyLeft(JBUI.scale(20))
+                add(ActionLink("Link…") { openDialog(null, sg) }.apply { toolTipText = "Opens the link dialog prefilled; verify and save to link" })
+                add(ActionLink("Not this one") { service.dismissWorkloadSuggestion(key, sg.id); shown = null; refresh() }.apply { font = smallFont() })
+            }
+            rows.add(JPanel(com.intellij.ui.components.panels.VerticalLayout(JBUI.scale(2))).apply {
+                isOpaque = false; border = JBUI.Borders.emptyTop(6); add(text); add(links)
+            })
+        }
+        if (!nothingLinked && s.suggestions.isEmpty()) return
+        val note = when {
+            s.suggestions.isNotEmpty() -> null
+            s.loading -> "Looking for Deployments named like this pipeline in ${s.namespaces.joinToString()}…"
+            s.failures.size == s.namespaces.size -> "Could not look for matching Deployments: " +
+                s.failures.entries.joinToString("; ") { (ns, f) -> "$ns: ${f.kind.title.lowercase()}" }
+            else -> "No Deployment named like ${key.name} in ${s.namespaces.joinToString()}" +
+                (s.failures.takeIf { it.isNotEmpty() }?.let { f -> " (not readable: ${f.keys.joinToString()})" } ?: "") +
+                ". Add namespaces in Settings › PipeDeck › Kubernetes."
+        }
+        note?.let { rows.add(WrappingText.row(null, it, smallFont(), hint).apply { border = JBUI.Borders.emptyTop(4) }) }
     }
 
     /** CI side of the CI-vs-runtime comparison: the linked deploy job's last completed build, else the pipeline's status. */
@@ -144,8 +176,8 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         ActionManager.getInstance().createActionPopupMenu("PipeDeckWorkload", group).component.show(c, 0, c.height)
     }
 
-    private fun openDialog(existing: WorkloadBinding?) {
-        WorkloadLinkDialog(project, group, key.name, jobs(), existing).show()
+    private fun openDialog(existing: WorkloadBinding?, suggestion: dev.pipedeck.application.workload.WorkloadSuggestion? = null) {
+        WorkloadLinkDialog(project, group, key.name, jobs(), existing, suggestion).show()
         shown = null
         refresh()
     }
@@ -158,4 +190,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         if (ok) { service.removeWorkloadBinding(b.id); refresh() }
     }
 
+    private companion object {
+        const val MAX_SUGGESTIONS = 3
+    }
 }

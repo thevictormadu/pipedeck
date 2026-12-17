@@ -87,4 +87,21 @@ class LogTest {
     @Test fun errorLinesFound() {
         assertEquals(listOf(1), LogSearch.errorLines(listOf("fine", "Connection refused")))
     }
+
+    @Test fun jsonLinesAreDetectedAndPrettyPrintedWithoutChangingOtherLines() {
+        val json = """{"@timestamp":"2026-12-17T09:50:04Z","message":"Accepted <TaskAck> for workflow","log":{"level":"INFO","line":36}}"""
+        val stamped = "2026-12-17T09:50:04.446868700Z $json"
+        val plain = listOf("[INFO] starting {name}", "{name} started", "Connection refused", "[1, abc]")
+        assertEquals(LogFormat.Kind.JSON, LogFormat.detect(listOf(json, stamped, "plain line", "")))
+        assertEquals(LogFormat.Kind.PLAIN, LogFormat.detect(plain + json))
+        plain.forEach { assertEquals(it, listOf(it), LogFormat.pretty(it)) }
+        assertEquals(listOf("{truncated"), LogFormat.pretty("{truncated"))
+
+        val p = LogFormat.pretty(stamped)
+        assertEquals("2026-12-17T09:50:04.446868700Z {", p.first())
+        assertTrue(p.contains("  \"message\": \"Accepted <TaskAck> for workflow\","))
+        assertTrue(p.contains("    \"line\": 36"))
+        assertEquals("}", p.last())
+        assertEquals(listOf("[", "  1,", "  2", "]"), LogFormat.pretty("[1, 2]"))
+    }
 }

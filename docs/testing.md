@@ -180,3 +180,10 @@ Manual (owner): enable Kubernetes, open a pipeline with a linked workload → RU
 `KubectlLiveTest` (opt-in): previous logs of an unrestarted container → "has not restarted" (no process left behind); follow tail of 20 lines for 4 s then cancelled (no kubectl process remains); Deployment events: 15 objects, 0 events in the retention window, 3.5 s. Log content is not printed.
 Smoke adds `pod-log-420/1000` and `events-420/1000` (synthetic, no cluster), 17 PNGs.
 Manual (owner): open a pipeline with a linked workload → click a pod → Logs (live tail, Follow/Stop/Reconnect, Timestamps), Previous Logs (message when not restarted), Pod Events; "Events" link → Deployment events with Warnings only and Reason filters.
+
+## Link suggestions and fixes (decisions 61, 62)
+`WorkloadBindingTest`: suggestions need the same name and the instance environment (`stable-it` vs `stable-it-nft`, prefix matches, no env var, no fuzzy matches); namespaces parsed strictly; Deployment listings cached per namespace for 5 minutes with failures kept, all commands within the allowlist.
+`LogTest`: JSON detection (≥ 1/3 strict JSON, timestamp prefix) and pretty-printing; `[INFO] …`, `{name} …`, `[1, abc]` and truncated JSON stay unchanged.
+Smoke: `namespace-pills-460` (Enter adds, invalid stays with reason, duplicates ignored, typed-but-uncommitted value counted on Apply); `pod-log-json-1000` (document content asserted); Save re-enabled after an early Save; card icon buttons and pod "Logs" link anchor their popups (ClassCastException regression); workload links survive XML save/reload.
+`KubectlLiveTest` (opt-in) also ranks real Deployments: `leas-ed-orchestrator` with `target: stable-it` → score 130 in `cp-olympus-leasedo-stable-it`.
+Manual (owner): Settings › Kubernetes › add namespaces as pills; open the `leas-ed-orchestrator` CD stable-it tab → suggestion → Link… → verified → Save; restart → link still there; pod row "Logs ▾"; JSON log → Format JSON.

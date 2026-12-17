@@ -169,15 +169,36 @@ internal object WorkloadCard {
             (if (p.problem) "<font color='${UIUtil.colorToHex(RowColors.failure)}'>${esc(reason)}</font>" else "<font color='$hint'>${esc(reason)}</font>") +
             (if (p.restarts > 0) "&nbsp;&nbsp;<font color='$hint'>${p.restarts} restart${if (p.restarts == 1) "" else "s"}</font>" else "") +
             "&nbsp;&nbsp;<font color='$hint'>${WorkloadRules.age(p.created, now)}</font></html>"
-        return JBLabel(text, icon, JBLabel.LEFT).apply {
-            alignmentX = 0f
-            border = JBUI.Borders.empty(1, 14, 1, 0)
-            toolTipText = podTooltip(p, now)
-            cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
-            addMouseListener(object : java.awt.event.MouseAdapter() {
-                override fun mouseClicked(e: java.awt.event.MouseEvent) { actions.pod(p, e.component) }
-            })
+        val hand = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+        val label = JBLabel(text, icon, JBLabel.LEFT).apply { toolTipText = podTooltip(p, now); cursor = hand }
+        lateinit var more: ActionLink
+        more = ActionLink("Logs") { actions.pod(p, more) }.apply {
+            font = smallFont(); setDropDownLinkIcon()
+            toolTipText = "Logs, previous logs and events for ${p.name}"
+            accessibleContext.accessibleName = "Logs and events for pod ${p.name}"
         }
+        val row = JPanel(com.intellij.ui.components.panels.HorizontalLayout(JBUI.scale(10))).apply {
+            alignmentX = 0f
+            isOpaque = false
+            border = JBUI.Borders.empty(1, 14, 1, 4)
+            cursor = hand
+            add(label); add(more)
+        }
+        val hover = JBUI.CurrentTheme.List.Hover.background(true)
+        val mouse = object : java.awt.event.MouseAdapter() {
+            override fun mouseClicked(e: java.awt.event.MouseEvent) { actions.pod(p, more) }
+            override fun mouseEntered(e: java.awt.event.MouseEvent) { row.isOpaque = true; row.background = hover; row.repaint() }
+            override fun mouseExited(e: java.awt.event.MouseEvent) {
+                val pt = javax.swing.SwingUtilities.convertPoint(e.component, e.point, row)
+                if (!row.contains(pt)) { row.isOpaque = false; row.repaint() }
+            }
+        }
+        row.addMouseListener(mouse); label.addMouseListener(mouse)
+        more.addMouseListener(object : java.awt.event.MouseAdapter() {
+            override fun mouseEntered(e: java.awt.event.MouseEvent) = mouse.mouseEntered(e)
+            override fun mouseExited(e: java.awt.event.MouseEvent) = mouse.mouseExited(e)
+        })
+        return row
     }
 
     private fun podTooltip(p: PodInfo, now: Instant): String = buildString {
@@ -242,8 +263,12 @@ internal object WorkloadCard {
             toolTipText = tooltip?.let { "<html>$it</html>" } ?: text
         }
 
-    private fun icon(i: Icon, tooltip: String, run: (Component) -> Unit) =
-        com.intellij.ui.InplaceButton(com.intellij.openapi.ui.popup.IconButton(tooltip, i)) { e -> run(e.source as Component) }
+    // InplaceButton reports the MouseEvent as the event source, so anchor popups on the button itself.
+    private fun icon(i: Icon, tooltip: String, run: (Component) -> Unit): JComponent {
+        lateinit var button: com.intellij.ui.InplaceButton
+        button = com.intellij.ui.InplaceButton(com.intellij.openapi.ui.popup.IconButton(tooltip, i)) { run(button) }
+        return button
+    }
 
     private fun flow(vararg parts: Component) = JPanel(HorizontalLayout(JBUI.scale(6))).apply {
         isOpaque = false; alignmentX = 0f

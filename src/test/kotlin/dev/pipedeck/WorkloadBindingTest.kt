@@ -99,4 +99,63 @@ class WorkloadBindingTest {
         assertEquals(listOf("staging"), edited.map { it.environment })
         assertTrue(WorkloadBindingStore.upsert(one, b.copy(environment = " ".trim())).isFailure)
     }
+
+    // ---- link suggestions -----------------------------------------------------------------------------------------
+
+    @Test fun suggestionsNeedTheSameNameAndTheInstanceEnvironment() {
+        val found = mapOf(
+            "cp-olympus-leasedo-stable-it" to listOf("leas-ed-orchestrator", "leas-ecp-api", "other"),
+            "cp-olympus-leasedo-stable-it-nft" to listOf("leas-ed-orchestrator"),
+            "cp-olympus-leasedo-prod" to listOf("leas-ed-orchestrator-worker"),
+        )
+        val stableIt = WorkloadSuggest.rank("leas-ed-orchestrator", mapOf("phase" to "cd", "target" to "stable-it"), "ctx", found)
+        assertEquals(listOf("cp-olympus-leasedo-stable-it|leas-ed-orchestrator"), stableIt.map { "${it.namespace}|${it.deployment}" })
+        assertEquals("stable-it", stableIt.single().environment)
+        assertEquals(listOf("same name as the pipeline", "namespace ends with stable-it"), stableIt.single().reasons)
+
+        // The longer environment wins: -stable-it-nft is not "stable-it".
+        val nft = WorkloadSuggest.rank("leas-ed-orchestrator", mapOf("target" to "stable-it-nft"), "ctx", found)
+        assertEquals(listOf("cp-olympus-leasedo-stable-it-nft"), nft.map { it.namespace })
+
+        // Prefix match, environment filter.
+        assertEquals(listOf("leas-ed-orchestrator-worker"),
+            WorkloadSuggest.rank("leas-ed-orchestrator", mapOf("target" to "prod"), "ctx", found).map { it.deployment })
+
+        // No environment variable (e.g. phase: ci): every namespace is considered, exact names first; no fuzzy matches.
+        val any = WorkloadSuggest.rank("leas_ed_orchestrator", mapOf("phase" to "ci"), "ctx", found)
+        assertEquals(listOf("leas-ed-orchestrator", "leas-ed-orchestrator", "leas-ed-orchestrator-worker"), any.map { it.deployment })
+        assertTrue(WorkloadSuggest.rank("leas-ed-orch", emptyMap(), "ctx", mapOf("ns" to listOf("leas-ed-orchestrator2", "leased-orch"))).isEmpty())
+        assertTrue(WorkloadSuggest.rank("canonical-service", mapOf("target" to "stable-it-nft"), "ctx", found).isEmpty())
+    }
+
+    @Test fun configuredNamespacesAreParsedStrictly() {
+        assertEquals(listOf("team-a", "team-b"), KubeNamespaces.parse(" team-a, team-b\nteam-a ; Bad_NS --all"))
+        assertEquals("team-a, team-b", KubeNamespaces.join(listOf("team-a", "team-b", "team-a")))
+        assertTrue(KubeNamespaces.parse(null).isEmpty())
+    }
+
+    @Test fun deploymentListingsAreCachedPerNamespaceAndFailuresKept() = runBlocking {
+        val runner = Runner { a ->
+            if ("team-b" in a) CommandResult.Exited(1, ByteArray(0), "Error from server (Forbidden): deployments.apps is forbidden: User \"u\" cannot list", Duration.ZERO)
+            else ok("""{"items":[{"metadata":{"name":"web"}},{"metadata":{"name":"api"}}]}""")
+        }
+        val cli = KubectlCli(runner) { kubectl.toString() }
+        var clock = Instant.parse("2026-12-17T12:00:00Z")
+        var changes = 0
+        val finder = WorkloadFinder(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), { cli }, { changes++ }, { clock })
+        assertEquals(mapOf("team-a" to null, "team-b" to null), finder.listings("ctx", listOf("team-a", "team-b")))
+        val l = finder.listings("ctx", listOf("team-a", "team-b"))
+        assertEquals(listOf("api", "web"), l["team-a"]?.names)
+        assertEquals(KubeFailureKind.FORBIDDEN, l["team-b"]?.failure?.kind)
+        assertEquals(2, runner.calls.size)
+        assertEquals(2, changes)
+        clock = clock.plusSeconds(60)
+        finder.listings("ctx", listOf("team-a"))
+        assertEquals(2, runner.calls.size)
+        clock = clock.plus(WorkloadFinder.TTL)
+        finder.listings("ctx", listOf("team-a"))
+        assertEquals(3, runner.calls.size)
+        runner.calls.forEach { assertTrue("$it", KubeReadOnly.allows(it)) }
+        Unit
+    }
 }

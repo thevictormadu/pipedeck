@@ -117,6 +117,18 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             panel.add(javax.swing.Box.createVerticalStrut(12))
         }
         for (width in listOf(320, 900)) paint(panel, width, "workloads", 1800)
+
+        // Clicking the card's icon buttons and a pod's "Logs" link anchors popups on a component (regression: ClassCastException).
+        val anchors = mutableListOf<java.awt.Component>()
+        val clicking = dev.pipedeck.ui.details.WorkloadCard.Actions({}, { anchors += it }, {}, {}, { _, c -> anchors += c })
+        val card = dev.pipedeck.ui.details.WorkloadCard.build(b, ready, true, null, true, now, clicking)
+        fun all(c: java.awt.Container): List<java.awt.Component> = c.components.flatMap { listOf(it) + ((it as? java.awt.Container)?.let(::all) ?: emptyList()) }
+        val buttons = all(card).filterIsInstance<com.intellij.ui.InplaceButton>()
+        assertTrue(buttons.isNotEmpty())
+        buttons.forEach { it.doClick(java.awt.event.MouseEvent(it, java.awt.event.MouseEvent.MOUSE_RELEASED, 0, 0, 1, 1, 1, false)) }
+        all(card).filterIsInstance<com.intellij.ui.components.ActionLink>().first { it.text == "Logs" }.doClick()
+        assertTrue(anchors.isNotEmpty())
+        assertTrue(anchors.all { it is com.intellij.ui.InplaceButton || it is com.intellij.ui.components.ActionLink })
     }
 
     fun testPodLogAndEventsPanelsRender() {
@@ -124,7 +136,11 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         val b = dev.pipedeck.application.workload.WorkloadBinding("b", "g", "deploy-dev", "dev", "dev-eks", "team-a", "web", "app", "uid", now)
         val key = dev.pipedeck.ui.editor.KubeLogKey("dev-eks", "team-a", "web-7d9-abc", "pod-uid", "app", previous = false)
         val file = dev.pipedeck.ui.editor.KubeLogFile(key, b, null, listOf("app", "sidecar"), "web-7d9-abc · app", "scope")
-        val text = (1..40).joinToString("") { i -> if (i == 31) "ERROR failed to reach upstream (synthetic)\n" else "2026-12-17 request $i handled in ${i}ms\n" }
+        val text = (1..40).joinToString("") { i -> when {
+            i == 31 -> "ERROR failed to reach upstream (synthetic)\n"
+            i > 36 -> "{\"@timestamp\":\"2026-12-17T09:50:0${i - 30}Z\",\"message\":\"request $i\",\"log\":{\"level\":\"INFO\",\"line\":$i}}\n"
+            else -> "2026-12-17 request $i handled in ${i}ms\n"
+        } }
         val session = dev.pipedeck.application.logs.LogSession(key, "t", {
             dev.pipedeck.domain.ports.LogStreamInfo(dev.pipedeck.domain.ports.LogMode.LIVE, kotlinx.coroutines.flow.flowOf(
                 dev.pipedeck.domain.ports.LogEvent.Chunk(text), dev.pipedeck.domain.ports.LogEvent.Completed))
@@ -135,6 +151,12 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
         assertEquals(dev.pipedeck.application.logs.LogState.COMPLETED, session.state)
         for (width in listOf(420, 1000)) paint(logPanel.component, width, "pod-log", 600)
+        logPanel.javaClass.getDeclaredField("formatJson").apply { isAccessible = true }.setBoolean(logPanel, true)
+        logPanel.javaClass.getDeclaredMethod("rerender").apply { isAccessible = true }.invoke(logPanel)
+        val doc = (logPanel.javaClass.getDeclaredField("document").apply { isAccessible = true }.get(logPanel) as com.intellij.openapi.editor.Document).text
+        assertTrue(doc, doc.contains("{\n  \"@timestamp\": \"2026-12-17T09:50:07Z\",\n  \"message\": \"request 37\",\n  \"log\": {\n    \"level\": \"INFO\","))
+        assertTrue(doc.contains("ERROR failed to reach upstream (synthetic)\n2026-12-17 request 32"))
+        assertEquals(36 + 4 * 8 + 1, doc.lines().size)
 
         val scope = dev.pipedeck.application.workload.EventScope.Deployment(b)
         val events = dev.pipedeck.ui.editor.KubeEventsPanel(project, dev.pipedeck.ui.editor.KubeEventsFile(scope, null, "Events · web", "scope"), autoLoad = false)
@@ -148,6 +170,60 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             e("Warning", "Unhealthy", "Pod", "web-8-a", "Readiness probe failed: HTTP probe failed with statuscode: 503", 30, 6),
         ), partial = listOf("Pods (not allowed)"), objects = 3))
         for (width in listOf(420, 1000)) paint(events.component, width, "events", 500)
+    }
+
+    fun testWorkloadLinksSurviveSaveAndReload() {
+        val now = java.time.Instant.parse("2026-12-17T12:00:00Z")
+        val b = dev.pipedeck.application.workload.WorkloadBinding("b1", "concourse|srv|team|leas-ed-orchestrator", "deploy", "stable-it",
+            "sky-cks-cti-dev-eu-west-1-eks", "cp-olympus-leasedo-stable-it", "leas-ed-orchestrator", "leas-ed-orchestrator", "uid-1", now)
+        val state = dev.pipedeck.application.settings.ProjectSettings.State().apply {
+            workloadBindings = mutableListOf(dev.pipedeck.application.workload.WorkloadBindingStore.write(b))
+            dismissedWorkloadSuggestions = mutableListOf("g|ctx|ns|web")
+        }
+        val xml = com.intellij.util.xmlb.XmlSerializer.serialize(state)
+        val back = com.intellij.util.xmlb.XmlSerializer.deserialize(xml, dev.pipedeck.application.settings.ProjectSettings.State::class.java)
+        assertEquals(listOf(b), dev.pipedeck.application.workload.WorkloadBindingStore.read(back.workloadBindings))
+        assertEquals(listOf("g|ctx|ns|web"), back.dismissedWorkloadSuggestions)
+    }
+
+    fun testLinkDialogSaveReenabledAfterEarlySave() {
+        val d = dev.pipedeck.ui.details.WorkloadLinkDialog(project, "g", "p", listOf("deploy"), null,
+            dev.pipedeck.application.workload.WorkloadSuggestion("ctx", "ns-a", "web", "stable-it", listOf("r"), 130))
+        val ok = d.javaClass.superclass.getDeclaredMethod("getOKAction").apply { isAccessible = true }.invoke(d) as javax.swing.Action
+        ok.actionPerformed(java.awt.event.ActionEvent(this, 0, ""))
+        com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertFalse(d.isOKActionEnabled)
+        val f = d.javaClass.getDeclaredField("verified").apply { isAccessible = true }
+        val t = d.javaClass.getDeclaredMethod("target").apply { isAccessible = true }.invoke(d) as String
+        f.set(d, t to dev.pipedeck.application.workload.Verification.Verified(
+            dev.pipedeck.application.workload.DeploymentFacts("web", "uid", 3, 3, listOf("c"), true, "1"), emptyMap()))
+        d.javaClass.getDeclaredMethod("enableSaveWhenValid").apply { isAccessible = true }.invoke(d)
+        assertTrue("Save is enabled again once verified", d.isOKActionEnabled)
+        com.intellij.openapi.util.Disposer.dispose(d.disposable)
+    }
+
+    fun testNamespacePillsAcceptOneValueAtATime() {
+        var changes = 0
+        val input = dev.pipedeck.ui.common.PillInput("Type a namespace and press Enter",
+            { if (it.isEmpty() || dev.pipedeck.infrastructure.kube.KubeScope.validNamespace(it)) null else "invalid" }) { changes++ }
+        input.field.text = "team-a"
+        assertTrue(input.commit())
+        input.field.text = "Bad_NS"
+        assertFalse(input.commit())
+        assertEquals("Bad_NS", input.field.text)
+        assertEquals(listOf("team-a"), input.values)
+        input.field.text = "team-b"
+        assertEquals(listOf("team-a", "team-b"), input.valuesIncludingTyped())
+        assertEquals(listOf("team-a"), input.values)
+        input.commit()
+        input.field.text = "team-a"
+        input.commit()
+        assertEquals(listOf("team-a", "team-b"), input.values)
+        assertEquals("", input.field.text)
+        assertEquals(2, changes)
+        input.field.text = "Nope!"
+        input.commit()
+        paint(input, 460, "namespace-pills", 120)
     }
 
     private fun paint(c: javax.swing.JComponent, width: Int, label: String, height: Int = 900) {

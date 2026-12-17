@@ -12,6 +12,7 @@ import dev.pipedeck.application.settings.AppSettings
 import dev.pipedeck.infrastructure.cli.Executables
 import dev.pipedeck.infrastructure.cli.ProcessCommandRunner
 import dev.pipedeck.infrastructure.kube.*
+import dev.pipedeck.application.workload.KubeNamespaces
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -23,7 +24,7 @@ internal class KubernetesForm(private val s: AppSettings.State) {
     private val pathField = JBTextField()
     private val contextModel = CollectionComboBoxModel<String>()
     private val contextBox = ComboBox(contextModel).apply { isEditable = true }
-    private val namespaceField = JBTextField()
+    private val namespaces = dev.pipedeck.ui.common.PillInput("Type a namespace and press Enter", ::namespaceProblem)
     private lateinit var contextInfo: javax.swing.JEditorPane
     private lateinit var result: javax.swing.JEditorPane
 
@@ -39,9 +40,13 @@ internal class KubernetesForm(private val s: AppSettings.State) {
                 link("Reload") { loadContexts() }
             }
             row("") { contextInfo = comment("", MAX_LINE_LENGTH_WORD_WRAP).component }
-            row("Namespace:") {
-                cell(namespaceField).bindText(s::kubeNamespace).columns(COLUMNS_MEDIUM)
-                    .comment("Typed by you; PipeDeck never lists namespaces.")
+            row("Namespaces:") {
+                cell(namespaces).bind(
+                    { KubeNamespaces.join(it.valuesIncludingTyped()) }, { c, v -> c.values = KubeNamespaces.parse(v) },
+                    MutableProperty({ s.kubeNamespace }, { s.kubeNamespace = it }),
+                ).align(AlignX.FILL)
+                    .comment("Type one namespace and press Enter; add as many as you like. PipeDeck never lists namespaces. " +
+                        "Deployments here named like a pipeline are suggested in its RUNTIME section.")
             }
             row { button("Check Access") { check() } }
             row { result = text("", MAX_LINE_LENGTH_WORD_WRAP).align(AlignX.FILL).component }
@@ -99,20 +104,27 @@ internal class KubernetesForm(private val s: AppSettings.State) {
     }
 
     private fun check() {
-        val scope = KubeScope.of(currentContext(), namespaceField.text)
-        if (scope == null) {
-            result.text = "Choose a context and enter a valid namespace (lowercase letters, digits and '-')."
+        namespaces.commit()
+        val scopes = namespaces.values.mapNotNull { KubeScope.of(currentContext(), it) }
+        if (scopes.isEmpty()) {
+            result.text = "Choose a context and enter at least one valid namespace (lowercase letters, digits and '-')."
             return
         }
-        result.text = "Checking ${esc(scope.toString())}…"
+        result.text = "Checking ${esc(scopes.joinToString { it.namespace })}…"
         background {
-            val report = KubeAccess.check(cli(), scope)
-            ui { result.text = render(report) }
+            val cli = cli()
+            val reports = mutableListOf<KubeAccess.Report>()
+            for (scope in scopes) {
+                val r = KubeAccess.check(cli, scope)
+                reports += r
+                if (r.blocking != null) break // cluster-level problem (sign-in, unreachable): the same for every namespace
+            }
+            ui { result.text = reports.joinToString("<br><br>") { render(it) } }
         }
     }
 
     private fun render(r: KubeAccess.Report): String {
-        r.blocking?.let { return failure(it) }
+        r.blocking?.let { return "${esc(r.scope.toString())}: " + failure(it) }
         val server = (r.server as? KubeCall.Ok)?.value?.let { "Kubernetes ${esc(it)} · " } ?: ""
         val lines = KubeResource.entries.joinToString("<br>") { res ->
             when (val o = r.resources[res]) {
@@ -134,4 +146,11 @@ internal class KubernetesForm(private val s: AppSettings.State) {
         (f.hint?.let { " Run <code>${esc(it)}</code> in a terminal." } ?: "")
 
     private fun esc(t: String) = StringUtil.escapeXmlEntities(t)
+
+    private fun namespaceProblem(n: String): String? = when {
+        n.isEmpty() -> null
+        n.length > 63 -> "a namespace has at most 63 characters"
+        !KubeScope.validNamespace(n) -> "use lowercase letters, digits and '-', starting and ending with a letter or digit"
+        else -> null
+    }
 }

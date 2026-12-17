@@ -487,6 +487,45 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     /** Live observations of bound workloads, fetched only while a detail tab shows them (PD-062). */
     val workloads = dev.pipedeck.application.workload.WorkloadMonitor(scope, { kubectl }, { touch() })
 
+    /** Deployment listings of the configured namespaces, for link suggestions (cached, read-only). */
+    val workloadFinder = dev.pipedeck.application.workload.WorkloadFinder(scope, { kubectl }, { touch() })
+
+    data class WorkloadSuggestions(
+        val suggestions: List<dev.pipedeck.application.workload.WorkloadSuggestion>,
+        val loading: Boolean,
+        /** Namespaces whose Deployments could not be listed, with the reason. */
+        val failures: Map<String, dev.pipedeck.infrastructure.kube.KubeFailure>,
+        val namespaces: List<String>,
+    )
+
+    /**
+     * Suggested links for [key]: Deployments named like the pipeline in the configured namespaces (Settings), minus
+     * ones already linked or dismissed. Null when Kubernetes is off or no context/namespace is configured.
+     */
+    fun workloadSuggestions(key: PipelineKey): WorkloadSuggestions? {
+        val s = AppSettings.getInstance().state
+        if (!kubernetesEnabled || s.kubeContext.isBlank()) return null
+        val namespaces = dev.pipedeck.application.workload.KubeNamespaces.parse(s.kubeNamespace)
+        if (namespaces.isEmpty()) return null
+        val listings = workloadFinder.listings(s.kubeContext, namespaces)
+        val group = PipelinePresentation.pipelineGroupKey(key)
+        val linked = workloadBindings(group).map { "${it.context}|${it.namespace}|${it.name}" }.toSet()
+        val dismissed = prefs.state.dismissedWorkloadSuggestions.filter { it.startsWith("$group|") }.map { it.removePrefix("$group|") }.toSet()
+        val vars = key.instanceVars.mapValues { (_, v) -> (v as? dev.pipedeck.domain.model.JsonScalar.Str)?.value ?: v.json }
+        val found = listings.mapNotNull { (ns, l) -> l?.names?.let { ns to it } }.toMap()
+        val list = dev.pipedeck.application.workload.WorkloadSuggest.rank(key.name, vars, s.kubeContext, found)
+            .filter { it.id !in linked && it.id !in dismissed }
+        return WorkloadSuggestions(
+            list, namespaces.any { workloadFinder.loading(s.kubeContext, it) },
+            listings.mapNotNull { (ns, l) -> l?.failure?.let { ns to it } }.toMap(), namespaces,
+        )
+    }
+
+    fun dismissWorkloadSuggestion(key: PipelineKey, id: String) {
+        prefs.state.dismissedWorkloadSuggestions += "${PipelinePresentation.pipelineGroupKey(key)}|$id"
+        update { it }
+    }
+
     /** Asks for a fresh observation of [b]; ignored when Kubernetes is off. */
     fun requestWorkload(b: dev.pipedeck.application.workload.WorkloadBinding, force: Boolean = false) {
         if (kubernetesEnabled) workloads.request(b, force)

@@ -27,6 +27,10 @@ class KubectlLiveTest {
         assertNull(report.blocking)
         val names = (dev.pipedeck.application.workload.WorkloadVerifier.deployments(cli, scope) as KubeCall.Ok).value
         println("LIVE deployments=$names")
+        names.forEach { n ->
+            val s = dev.pipedeck.application.workload.WorkloadSuggest.rank(n, mapOf("phase" to "cd", "target" to "stable-it"), scope.context, mapOf(scope.namespace to names))
+            println("LIVE suggest for pipeline $n target=stable-it: ${s.map { "${it.deployment} score=${it.score} env=${it.environment}" }}")
+        }
         names.firstOrNull()?.let { name ->
             val v = dev.pipedeck.application.workload.WorkloadVerifier.verify(cli, scope, name)
             println("LIVE verify $name: ${(v as? dev.pipedeck.application.workload.Verification.Verified)?.facts?.copy(uid = "<uid>") ?: v}")

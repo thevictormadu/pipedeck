@@ -13,7 +13,9 @@ import com.intellij.ui.components.JBTextField
 import com.intellij.ui.dsl.builder.*
 import dev.pipedeck.application.monitor.PipeDeckService
 import dev.pipedeck.application.settings.AppSettings
+import dev.pipedeck.application.workload.KubeNamespaces
 import dev.pipedeck.application.workload.Verification
+import dev.pipedeck.application.workload.WorkloadSuggestion
 import dev.pipedeck.application.workload.WorkloadBinding
 import dev.pipedeck.application.workload.WorkloadVerifier
 import dev.pipedeck.infrastructure.kube.*
@@ -25,7 +27,7 @@ import javax.swing.event.DocumentEvent
 
 /**
  * Links a pipeline (optionally one deploy job) to a Deployment in an explicit context and namespace. Saving needs a
- * successful read-only preview of exactly the chosen workload; nothing is guessed from names.
+ * successful read-only preview of exactly the chosen workload. A name-based suggestion only prefills the fields.
  */
 class WorkloadLinkDialog(
     project: Project,
@@ -33,16 +35,21 @@ class WorkloadLinkDialog(
     private val pipelineName: String,
     jobs: List<String>,
     private val existing: WorkloadBinding?,
+    /** Prefills a suggested Deployment; it is verified on open but still saved only by the user. */
+    private val suggestion: WorkloadSuggestion? = null,
 ) : DialogWrapper(project) {
     private val service = PipeDeckService.getInstance(project)
     private val settings = AppSettings.getInstance().state
-    private val envField = JBTextField(existing?.environment.orEmpty()).apply { emptyText.text = "e.g. dev, staging, prod" }
-    private val jobBox = ComboBox(CollectionComboBoxModel(listOf<String?>(null) + jobs, existing?.job))
-    private val contextModel = CollectionComboBoxModel(listOfNotNull((existing?.context ?: settings.kubeContext).ifEmpty { null }).toMutableList<String>())
-    private val contextBox = ComboBox(contextModel).apply { isEditable = true; selectedItem = (existing?.context ?: settings.kubeContext).ifEmpty { null } }
-    private val namespaceField = JBTextField(existing?.namespace ?: settings.kubeNamespace)
-    private val deploymentModel = CollectionComboBoxModel(listOfNotNull(existing?.name).toMutableList<String>())
-    private val deploymentBox = ComboBox(deploymentModel).apply { isEditable = true; selectedItem = existing?.name }
+    private val defaultNamespace = KubeNamespaces.parse(settings.kubeNamespace).firstOrNull().orEmpty()
+    private val envField = JBTextField(existing?.environment ?: suggestion?.environment.orEmpty()).apply { emptyText.text = "e.g. dev, staging, prod" }
+    private val jobBox = ComboBox(CollectionComboBoxModel(listOf<String?>(null) + jobs,
+        existing?.job ?: if (suggestion != null) jobs.singleOrNull { it == "deploy" } ?: jobs.singleOrNull { "deploy" in it.lowercase() } else null))
+    private val initialContext = (existing?.context ?: suggestion?.context ?: settings.kubeContext).ifEmpty { null }
+    private val contextModel = CollectionComboBoxModel(listOfNotNull(initialContext).toMutableList<String>())
+    private val contextBox = ComboBox(contextModel).apply { isEditable = true; selectedItem = initialContext }
+    private val namespaceField = JBTextField(existing?.namespace ?: suggestion?.namespace ?: defaultNamespace)
+    private val deploymentModel = CollectionComboBoxModel(listOfNotNull(existing?.name ?: suggestion?.deployment).toMutableList<String>())
+    private val deploymentBox = ComboBox(deploymentModel).apply { isEditable = true; selectedItem = existing?.name ?: suggestion?.deployment }
     private val containerModel = CollectionComboBoxModel(listOf<String?>(null) + listOfNotNull(existing?.container), existing?.container)
     private val containerBox = ComboBox(containerModel)
     private lateinit var preview: javax.swing.JEditorPane
@@ -63,10 +70,11 @@ class WorkloadLinkDialog(
         for (f in listOf(namespaceField, editor(contextBox), editor(deploymentBox))) f.document.addDocumentListener(object : DocumentAdapter() {
             override fun textChanged(e: DocumentEvent) = invalidate()
         })
+        envField.document.addDocumentListener(object : DocumentAdapter() { override fun textChanged(e: DocumentEvent) = enableSaveWhenValid() })
         contextBox.addActionListener { invalidate() }
         deploymentBox.addActionListener { invalidate() }
         loadContexts()
-        if (existing != null) verify()
+        if (existing != null || suggestion != null) verify()
     }
 
     private fun editor(c: ComboBox<*>) = c.editor.editorComponent as javax.swing.text.JTextComponent
@@ -79,6 +87,7 @@ class WorkloadLinkDialog(
 
     override fun createCenterPanel(): JComponent = panel {
         row { comment("Pipeline <b>${esc(pipelineName)}</b>. PipeDeck will only read this workload: status, pods, logs and events.") }
+        suggestion?.let { sg -> row { comment("Suggested because: ${esc(sg.reasons.joinToString("; "))}. Check it is the right workload before saving.") } }
         row("Environment:") { cell(envField).columns(COLUMNS_SHORT).comment("Your label for this link. Production is never assumed from names.") }
         row("Deploy job:") { cell(jobBox).comment("Optional: the job that deploys this workload.") }
         separator()
@@ -157,6 +166,7 @@ class WorkloadLinkDialog(
                         containerModel.replaceAll(listOf<String?>(null) + r.facts.containers)
                         containerBox.selectedItem = keep?.takeIf { it in r.facts.containers } ?: r.facts.containers.singleOrNull()
                         preview.text = describe(scope, r)
+                        enableSaveWhenValid()
                     }
                 }
             }
@@ -171,6 +181,11 @@ class WorkloadLinkDialog(
         return "<b>✓ Deployment ${esc(f.name)}</b> in ${esc(scope.toString())}<br>" +
             "${f.ready}/${f.desired} ready · revision ${esc(f.revision ?: "unknown")} · containers ${esc(f.containers.joinToString())}<br>" +
             optional + (if (recreated) "<br><b>This Deployment was recreated since it was linked</b> (new UID); saving links the new one." else "")
+    }
+
+    /** A Save pressed before Verify finished leaves Save disabled with an error; clear both once everything is valid. */
+    private fun enableSaveWhenValid() {
+        if (doValidateAll().isEmpty()) { setErrorInfoAll(emptyList()); isOKActionEnabled = true }
     }
 
     override fun doValidate(): ValidationInfo? = when {
@@ -189,7 +204,7 @@ class WorkloadLinkDialog(
         )
         service.saveWorkloadBinding(b)?.let { setErrorText(it); return }
         settings.kubeContext = scope.context
-        settings.kubeNamespace = scope.namespace
+        settings.kubeNamespace = KubeNamespaces.join(KubeNamespaces.parse(settings.kubeNamespace) + scope.namespace)
         super.doOKAction()
     }
 
