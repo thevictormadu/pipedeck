@@ -1,0 +1,192 @@
+package dev.pipedeck
+
+import dev.pipedeck.domain.model.*
+import dev.pipedeck.infrastructure.cli.CommandResult
+import dev.pipedeck.infrastructure.cli.CommandRunner
+import dev.pipedeck.infrastructure.cli.CommandSpec
+import dev.pipedeck.infrastructure.cli.StreamEvent
+import dev.pipedeck.infrastructure.fly.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import java.nio.file.Files
+import java.time.Duration
+import java.time.Instant
+
+class FlyListingTest {
+    private fun fixture(name: String) = javaClass.getResource("/fly/8.3/$name")!!.readText()
+    private val now = Instant.ofEpochSecond(1765901000)
+    private val server = "https://ci.example.invalid"
+
+    private fun pipelines() = FlyJson.pipelines(fixture("pipelines.json"))!!.items
+    private fun feed() = FlyJson.builds(fixture("builds.json"))!!.items
+    private fun jobs() = FlyJson.jobs(fixture("jobs.json"))!!.items
+
+    @Test fun parsersKeepTypesAndRejectUnknownShapes() {
+        val p = pipelines()
+        assertEquals(4, p.size)
+        assertEquals(mapOf("phase" to JsonScalar.Str("ci"), "pr" to JsonScalar.Str("40")), p[1].instanceVars)
+        assertTrue(p[2].paused)
+        assertEquals(listOf("ci" to listOf("build", "tests")), p[0].groups)
+        assertEquals(Instant.ofEpochSecond(1765900000), p[0].lastUpdated)
+
+        val check = feed().single { it.id == 70005L }
+        assertNull("resource check builds have no job", check.jobName)
+        assertNull(feed().single { it.id == 70011L }.start)
+
+        val j = jobs()
+        assertEquals(70010L, j[1].next!!.id); assertEquals(70002L, j[1].finished!!.id); assertNull(j[2].finished)
+
+        val typed = FlyJson.pipelines("""[{"id":1,"name":"x","instance_vars":{"n":3,"b":true,"o":{"k":"v"}}}]""")!!.items[0]
+        assertEquals(JsonScalar.Num("3"), typed.instanceVars["n"])
+        assertEquals(JsonScalar.Bool(true), typed.instanceVars["b"])
+        assertEquals(JsonScalar.Str("""{"k":"v"}"""), typed.instanceVars["o"])
+
+        assertEquals(0, FlyJson.builds("null")!!.items.size)
+        assertNull(FlyJson.builds("""{"error":"x"}"""))
+        assertNull(FlyJson.builds("not json"))
+        val partial = FlyJson.builds("""[{"id":1,"name":"1","status":"failed","job_name":"a"},{"name":"broken"}]""")!!
+        assertEquals(1, partial.items.size); assertEquals(1, partial.skipped)
+    }
+
+    @Test fun refsQuoteValuesAndServerIsCanonical() {
+        assertEquals("reports", FlyRefs.pipeline("reports", emptyMap()))
+        assertEquals("""checkout-api/phase:"ci",pr:"40"""", FlyRefs.pipeline(pipelines()[1].name, pipelines()[1].instanceVars))
+        assertEquals("p/b:true,n:3", FlyRefs.pipeline("p", mapOf("n" to JsonScalar.Num("3"), "b" to JsonScalar.Bool(true))))
+        assertEquals("""p/"a b":"x"""", FlyRefs.pipeline("p", mapOf("a b" to JsonScalar.Str("x"))))
+        val job = JobKey(FlySnapshots.key(server, pipelines()[0]), "tests")
+        assertEquals("""checkout-api/phase:"ci"/tests""", FlyRefs.job(job))
+        assertEquals("https://old.example.invalid", FlyRefs.server("HTTPS://Old.Example.invalid:443/"))
+        assertEquals("http://127.0.0.1:8080", FlyRefs.server("http://127.0.0.1:8080"))
+    }
+
+    @Test fun exactJobsGiveCompleteSnapshot() {
+        val p = FlySnapshots.pipeline(server, pipelines()[0], feed().filter { it.pipelineId == 101L }, jobs(), now)
+        assertTrue(p.jobsComplete)
+        assertEquals(listOf("build", "tests", "lint"), p.jobs.map { it.key.name })
+        val tests = p.jobs[1]
+        assertEquals(BuildStatus.RUNNING, tests.latest!!.status); assertEquals("13", tests.latest!!.key.number)
+        assertEquals(BuildStatus.FAILED, tests.lastCompleted!!.status)
+        assertEquals(listOf("ci"), tests.groups)
+        assertNull(p.jobs[2].latest)
+        assertEquals("101", p.key.pipelineId); assertEquals("concourse", p.key.provider)
+        assertEquals(BuildStatus.RUNNING, PipelineSummary.of(p).primary)
+    }
+
+    @Test fun feedOnlySnapshotIsIncompleteAndCompletedStatusWins() {
+        val p101 = pipelines()[0]
+        val done = feed().single { it.id == 70010L }.copy(status = "succeeded", end = Instant.ofEpochSecond(1765900900))
+        val snap = FlySnapshots.pipeline(server, p101, feed().filter { it.pipelineId == 101L } + done, null, now)
+        assertFalse(snap.jobsComplete)
+        assertEquals("only jobs seen in the feed; check builds ignored", listOf("tests"), snap.jobs.map { it.key.name })
+        assertEquals(BuildStatus.SUCCEEDED, snap.jobs[0].latest!!.status)
+        assertEquals("70010", snap.jobs[0].lastCompleted!!.key.id)
+        assertEquals("configured groups used when jobs were not fetched", listOf("ci"), snap.jobs[0].groups)
+
+        val quiet = FlySnapshots.pipeline(server, p101, emptyList(), null, now)
+        assertEquals("No recent activity", PipelineSummary.of(quiet).reason)
+        assertEquals(BuildStatus.UNKNOWN, PipelineSummary.of(quiet).primary)
+    }
+
+    // ---- provider ---------------------------------------------------------------------------------------------
+
+    private class Runner(val answer: (List<String>) -> CommandResult) : CommandRunner {
+        val calls = mutableListOf<List<String>>()
+        override suspend fun run(spec: CommandSpec): CommandResult = synchronized(calls) { calls += spec.args }.let { answer(spec.args) }
+        override fun stream(spec: CommandSpec): Flow<StreamEvent> = emptyFlow()
+        fun sub(name: String) = synchronized(calls) { calls.filter { name in it } }
+    }
+
+    private fun ok(out: String) = CommandResult.Exited(0, out.toByteArray(), "", Duration.ZERO)
+    private fun err(stderr: String) = CommandResult.Exited(1, ByteArray(0), stderr, Duration.ZERO)
+    private val fakeFly = Files.createTempFile("fly", "").also { it.toFile().setExecutable(true) }.toString()
+
+    private fun provider(runner: Runner, clock: () -> Instant = { now }): FlyCiProvider {
+        val cli = FlyCli(runner) { fakeFly }
+        return FlyCiProvider(cli, FlyConnection(cli, clock), { "ci-main" }, { "" }, clock)
+    }
+
+    private fun standard(builds: () -> CommandResult = { ok(fixture("builds.json")) }) = Runner { args ->
+        when {
+            "targets" in args -> ok(fixture("targets.txt"))
+            "userinfo" in args -> ok(fixture("userinfo.json"))
+            "pipelines" in args -> ok(fixture("pipelines.json"))
+            "builds" in args -> builds()
+            "jobs" in args && """checkout-api/phase:"ci"""" in args -> ok(fixture("jobs.json"))
+            "jobs" in args -> ok("[]")
+            else -> err("unexpected")
+        }
+    }
+
+    @Test fun listingRunsReadOnlyCommandsAndEnrichesActivePipelines() = runBlocking {
+        val r = standard()
+        val res = provider(r).pipelines()
+        val snaps = (res as CiResult.Success).data
+        assertEquals(4, snaps.size)
+        val all = r.calls.flatten()
+        assertTrue(listOf("login", "sync", "trigger-job", "pause-pipeline", "set-pipeline").none { it in all })
+        assertEquals(listOf("-t", "ci-main", "pipelines", "--json"), r.sub("pipelines").single())
+        val b = r.sub("builds").single()
+        assertTrue(b.containsAll(listOf("--current-team", "-c", "5000", "--since", "--json")))
+        assertEquals("one jobs call per active pipeline", 4, r.sub("jobs").size)
+        assertTrue(r.sub("jobs").any { it == listOf("-t", "ci-main", "jobs", "-p", """checkout-api/phase:"ci"""", "--json") })
+        assertTrue(snaps.all { it.jobsComplete })
+        assertEquals(BuildStatus.RUNNING, PipelineSummary.of(snaps[0]).primary)
+    }
+
+    @Test fun laterRefreshFetchesOnePageAndReusesJobs() = runBlocking {
+        val r = standard()
+        val p = provider(r)
+        p.pipelines(); p.pipelines()
+        val second = r.sub("builds").last()
+        assertEquals(listOf("-t", "ci-main", "builds", "--current-team", "-c", "300", "--json"), second)
+        assertEquals("unchanged pipelines are not re-inspected", 4, r.sub("jobs").size)
+        assertEquals("connection is checked once", 1, r.sub("userinfo").size)
+    }
+
+    @Test fun pageGapTriggersCatchUpWindow() = runBlocking {
+        var calls = 0
+        val full = (1..FlyCiProvider.PAGE).joinToString(",", "[", "]") { """{"id":${80000 + it},"name":"$it","status":"succeeded","job_name":"tests","pipeline_id":101,"start_time":1765900900,"end_time":1765900950}""" }
+        val r = standard { if (++calls == 2) ok(full) else ok(fixture("builds.json")) }
+        val p = provider(r)
+        p.pipelines(); p.pipelines()
+        val b = r.sub("builds")
+        assertEquals(3, b.size)
+        assertTrue("catch-up uses --since", "--since" in b[2])
+    }
+
+    @Test fun authFailureFailsWholeRefreshButEnrichmentFailureIsAWarning() = runBlocking {
+        val auth = provider(standard { err("not authorized. run the following to log in:\n\n    fly -t ci-main login") }).pipelines()
+        assertEquals(FailureReason.AUTH_EXPIRED, (auth as CiResult.Failure).reason)
+
+        val r = Runner { args ->
+            when {
+                "targets" in args -> ok(fixture("targets.txt"))
+                "userinfo" in args -> ok(fixture("userinfo.json"))
+                "pipelines" in args -> ok(fixture("pipelines.json"))
+                "builds" in args -> ok(fixture("builds.json"))
+                else -> err("error: something odd")
+            }
+        }
+        val partial = provider(r).pipelines() as CiResult.Partial
+        assertEquals(4, partial.data.size)
+        assertTrue(partial.warnings.single().startsWith("Job details of 4 pipeline(s)"))
+        assertTrue(partial.data.none { it.jobsComplete })
+    }
+
+    @Test fun jobHistoryAndExactPipeline() = runBlocking {
+        val r = standard()
+        val p = provider(r)
+        val snaps = (p.pipelines() as CiResult.Success).data
+        val tests = JobKey(snaps[0].key, "tests")
+        val hist = (p.builds(tests, 10) as CiResult.Success).data
+        assertEquals(listOf("-t", "ci-main", "builds", "-j", """checkout-api/phase:"ci"/tests""", "-c", "10", "--json"), r.sub("builds").last())
+        assertEquals(listOf("13", "12"), hist.map { it.key.number })
+
+        val exact = (p.pipeline(snaps[0].key) as CiResult.Success).data
+        assertTrue(exact.jobsComplete)
+        assertEquals(5, r.sub("jobs").size)
+    }
+}

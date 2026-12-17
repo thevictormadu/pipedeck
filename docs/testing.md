@@ -10,7 +10,7 @@
 ```
 
 ## Automated (last run: all green)
-- Unit (59): Fly command runner with fake executables (literal argv, separate streams, timeout/cancel kill the process tree, output limit, stream decode and cancel), Fly error classification and redaction, executable resolution, `fly targets`/`userinfo` parsing, connection preflight (missing/expired target, rejected session, team access; no login/sync ever run); row presentation (job states, running/failed build, grouping, middle ellipsis), identity/instance vars, status normalisation, pipeline aggregation, inbox reducer (baseline, dedupe, unread transitions, retention, scope), filters, log buffer (ANSI, partial chunks, CRLF, caps, UTF-8, epoch), log search (case, regex, invalid, time-bounded), fake provider (scenarios, determinism, large).
+- Unit (68): Fly JSON parsing (typed vars, nulls, unknown shapes, skipped entries), instance-ref quoting and server identity, snapshot building (exact vs feed-only jobs, completed status wins, check builds ignored, No recent activity), Fly provider (read-only argv, first load vs incremental page, gap catch-up, jobs re-use, auth failure vs enrichment warning, job history, exact pipeline); Fly command runner with fake executables (literal argv, separate streams, timeout/cancel kill the process tree, output limit, stream decode and cancel), Fly error classification and redaction, executable resolution, `fly targets`/`userinfo` parsing, connection preflight (missing/expired target, rejected session, team access; no login/sync ever run); row presentation (job states, running/failed build, grouping, middle ellipsis), identity/instance vars, status normalisation, pipeline aggregation, inbox reducer (baseline, dedupe, unread transitions, retention, scope), filters, log buffer (ANSI, partial chunks, CRLF, caps, UTF-8, epoch), log search (case, regex, invalid, time-bounded), fake provider (scenarios, determinism, large).
 - Platform smoke (3): opening the same log twice yields one main-editor tab; a failed build's log tab writes its lines into the viewer and paints at 420/900px (`log-*`); the detail panel loads a build and steps and the detail panels (plain and instanced pipeline) paint at 320 and 900px and the list at 320/600px (one chip row, "More" when narrow) without exceptions; snapshots: `detail-*`, `instanced-*`, `list-320/600` (add `-Ppipedeck.snapshotDir=/tmp/shots` to save PNGs). Passes on IDEA 2026.3 only; **cannot run on Rider** (backend needs a Solution), so it is excluded from default runs.
 - `runIde` on Rider: IDE started, plugin loaded, no ERROR lines in idea.log. This does not exercise the UI.
 
@@ -64,4 +64,12 @@
 - [ ] Team set to one you are not in: "Not authorised" listing your teams.
 - [ ] Apply with Fly: the list empties and the banner explains the state (connected note, or error with copyable command, Open settings, Retry). No DEMO tag, no Simulate Activity.
 - [ ] Switch back to Demo: demo data returns.
+
+### Fly listing (manual, PD-023/024; read-only)
+- [ ] With Fly selected, the list shows the team's pipelines (archived excluded) and instances group under their pipeline.
+- [ ] Statuses match the Concourse UI for a few pipelines, including one running and one failed.
+- [ ] Pipelines with no builds in 7 days show "No recent activity"; paused pipelines are marked.
+- [ ] A banner "Loading job details: N more…" may appear for a few refreshes on a large team and then clears.
+- [ ] Opening an instanced pipeline (e.g. a PR instance) lists all its jobs; the build dropdown/column shows history.
+- [ ] Logs say "not available yet" (PD-027).
 

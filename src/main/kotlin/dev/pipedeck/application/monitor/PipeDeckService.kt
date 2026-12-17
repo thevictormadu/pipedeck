@@ -70,7 +70,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     private val prefs get() = ProjectSettings.getInstance(project)
     private val fake = FakeCiProvider(scenario = { AppSettings.getInstance().state.scenario })
     private val flyCli = FlyCli(ProcessCommandRunner(maxConcurrent = 3)) { AppSettings.getInstance().state.flyPath }
-    private val fly = FlyCiProvider(FlyConnection(flyCli), { settings.state.flyTarget }, { settings.state.flyTeam })
+    private val fly = FlyCiProvider(flyCli, FlyConnection(flyCli), { settings.state.flyTarget }, { settings.state.flyTeam })
 
     val isDemo: Boolean get() = settings.state.dataSource == DataSource.DEMO
     val provider: CiProvider get() = if (isDemo) fake else fly
@@ -313,6 +313,33 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
             update { it }
         }
         return StepHint.Loading
+    }
+
+    /**
+     * Fetches one pipeline exactly (e.g. all jobs when its details open) and replaces its row. Inbox/notifications
+     * are left to the regular refresh so the two never disagree about what is new.
+     */
+    fun refreshPipeline(key: PipelineKey) {
+        if (isDemo) return // demo snapshots are always complete
+        val gen = generation.get()
+        scope.launch {
+            val r = try {
+                provider.pipeline(key)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
+            val snap = when (r) {
+                is CiResult.Success -> r.data
+                is CiResult.Partial -> r.data
+                is CiResult.Failure -> return@launch
+            }
+            if (gen != generation.get()) return@launch
+            update { st ->
+                st.copy(pipelines = st.pipelines.map { if (it.key.stableId == snap.key.stableId) PipelineView(snap, PipelineSummary.of(snap)) else it })
+            }
+        }
     }
 
     fun view(key: PipelineKey): PipelineView? = state.pipelines.firstOrNull { it.key.stableId == key.stableId }

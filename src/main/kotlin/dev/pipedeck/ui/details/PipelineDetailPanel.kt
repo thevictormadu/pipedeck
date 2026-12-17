@@ -123,6 +123,7 @@ class PipelineDetailPanel(
             override fun componentResized(e: ComponentEvent) = fitSplitter()
         })
         onServiceUpdate()
+        service.refreshPipeline(key)
         ticker.start()
     }
 

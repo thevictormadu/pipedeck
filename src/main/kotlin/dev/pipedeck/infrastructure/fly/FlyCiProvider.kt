@@ -2,14 +2,28 @@ package dev.pipedeck.infrastructure.fly
 
 import dev.pipedeck.domain.model.*
 import dev.pipedeck.domain.ports.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
- * Concourse through the Fly CLI. This milestone (PD-022) verifies the connection only; pipeline discovery, build
- * history and logs follow in PD-023..027 and until then are reported as unavailable rather than invented.
+ * Concourse through the Fly CLI, read-only.
+ *
+ * List refresh = `fly pipelines --json` + `fly builds --json` (the team's recent builds; the first load covers
+ * [INITIAL_WINDOW], later refreshes one page). Status per job is the newest build seen. Pipelines with recent
+ * activity are then inspected with `fly jobs -p REF --json` (at most [ENRICH_PER_REFRESH] per refresh, newest
+ * first) so their snapshot is complete; the rest show "No recent activity" rather than a guessed state.
+ * Opening a pipeline fetches its jobs exactly. Logs arrive in PD-027.
  */
 class FlyCiProvider(
+    private val cli: FlyCli,
     private val connection: FlyConnection,
     private val target: () -> String,
     private val team: () -> String,
@@ -18,24 +32,188 @@ class FlyCiProvider(
     override val displayName = "Fly CLI"
     override val capabilities = ProviderCapabilities(structuredSteps = false, stepLogAttribution = false)
 
-    override suspend fun pipelines(): CiResult<List<PipelineSnapshot>> =
-        when (val r = connection.check(target(), team())) {
-            is FlyCall.Failed -> r.failure.toResult()
-            is FlyCall.Ok -> CiResult.Partial(
-                emptyList(),
-                listOf("Connected to \"${r.value.target.name}\" (team ${r.value.team}) as ${r.value.user.userName}. Pipeline listing arrives in the next PipeDeck milestone."),
-                clock(),
-            )
-        }
+    /** [seenBuildId]: newest feed build when fetched; only newer builds of unknown jobs trigger a re-fetch. */
+    private class JobsEntry(val jobs: List<FlyJob>, val pipelineUpdated: Instant?, val seenBuildId: Long)
 
-    override suspend fun builds(job: JobKey, limit: Int): CiResult<List<BuildSummary>> =
-        CiResult.Failure(FailureReason.UNKNOWN, "Build history from Fly is not available yet.")
+    private fun entry(p: FlyPipeline, jobs: List<FlyJob>) =
+        JobsEntry(jobs, p.lastUpdated, feed.values.filter { it.pipelineId == p.id }.maxOfOrNull { it.id } ?: 0)
+
+    private val lock = Mutex()
+    private var scopeKey: String? = null
+    private var scope: FlyScope? = null
+    private var scopeCheckedAt: Instant = Instant.EPOCH
+    private var pipelines: List<FlyPipeline> = emptyList()
+    private val feed = HashMap<Long, FlyBuild>()
+    private var feedLoadedAt: Instant? = null
+    private val jobsCache = HashMap<Long, JobsEntry>()
+
+    override suspend fun pipelines(): CiResult<List<PipelineSnapshot>> = lock.withLock {
+        val sc = when (val r = scope()) {
+            is FlyCall.Failed -> return r.failure.toResult()
+            is FlyCall.Ok -> r.value
+        }
+        val warnings = mutableListOf<String>()
+        val (listed, fed) = coroutineScope {
+            val p = async { cli.call(listOf("-t", sc.target.name, "pipelines", "--json") + teamFlag(sc), sc.target.name) { FlyJson.pipelines(it) } }
+            val b = async { refreshFeed(sc) }
+            p.await() to b.await()
+        }
+        when (listed) {
+            is FlyCall.Failed -> return failed(listed.failure)
+            is FlyCall.Ok -> {
+                pipelines = listed.value.items.filterNot { it.archived }
+                if (listed.value.skipped > 0) warnings += "${listed.value.skipped} pipeline(s) could not be read."
+            }
+        }
+        when (fed) {
+            is FlyCall.Failed -> if (fed.failure.reason in BLOCKING) return failed(fed.failure)
+                else warnings += "Recent builds could not be loaded (${fed.failure.reason.title}); statuses may be out of date."
+            is FlyCall.Ok -> warnings += fed.value
+        }
+        warnings += enrich(sc)
+        val now = clock()
+        val byPipeline = feed.values.groupBy { it.pipelineId }
+        val server = FlyRefs.server(sc.target.url)
+        val snaps = pipelines.map { FlySnapshots.pipeline(server, it, byPipeline[it.id].orEmpty(), jobsCache[it.id]?.jobs, now) }
+        if (warnings.isEmpty()) CiResult.Success(snaps, now) else CiResult.Partial(snaps, warnings, now)
+    }
+
+    override suspend fun pipeline(key: PipelineKey): CiResult<PipelineSnapshot> = lock.withLock {
+        val sc = scope ?: return CiResult.Failure(FailureReason.UNKNOWN, "Not connected yet.")
+        val p = pipelines.firstOrNull { it.id.toString() == key.pipelineId }
+            ?: return CiResult.Failure(FailureReason.UNKNOWN, "This pipeline is no longer listed.")
+        when (val r = fetchJobs(sc, p)) {
+            is FlyCall.Failed -> return failed(r.failure)
+            is FlyCall.Ok -> jobsCache[p.id] = entry(p, r.value)
+        }
+        val now = clock()
+        CiResult.Success(
+            FlySnapshots.pipeline(FlyRefs.server(sc.target.url), p, feed.values.filter { it.pipelineId == p.id }, jobsCache[p.id]?.jobs, now),
+            now,
+        )
+    }
+
+    override suspend fun builds(job: JobKey, limit: Int): CiResult<List<BuildSummary>> {
+        val sc = scope ?: return CiResult.Failure(FailureReason.UNKNOWN, "Not connected yet.")
+        val args = listOf("-t", sc.target.name, "builds", "-j", FlyRefs.job(job), "-c", limit.toString(), "--json") +
+            (if (sc.team != sc.target.team) listOf("-n", sc.team) else emptyList())
+        return when (val r = cli.call(args, sc.target.name) { FlyJson.builds(it) }) {
+            is FlyCall.Failed -> r.failure.toResult()
+            is FlyCall.Ok -> {
+                val now = clock()
+                CiResult.Success(
+                    r.value.items.filter { it.jobName == job.name }.sortedByDescending { it.id }.map { FlySnapshots.summary(job, it, now) },
+                    now,
+                )
+            }
+        }
+    }
 
     override suspend fun steps(build: BuildKey): StepsResult =
         StepsResult.Unsupported("Fly does not report structured steps; use the full build log.")
 
     override fun logs(build: BuildKey): LogStreamInfo =
         LogStreamInfo(LogMode.HISTORICAL, flowOf(LogEvent.Unavailable("Build logs from Fly are not available yet.")))
+
+    // ---- internals ------------------------------------------------------------------------------------------
+
+    /** Verified target/team, re-checked periodically and after any failure; caches reset when the scope changes. */
+    private suspend fun scope(): FlyCall<FlyScope> {
+        val key = "${target()}|${team()}"
+        if (key != scopeKey) {
+            scopeKey = key; scope = null
+            pipelines = emptyList(); feed.clear(); feedLoadedAt = null; jobsCache.clear()
+        }
+        val now = clock()
+        scope?.takeIf { Duration.between(scopeCheckedAt, now) < SCOPE_RECHECK }?.let { return FlyCall.Ok(it) }
+        val r = connection.check(target(), team())
+        if (r is FlyCall.Ok) { scope = r.value; scopeCheckedAt = now }
+        return r
+    }
+
+    private fun failed(f: FlyFailure): CiResult.Failure<Nothing> {
+        scope = null // re-verify the session next time
+        return f.toResult()
+    }
+
+    private fun teamFlag(sc: FlyScope) = if (sc.team != sc.target.team) listOf("--team", sc.team) else emptyList()
+
+    private suspend fun fetchBuilds(sc: FlyScope, count: Int, since: Instant?): FlyCall<FlyJson.Parsed<FlyBuild>> {
+        val team = if (sc.team != sc.target.team) listOf("-n", sc.team) else listOf("--current-team")
+        val window = since?.let { listOf("--since", SINCE.format(it.atZone(ZoneId.systemDefault()))) }.orEmpty()
+        return cli.call(listOf("-t", sc.target.name, "builds") + team + listOf("-c", count.toString()) + window + "--json", sc.target.name, timeout = Duration.ofSeconds(60)) {
+            FlyJson.builds(it)
+        }
+    }
+
+    /** Merges the newest builds into [feed]; returns warnings. Catches up with a time window after a gap. */
+    private suspend fun refreshFeed(sc: FlyScope): FlyCall<List<String>> {
+        val now = clock()
+        val warnings = mutableListOf<String>()
+        val previousNewest = feed.keys.maxOrNull()
+        val first = feedLoadedAt == null
+        var r = if (first) fetchBuilds(sc, MAX_WINDOW_BUILDS, now.minus(INITIAL_WINDOW)) else fetchBuilds(sc, PAGE, null)
+        var page = (r as? FlyCall.Ok)?.value ?: return r as FlyCall.Failed
+        val gap = !first && previousNewest != null && page.items.size >= PAGE && page.items.minOf { it.id } > previousNewest
+        if (gap) {
+            r = fetchBuilds(sc, MAX_WINDOW_BUILDS, feedLoadedAt!!.minus(Duration.ofMinutes(2)))
+            page = (r as? FlyCall.Ok)?.value ?: return r as FlyCall.Failed
+        }
+        if ((first || gap) && page.items.size >= MAX_WINDOW_BUILDS) {
+            warnings += "Only the most recent $MAX_WINDOW_BUILDS builds were loaded; older activity is not shown."
+        }
+        if (page.skipped > 0) warnings += "${page.skipped} build(s) could not be read."
+        // Resource checks have no job: they are not pipeline activity.
+        page.items.filter { it.jobName != null }.forEach { feed[it.id] = it }
+        prune(now)
+        feedLoadedAt = now
+        return FlyCall.Ok(warnings)
+    }
+
+    private fun prune(now: Instant) {
+        val cutoff = now.minus(INITIAL_WINDOW).minus(Duration.ofDays(1))
+        feed.values.removeIf { b -> (b.end ?: b.start)?.isBefore(cutoff) == true }
+        if (feed.size > MAX_FEED) feed.keys.sorted().take(feed.size - MAX_FEED).forEach { feed.remove(it) }
+    }
+
+    private suspend fun fetchJobs(sc: FlyScope, p: FlyPipeline): FlyCall<List<FlyJob>> =
+        when (val r = cli.call(listOf("-t", sc.target.name, "jobs", "-p", FlyRefs.pipeline(p.name, p.instanceVars), "--json") + teamFlag(sc), sc.target.name) { FlyJson.jobs(it) }) {
+            is FlyCall.Failed -> r
+            is FlyCall.Ok -> FlyCall.Ok(r.value.items)
+        }
+
+    /** Inspects recently active pipelines whose job list is unknown or may have changed. Returns warnings. */
+    private suspend fun enrich(sc: FlyScope): List<String> {
+        val activity = feed.values.groupBy { it.pipelineId }
+        val stale = pipelines.filter { p ->
+            val builds = activity[p.id] ?: return@filter false
+            val cached = jobsCache[p.id] ?: return@filter true
+            cached.pipelineUpdated != p.lastUpdated || builds.any { b -> b.id > cached.seenBuildId && cached.jobs.none { it.name == b.jobName } }
+        }.sortedByDescending { p -> activity[p.id]!!.maxOf { it.id } }
+        val batch = stale.take(ENRICH_PER_REFRESH)
+        val results = coroutineScope { batch.map { p -> async { p to fetchJobs(sc, p) } }.awaitAll() }
+        var failures = 0
+        for ((p, r) in results) when (r) {
+            is FlyCall.Ok -> jobsCache[p.id] = entry(p, r.value)
+            is FlyCall.Failed -> failures++
+        }
+        jobsCache.keys.retainAll(pipelines.mapTo(HashSet()) { it.id })
+        return buildList {
+            if (failures > 0) add("Job details of $failures pipeline(s) could not be loaded.")
+            if (stale.size > batch.size) add("Loading job details: ${stale.size - batch.size} more pipeline(s) on the next refresh.")
+        }
+    }
+
+    companion object {
+        val INITIAL_WINDOW: Duration = Duration.ofDays(7)
+        const val MAX_WINDOW_BUILDS = 5000
+        const val PAGE = 300
+        const val MAX_FEED = 20_000
+        const val ENRICH_PER_REFRESH = 24
+        val SCOPE_RECHECK: Duration = Duration.ofMinutes(10)
+        private val SINCE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+        private val BLOCKING = setOf(FailureReason.AUTH_EXPIRED, FailureReason.UNAUTHORIZED, FailureReason.TARGET_MISSING, FailureReason.CLI_MISSING)
+    }
 }
 
 fun <T> FlyFailure.toResult(): CiResult.Failure<T> = CiResult.Failure(reason, message, hint = hint)

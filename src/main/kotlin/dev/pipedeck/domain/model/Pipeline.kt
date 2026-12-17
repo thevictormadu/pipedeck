@@ -100,7 +100,8 @@ data class PipelineSummary(
                 outcomes.any { it == BuildStatus.ERRORED } -> primary = BuildStatus.ERRORED
                 outcomes.any { it == BuildStatus.ABORTED } -> primary = BuildStatus.ABORTED
                 p.jobs.isEmpty() -> {
-                    primary = BuildStatus.UNKNOWN; reason = "No jobs observed"
+                    // An incomplete snapshot with no jobs means no builds were seen in the recent window.
+                    primary = BuildStatus.UNKNOWN; reason = if (p.jobsComplete) "No jobs observed" else "No recent activity"
                 }
                 partial -> {
                     primary = BuildStatus.UNKNOWN

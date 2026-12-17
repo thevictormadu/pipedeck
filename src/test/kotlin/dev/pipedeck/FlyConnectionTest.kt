@@ -94,7 +94,7 @@ class FlyConnectionTest {
         assertEquals(FailureReason.CLI_MISSING, f.reason)
 
         val r = FakeRunner(mapOf("targets" to ok(fixture("targets.txt")), "userinfo" to ok(fixture("userinfo.json"))))
-        val provider = FlyCiProvider(connection(r), { "old-target" }, { "" })
+        val provider = FlyCiProvider(FlyCli(r) { fakeFly }, connection(r), { "old-target" }, { "" })
         val failure = provider.pipelines() as CiResult.Failure
         assertEquals(FailureReason.AUTH_EXPIRED, failure.reason)
         assertEquals("fly -t old-target login", failure.hint)
