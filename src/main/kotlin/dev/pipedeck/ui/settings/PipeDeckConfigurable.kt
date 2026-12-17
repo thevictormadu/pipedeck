@@ -118,13 +118,13 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
     override fun apply() {
         val before = AppSettings.getInstance().state.scenario
         val connectionBefore = AppSettings.getInstance().state.let { listOf(it.dataSource, it.flyPath, it.flyTarget, it.flyTeam) }
-        val compactBefore = AppSettings.getInstance().state.compactList
+        val compactBefore = AppSettings.getInstance().state.let { it.compactList to it.kubernetesEnabled }
         super.apply()
         val connectionAfter = AppSettings.getInstance().state.let { listOf(it.dataSource, it.flyPath, it.flyTarget, it.flyTeam) }
         if (AppSettings.getInstance().state.scenario != before || connectionAfter != connectionBefore) {
             ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).resetScope() }
         }
-        if (AppSettings.getInstance().state.compactList != compactBefore) {
+        if (AppSettings.getInstance().state.let { it.compactList to it.kubernetesEnabled } != compactBefore) {
             ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).touch() }
         }
     }

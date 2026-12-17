@@ -104,6 +104,7 @@ class PipelineDetailPanel(
     private var wide = false
     private val splitter = OnePixelSplitter(false, 0.38f)
     private var lastAutoProportion: Float? = null
+    private val workloads = WorkloadSection(project, key) { service.view(key)?.jobNames.orEmpty() }
     private val ticker = Timer(5_000) { if (component.isShowing) { stepList.repaint(); jobsList.repaint(); buildsList.repaint(); currentBuild()?.let { updateBuildMeta(it) } } }
 
     init {
@@ -178,7 +179,11 @@ class PipelineDetailPanel(
             border = JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(8, 12, 10, 6))
             for (c in listOf<JComponent>(titleRow, tagStrip, gap(4), subtitle, gap(8), statusRow)) { c.alignmentX = 0f; add(c) }
         }
-        component.add(header, BorderLayout.NORTH)
+        component.add(JPanel(BorderLayout()).apply {
+            isOpaque = false
+            add(header, BorderLayout.NORTH)
+            add(workloads.component, BorderLayout.SOUTH)
+        }, BorderLayout.NORTH)
     }
 
     private fun buildBody() {
@@ -289,6 +294,7 @@ class PipelineDetailPanel(
     // ---- state from the monitor --------------------------------------------------------------------------
 
     private fun onServiceUpdate() {
+        workloads.refresh()
         val state = service.state
         val view = service.view(key)
         title.text = key.name

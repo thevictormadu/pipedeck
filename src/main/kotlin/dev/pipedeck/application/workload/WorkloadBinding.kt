@@ -1,0 +1,99 @@
+package dev.pipedeck.application.workload
+
+import com.google.gson.JsonObject
+import dev.pipedeck.infrastructure.kube.*
+import java.time.Instant
+
+/**
+ * A user-confirmed link from a pipeline (all its instances; optionally one deploy job) to one Kubernetes workload in an
+ * exact context and namespace. Never inferred from names. [uid] is the Deployment's UID when it was verified: the same
+ * name with another UID is a different (recreated) workload.
+ */
+data class WorkloadBinding(
+    val id: String,
+    val pipelineGroup: String,
+    val job: String?,
+    val environment: String,
+    val context: String,
+    val namespace: String,
+    val name: String,
+    val container: String?,
+    val uid: String?,
+    val verifiedAt: Instant?,
+    val kind: String = "Deployment",
+    val provenance: String = PROVENANCE_MANUAL,
+) {
+    val scope: KubeScope get() = KubeScope(context, namespace)
+
+    /** Same workload regardless of label, job or container. */
+    val target: String get() = "$context|$namespace|$kind|$name"
+
+    companion object {
+        const val PROVENANCE_MANUAL = "manual"
+    }
+}
+
+/** What PipeDeck learned about a Deployment when verifying a binding. */
+data class DeploymentFacts(
+    val name: String,
+    val uid: String,
+    val desired: Int,
+    val ready: Int,
+    val containers: List<String>,
+    val hasSelector: Boolean,
+    val revision: String?,
+) {
+    companion object {
+        fun parse(o: JsonObject): DeploymentFacts? = runCatching {
+            val meta = o.getAsJsonObject("metadata")
+            val spec = o.getAsJsonObject("spec")
+            val status = o.getAsJsonObject("status")
+            val selector = spec.getAsJsonObject("selector")
+            DeploymentFacts(
+                name = meta.get("name").asString,
+                uid = meta.get("uid").asString,
+                desired = spec.get("replicas")?.asInt ?: 1,
+                ready = status?.get("readyReplicas")?.asInt ?: 0,
+                containers = spec.getAsJsonObject("template").getAsJsonObject("spec").getAsJsonArray("containers").map { it.asJsonObject.get("name").asString },
+                hasSelector = selector != null && (selector.getAsJsonObject("matchLabels")?.size() ?: 0) + (selector.getAsJsonArray("matchExpressions")?.size() ?: 0) > 0,
+                revision = meta.getAsJsonObject("annotations")?.get("deployment.kubernetes.io/revision")?.asString,
+            )
+        }.getOrNull()
+    }
+}
+
+/** Result of the explicit, read-only preview shown before a binding is saved. */
+sealed interface Verification {
+    data class Verified(val facts: DeploymentFacts, val optional: Map<KubeResource, KubeFailure?>) : Verification
+    data class Problem(val failure: KubeFailure) : Verification
+}
+
+object WorkloadVerifier {
+    /** Reads the Deployment by name, then checks the reads PipeDeck needs to show it (pods, ReplicaSets) and the optional ones. */
+    suspend fun verify(cli: KubectlCli, scope: KubeScope, name: String): Verification {
+        if (!KubeScope.validName(name)) return Verification.Problem(KubeFailure(KubeFailureKind.REJECTED, "\"$name\" is not a valid Deployment name"))
+        val facts = when (val d = cli.get(scope, KubeResource.DEPLOYMENTS, name)) {
+            is KubeCall.Failed -> return Verification.Problem(
+                if (d.failure.kind == KubeFailureKind.NOT_FOUND) d.failure.copy(message = "No Deployment \"$name\" in ${scope.namespace} on ${scope.context}") else d.failure,
+            )
+            is KubeCall.Ok -> DeploymentFacts.parse(d.value)
+                ?: return Verification.Problem(KubeFailure(KubeFailureKind.UNKNOWN, "Unrecognised Deployment data for \"$name\""))
+        }
+        if (!facts.hasSelector) return Verification.Problem(KubeFailure(KubeFailureKind.UNSUPPORTED, "Deployment \"$name\" has no pod selector, so its pods cannot be identified"))
+        val optional = mutableMapOf<KubeResource, KubeFailure?>()
+        for (r in listOf(KubeResource.REPLICASETS, KubeResource.PODS, KubeResource.EVENTS)) {
+            val f = (cli.get(scope, r) as? KubeCall.Failed)?.failure
+            if (f != null && r in KubeAccess.REQUIRED) return Verification.Problem(f.copy(message = "${r.label}: ${f.message}. PipeDeck needs to read ${r.label} to show this workload."))
+            optional[r] = f
+        }
+        return Verification.Verified(facts, optional)
+    }
+
+    /** Deployment names in a namespace, for the picker. */
+    suspend fun deployments(cli: KubectlCli, scope: KubeScope): KubeCall<List<String>> = when (val r = cli.get(scope, KubeResource.DEPLOYMENTS)) {
+        is KubeCall.Failed -> r
+        is KubeCall.Ok -> KubeCall.Ok(
+            r.value.getAsJsonArray("items")?.mapNotNull { runCatching { it.asJsonObject.getAsJsonObject("metadata").get("name").asString }.getOrNull() }.orEmpty().sorted(),
+        )
+    }
+}

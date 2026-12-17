@@ -407,6 +407,31 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         update { it }
     }
 
+    // ---- Kubernetes workload links (read-only) -------------------------------------------------------------
+
+    /** Read-only kubectl; at most 2 commands at a time from this project. */
+    val kubectl = dev.pipedeck.infrastructure.kube.KubectlCli(ProcessCommandRunner(maxConcurrent = 2)) { AppSettings.getInstance().state.kubectlPath }
+
+    val kubernetesEnabled: Boolean get() = AppSettings.getInstance().state.kubernetesEnabled
+
+    fun workloadBindings(groupKey: String? = null): List<dev.pipedeck.application.workload.WorkloadBinding> =
+        dev.pipedeck.application.workload.WorkloadBindingStore.read(prefs.state.workloadBindings)
+            .filter { groupKey == null || it.pipelineGroup == groupKey }
+
+    /** Adds or replaces a binding; returns an error message instead when it is invalid or a duplicate. */
+    fun saveWorkloadBinding(b: dev.pipedeck.application.workload.WorkloadBinding): String? {
+        val all = dev.pipedeck.application.workload.WorkloadBindingStore.read(prefs.state.workloadBindings)
+        val next = dev.pipedeck.application.workload.WorkloadBindingStore.upsert(all, b).getOrElse { return it.message }
+        prefs.state.workloadBindings = next.map { dev.pipedeck.application.workload.WorkloadBindingStore.write(it) }.toMutableList()
+        update { it }
+        return null
+    }
+
+    fun removeWorkloadBinding(id: String) {
+        prefs.state.workloadBindings.removeIf { it.id == id }
+        update { it }
+    }
+
     /** Favourites are per pipeline (all its instances); subscriptions are per instance. */
     fun isFavourite(key: PipelineKey) = PipelinePresentation.pipelineGroupKey(key) in prefs.state.favourites
     fun isSubscribed(key: PipelineKey) = key.stableId in prefs.state.subscribed

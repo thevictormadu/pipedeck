@@ -21,6 +21,24 @@ class ProjectSettings : PersistentStateComponent<ProjectSettings.State> {
         var dismissedDiscoveries: MutableList<String> = mutableListOf()
         /** Collapsed pipeline group keys in the Pipelines list, kept across restarts. */
         var collapsedGroups: MutableList<String> = mutableListOf()
+        /** User-confirmed pipeline → Kubernetes workload links (personal, never shared). */
+        var workloadBindings: MutableList<WorkloadBindingState> = mutableListOf()
+    }
+
+    /** Serialisable form of [dev.pipedeck.application.workload.WorkloadBinding]. */
+    class WorkloadBindingState {
+        var id: String = ""
+        var pipelineGroup: String = ""
+        var job: String = ""
+        var environment: String = ""
+        var context: String = ""
+        var namespace: String = ""
+        var kind: String = "Deployment"
+        var name: String = ""
+        var container: String = ""
+        var uid: String = ""
+        var verifiedAtMillis: Long = 0
+        var provenance: String = "manual"
     }
 
     private var state = State()
