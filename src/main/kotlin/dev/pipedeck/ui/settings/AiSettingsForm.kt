@@ -101,11 +101,15 @@ internal class AiSettingsForm(private val s: AppSettings.State) {
     private fun selectModel(anchor: java.awt.Component) {
         val p = preset.selectedItem as AiPreset
         val items = listOf(DEFAULT) + p.models
-        JBPopupFactory.getInstance().createPopupChooserBuilder(items)
-            .setTitle("${p.label} Models")
-            .setAdText("Suggestions only; type any model your CLI accepts")
-            .setItemChosenCallback { modelField.text = if (it == DEFAULT) "" else it }
-            .createPopup().showUnderneathOf(anchor)
+        val step = object : com.intellij.openapi.ui.popup.util.BaseListPopupStep<String>("${p.label} Models", items) {
+            override fun onChosen(selectedValue: String, finalChoice: Boolean): com.intellij.openapi.ui.popup.PopupStep<*>? {
+                modelField.text = if (selectedValue == DEFAULT) "" else selectedValue
+                return FINAL_CHOICE
+            }
+        }
+        step.defaultOptionIndex = items.indexOf(modelField.text.trim().ifEmpty { DEFAULT }).coerceAtLeast(0)
+        JBPopupFactory.getInstance().createListPopup(step).apply { setAdText("Suggestions only; type any model your CLI accepts", javax.swing.SwingConstants.LEFT) }
+            .showUnderneathOf(anchor)
     }
 
     private fun detect() {

@@ -21,7 +21,7 @@ object AiMarkdown {
         for (raw in markdown.replace("\r\n", "\n").split('\n')) {
             val line = raw.trimEnd()
             if (fence) {
-                if (line.trimStart().startsWith("```")) { out.append("<pre><code>").append(escape(code.toString().trimEnd('\n'))).append("</code></pre>"); code.clear(); fence = false }
+                if (line.trimStart().startsWith("```")) { out.append(codeBlock(code.toString().trimEnd('\n'))); code.clear(); fence = false }
                 else code.append(raw).append('\n')
                 continue
             }
@@ -51,10 +51,19 @@ object AiMarkdown {
                 else -> { closeList(); para += t }
             }
         }
-        if (fence) out.append("<pre><code>").append(escape(code.toString().trimEnd('\n'))).append("</code></pre>")
+        if (fence) out.append(codeBlock(code.toString().trimEnd('\n')))
         flushPara(); closeList()
         return out.toString()
     }
+
+    /**
+     * A fenced block that wraps: Swing never wraps `<pre>`, so lines become `<br>`-separated text in a monospaced div,
+     * with runs of spaces kept as non-breaking spaces so indentation survives.
+     */
+    fun codeBlock(text: String): String =
+        "<div class=\"code\">" + text.split('\n').joinToString("<br>") { line ->
+            escape(line).replace(SPACE_RUN) { "&nbsp;".repeat(it.value.length - 1) + " " }.replace(LEADING) { "&nbsp;" }
+        } + "</div>"
 
     fun escape(s: String): String = buildString(s.length) {
         for (c in s) when (c) {
@@ -74,6 +83,9 @@ object AiMarkdown {
             }
         }
     }
+
+    private val SPACE_RUN = Regex(" {2,}")
+    private val LEADING = Regex("^ ")
 
     private fun format(escaped: String): String = escaped
         .replace(LINK) { it.groupValues[1] }

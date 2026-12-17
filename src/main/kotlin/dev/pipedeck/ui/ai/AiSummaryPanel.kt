@@ -133,7 +133,7 @@ class AiSummaryPanel(private val project: Project, private val file: AiSummaryFi
     private fun render() {
         val body = StringBuilder()
         failure?.let { f ->
-            body.append("<h4>The AI command failed</h4><pre><code>").append(AiMarkdown.escape(f.message)).append("</code></pre>")
+            body.append("<h4>The AI command failed</h4>").append(AiMarkdown.codeBlock(f.message))
             f.hint?.let { body.append("<p>").append(AiMarkdown.inline(it)).append("</p>") }
         }
         body.append(AiMarkdown.toHtml(answer.toString()))
@@ -142,7 +142,7 @@ class AiSummaryPanel(private val project: Project, private val file: AiSummaryFi
         val codeBg = com.intellij.ui.ColorUtil.toHtmlColor(com.intellij.ui.JBColor(0xF2F3F5, 0x2B2D30))
         val mono = "font-family: '${com.intellij.openapi.editor.colors.EditorColorsManager.getInstance().globalScheme.editorFontName}', monospace;"
         pane.text = "<html><head><style>body { font-family: '${font.family}'; font-size: ${font.size}pt; } " +
-            "pre { $mono background-color: $codeBg; padding: 6px; margin-top: 4px; margin-bottom: 6px; } code { $mono } " +
+            "div.code { $mono background-color: $codeBg; padding: 6px; margin-top: 4px; margin-bottom: 6px; } code { $mono } " +
             "h3 { font-size: ${font.size + 3}pt; font-weight: bold; margin-top: 12px; margin-bottom: 4px; } " +
             "h4, h5 { font-size: ${font.size + 1}pt; font-weight: bold; margin-top: 10px; margin-bottom: 4px; } " +
             "p { margin-top: 4px; margin-bottom: 4px; } ul, ol { margin-top: 2px; margin-bottom: 4px; margin-left: 18px; } li { margin-top: 2px; }" +

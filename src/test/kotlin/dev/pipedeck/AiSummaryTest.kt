@@ -153,7 +153,10 @@ class AiSummaryTest {
         assertFalse("<img" in html)
         assertFalse("http://evil" in html.replace("&lt;img src=&quot;http://evil/x?k=1&quot;&gt;", ""))
         assertTrue("<h3>Cause</h3>" in html && "<b>bold</b>" in html && "<code>&lt;code&gt;</code>" in html)
-        assertTrue("<ul><li>one</li><li>two</li></ul>" in html && "<pre><code>&lt;b&gt;raw&lt;/b&gt;</code></pre>" in html)
+        assertTrue("<ul><li>one</li><li>two</li></ul>" in html && "<div class=\"code\">&lt;b&gt;raw&lt;/b&gt;</div>" in html)
+        // Swing never wraps <pre>: code blocks are wrapping divs that keep indentation.
+        assertFalse("<pre>" in html)
+        assertEquals("<div class=\"code\">a<br>&nbsp;&nbsp;&nbsp; b</div>", AiMarkdown.codeBlock("a\n    b"))
         assertTrue(" docs " in html)
     }
 
