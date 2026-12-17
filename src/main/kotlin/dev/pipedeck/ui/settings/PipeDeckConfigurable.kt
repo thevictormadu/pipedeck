@@ -44,6 +44,9 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
                 }
                 row { checkBox("Simulate build activity on each refresh").bindSelected(s::simulateTransitions) }
             }
+            group("Appearance") {
+                row { checkBox("Compact pipeline list (one line per pipeline)").bindSelected(s::compactList) }
+            }
             group("Diagnostics") {
                 row {
                     button("Clear Personal Activity History") {
@@ -58,9 +61,13 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
 
     override fun apply() {
         val before = AppSettings.getInstance().state.scenario
+        val compactBefore = AppSettings.getInstance().state.compactList
         super.apply()
         if (AppSettings.getInstance().state.scenario != before) {
             ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).resetScope() }
+        }
+        if (AppSettings.getInstance().state.compactList != compactBefore) {
+            ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).touch() }
         }
     }
 }

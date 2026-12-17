@@ -14,7 +14,7 @@ Scope: Phase 0 and Phase 1A only. Phase 1B+ is **not started**.
 | PD-014 fake streaming log tab | Implemented; buffer/search unit-tested, UI **manually unverified** | LogTest |
 | PD-015 settings + states | Implemented; **manually unverified** | |
 | PD-016 accessibility/themes/layout | Partial: accessible names, text+icon status, narrow-layout flip; not visually checked | |
-| PD-017 tests | 35 unit + 1 platform smoke (IDEA only) | testing.md |
+| PD-017 tests | 40 unit + 1 platform smoke (IDEA only) | testing.md |
 
 ## Phase 1A gate
 Code path exists (Inbox → in-tool-window detail tab → failed step → View logs → main editor tab). Because GUI
@@ -23,4 +23,5 @@ testing.md is run on Rider.
 
 ## Deferred / known gaps
 UI revision: Inbox/Favourites tabs merged into one Pipelines list with chip filters (see decisions 15-16); unverified visually.
-Grouping of repeated failures, team headers, project/environment filters, ANSI colour, stack-trace links, persisted inbox, live Fly (Phase 1B).
+Row redesign (decisions 17-19: job marks, lead text, tags, compact mode, group headers); unverified visually.
+Grouping of repeated failures, project/environment filters, ANSI colour, stack-trace links, persisted inbox, live Fly (Phase 1B).

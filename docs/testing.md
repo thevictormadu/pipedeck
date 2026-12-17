@@ -2,7 +2,7 @@
 
 ## Commands (run from `pipedeck/`)
 ```
-./gradlew test                 # 36 unit tests (pure logic), against local Rider
+./gradlew test                 # 40 unit tests (pure logic), against local Rider
 ./gradlew test -Ppipedeck.ideDir="/Applications/IntelliJ IDEA.app"   # also runs the platform smoke test
 ./gradlew buildPlugin          # build/distributions/pipedeck-0.1.0-SNAPSHOT.zip
 ./gradlew verifyPlugin         # plugin verifier vs. Rider 262
@@ -10,7 +10,7 @@
 ```
 
 ## Automated (last run: all green)
-- Unit (36): identity/instance vars, status normalisation, pipeline aggregation, inbox reducer (baseline, dedupe, unread transitions, retention, scope), filters, log buffer (ANSI, partial chunks, CRLF, caps, UTF-8, epoch), log search (case, regex, invalid, time-bounded), fake provider (scenarios, determinism, large).
+- Unit (40): row presentation (job states, running/failed build, grouping, middle ellipsis), identity/instance vars, status normalisation, pipeline aggregation, inbox reducer (baseline, dedupe, unread transitions, retention, scope), filters, log buffer (ANSI, partial chunks, CRLF, caps, UTF-8, epoch), log search (case, regex, invalid, time-bounded), fake provider (scenarios, determinism, large).
 - Platform smoke (1): opening the same log twice yields one main-editor tab. Passes on IDEA 2026.3 only; **cannot run on Rider** (backend needs a Solution), so it is excluded from default runs.
 - `runIde` on Rider: IDE started, plugin loaded, no ERROR lines in idea.log. This does not exercise the UI.
 
@@ -21,3 +21,11 @@
 4. In the log: Follow toggle, scroll up (stops following, "N new lines" link), search (Aa/regex), next/prev error, Stop stream, Save (confirmation), notification-service log simulates a disconnect.
 5. Resize tool window to ~300px: no horizontal scrolling; Light and Dark themes; keyboard (Tab, Enter, Space on pin).
 6. Title action "Simulate Activity", Pause, Refresh; Settings > Tools > PipeDeck: pick scenarios (empty, partial, auth expired, CLI missing, offline) and see banners.
+
+### Pipelines list rows (manual)
+- Rows at 280–360px: name shortens in the middle, tags disappear first, time and star stay aligned.
+- Failed row: red pill, left accent strip, "job #N · step: X" lead text; job marks show a cross.
+- Running row: elapsed time updates within ~5s; "+N more" when several jobs run.
+- Star hidden on unpinned rows until hover/selection; Space and star click still pin.
+- Group: Status/Team shows headers that are skipped by arrow keys and ignore clicks.
+- Settings › Appearance › Compact list switches to one-line rows immediately.

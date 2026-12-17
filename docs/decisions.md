@@ -11,8 +11,11 @@
 9. **Demo only**: no network, no CLI, no credentials. A clearly labelled "Simulate Activity" action and settings checkbox drive fake transitions; demo subscriptions are seeded once.
 10. **Persistence**: favourites/subscriptions in workspace file; app settings in non-roaming `pipedeck.xml`. Inbox is in memory in 1A.
 11. **Identity**: server-id wins, otherwise name + canonical instance vars (lossless, `1` ≠ `"1"`); a local target alias is never part of identity.
-12. **Deferred**: repeated-failure grouping, team grouping headers, "My Project"/environment filters (need Git/K8s mapping), multi-select status filters in the UI (model supports sets).
+12. **Deferred**: repeated-failure grouping, "My Project"/environment filters (need Git/K8s mapping), multi-select status filters in the UI (model supports sets).
 13. **Platform smoke test** runs only when an IDEA install is supplied; Rider excluded (see testing.md).
 14. Repository: `git init` inside `pipedeck/` (its parent folder holds only the spec).
 15. **Single list instead of Inbox + Pipelines + Favourites tabs.** Sorted by "Recently updated" the Pipelines list is the inbox; unread (from the inbox reducer) is shown per pipeline and opening a pipeline marks it read. Scope chip: All / Favourites / Subscribed / Unread. The tool window "PipeDeck" id label is hidden (client property `HideIdLabel`).
 16. Filter chips are custom (`FilterChip`): dimmed "Label ▾" when unset; value with ✕ when set.
+17. **Pipeline row design.** Title line: name (middle-ellipsis), unread dot, instance-variable tags (dropped first when narrow), quiet relative time, star (shown only when pinned, hovered or selected). Detail line: status pill (icon + text), lead text (failing build + failed step, or longest-running build with elapsed time and "+N more"), and one mark per job whose *shape* carries status (dot/cross/ring/square/dash). Failed rows get a 3px left accent strip in addition to the pill. Running times repaint every 5s while visible.
+18. **Compact mode** (Settings › Appearance): one line per pipeline with an icon-only pill.
+19. **Group chip** (None / Status / Team) adds non-selectable header rows; status groups are Needs attention, Running, Healthy, Other. Grouping is not reset by "Reset filters". Missing favourites go under "Unavailable".

@@ -17,6 +17,10 @@ import com.intellij.util.ui.WrapLayout
 import dev.pipedeck.application.filter.*
 import dev.pipedeck.application.monitor.PipeDeckService
 import dev.pipedeck.application.monitor.PipelineView
+import dev.pipedeck.application.monitor.StepHint
+import dev.pipedeck.application.presentation.PipelinePresentation
+import dev.pipedeck.application.presentation.RowGrouping
+import java.time.Instant
 import dev.pipedeck.domain.model.BuildStatus
 import dev.pipedeck.ui.common.*
 import dev.pipedeck.ui.toolwindow.PipeDeckNavigator
@@ -37,13 +41,17 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private var filter = PipelineFilter()
     private var unread: Set<String> = emptySet()
 
-    /** Either a visible pipeline or a favourite that is no longer visible. */
-    private data class Row(val view: PipelineView?, val missingId: String?) {
-        val id: String get() = view?.key?.stableId ?: missingId!!
+    /** A visible pipeline, a favourite that is no longer visible, or a group header. */
+    private data class Row(val view: PipelineView?, val missingId: String?, val header: String? = null) {
+        val id: String get() = view?.key?.stableId ?: missingId ?: "header:$header"
+        val isHeader: Boolean get() = header != null
     }
 
+    private var grouping = RowGrouping.NONE
+    private val ticker = javax.swing.Timer(5_000) { if (list.isShowing) list.repaint() }
+
     private val list = RowList(
-        CollectionListModel<Row>(), ::describe, { it.view?.key?.displayName ?: it.missingId.orEmpty() },
+        CollectionListModel<Row>(), ::describe, { it.view?.key?.displayName ?: it.missingId ?: "" },
         { open(it) }, ::menu, { togglePin(it) },
     )
     private val count = JBLabel().apply { foreground = com.intellij.util.ui.UIUtil.getContextHelpForeground() }
@@ -53,13 +61,14 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private val statusChip = FilterChip("Status", PipelineStatusChoice.values().toList(), { it.label }, null, { filter = filter.copy(statuses = it?.let(::setOf) ?: emptySet()); refresh() })
     private val rangeChip = FilterChip("Updated", TimeRange.values().toList(), { it.label }, TimeRange.ANY, { filter = filter.copy(range = it ?: TimeRange.ANY); refresh() })
     private val sortChip = FilterChip("Sort", PipelineSort.values().toList(), { it.label }, PipelineSort.RECENT, { filter = filter.copy(sort = it ?: PipelineSort.RECENT); refresh() }, showDefaultText = true)
+    private val groupChip = FilterChip("Group", RowGrouping.values().toList(), { "Group: ${it.label}" }, RowGrouping.NONE, { grouping = it ?: RowGrouping.NONE; refresh() })
     private var shown: List<Row> = emptyList()
     val component = JPanel(BorderLayout())
 
     init {
         val chips = JPanel(WrapLayout(FlowLayout.LEFT, 0, JBUI.scale(2))).apply {
             isOpaque = false
-            add(scopeChip); add(statusChip); add(rangeChip); add(sortChip)
+            add(scopeChip); add(statusChip); add(rangeChip); add(sortChip); add(groupChip)
         }
         val countRow = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply { isOpaque = false; add(count); add(markAll) }
         val top = JPanel().apply {
@@ -72,6 +81,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         component.add(JBScrollPane(list), BorderLayout.CENTER)
         service.addListener(this) { refresh() }
         refresh()
+        ticker.start()
     }
 
     private fun reset() {
@@ -87,21 +97,31 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val attention = service.attention
         unread = service.unreadPipelineIds()
         val now = java.time.Instant.now()
-        val rows = state.pipelines
+        list.compact = dev.pipedeck.application.settings.AppSettings.getInstance().state.compactList
+        val visible = state.pipelines
             .filter { filter.matches(it, attention, it.key.stableId in unread, now) }
             .sortedWith(filter.sort.comparator())
-            .map { Row(it, null) }
-            .toMutableList()
-        if (filter.scope == PipelineScope.FAVOURITES && !filter.copy(scope = PipelineScope.ALL, sort = PipelineSort.RECENT).isNarrowing) {
-            service.missingFavourites().forEach { rows += Row(null, it) }
+        val missing = if (filter.scope == PipelineScope.FAVOURITES && !filter.copy(scope = PipelineScope.ALL, sort = PipelineSort.RECENT).isNarrowing) {
+            service.missingFavourites().map { Row(null, it) }
+        } else emptyList()
+        val rows = mutableListOf<Row>()
+        if (grouping == RowGrouping.NONE) {
+            visible.mapTo(rows) { Row(it, null) }
+            rows += missing
+        } else {
+            PipelinePresentation.group(visible, grouping) { it }.forEach { g ->
+                rows += Row(null, null, "${g.title} (${g.items.size})")
+                g.items.mapTo(rows) { Row(it, null) }
+            }
+            if (missing.isNotEmpty()) { rows += Row(null, null, "Unavailable (${missing.size})"); rows += missing }
         }
-        shown = rows
+        shown = rows.filterNot { it.isHeader }
         list.replace(rows) { it.id }
 
-        val unreadShown = rows.count { it.id in unread }
+        val unreadShown = shown.count { it.id in unread }
         markAll.isVisible = unreadShown > 0
         markAll.text = "Mark $unreadShown as read"
-        count.text = "Showing ${rows.size} of ${state.pipelines.size}" + if (unread.isNotEmpty()) " · ${unread.size} unread" else ""
+        count.text = "Showing ${shown.size} of ${state.pipelines.size}" + if (unread.isNotEmpty()) " · ${unread.size} unread" else ""
         list.emptyText.text = when {
             state.lastSuccess == null && state.failure == null -> "Loading…"
             state.lastSuccess == null -> "No data: see the message above"
@@ -109,63 +129,110 @@ class PipelinesPanel(private val project: Project) : Disposable {
             state.pipelines.isEmpty() -> "No pipelines are visible to this team (this is a valid empty result)"
             else -> "No pipelines match the active filters"
         }
-        if (state.pipelines.isNotEmpty() && rows.isEmpty() && filter.isNarrowing) {
+        if (state.pipelines.isNotEmpty() && shown.isEmpty() && filter.isNarrowing) {
             list.emptyText.appendLine("Reset filters", SimpleTextAttributes.LINK_ATTRIBUTES) { reset() }
         }
     }
 
     private fun describe(r: Row): RowContent {
+        r.header?.let { return RowContent(it, it, header = it) }
         val v = r.view
         if (v == null) {
             val name = r.missingId!!.split('|').drop(3).joinToString(" ")
             return RowContent(
-                Badge("Unavailable", AllIcons.General.Warning, java.awt.Color(0xE0A030)), name,
-                detail = "This favourite is no longer visible to you. It is kept, not remapped.",
-                accessibleName = "$name, favourite no longer available",
+                name, "$name, favourite no longer available",
+                badge = Badge("Unavailable", AllIcons.General.Warning, RowColors.warning),
+                detail = "No longer visible to you. Kept, not remapped.",
+                tooltip = "This favourite is no longer visible to you. It is kept, not remapped.",
                 trailingIcon = AllIcons.Nodes.Favorite, trailingTooltip = "Remove from favourites",
             )
         }
         val s = v.summary
-        val jobs = v.snapshot.jobs.size
+        val p = v.snapshot
+        val now = Instant.now()
+        val jobs = PipelinePresentation.jobStates(p)
+
+        val lead: String? = when {
+            s.primary.isProblem || s.failureWhileRunning -> PipelinePresentation.latestFailure(p)?.let { b ->
+                b.key.title + when (val h = service.stepHint(b)) {
+                    is StepHint.Failed -> " · step: ${h.stepName}"
+                    else -> ""
+                }
+            }
+            else -> null
+        }
+        val running = PipelinePresentation.runningBuild(p)?.let { b ->
+            val more = PipelinePresentation.runningCount(p) - 1
+            val verb = if (b.status == BuildStatus.PENDING) "pending" else "running ${StatusUi.duration(b.duration(now))}"
+            "${b.key.title} · $verb" + if (more > 0) " · +$more more" else ""
+        }
         val extras = buildList {
-            if (s.failureWhileRunning) add("previous failure")
+            if (lead != null && running != null) add(running)
+            if (s.failureWhileRunning && lead == null) add("previous failure")
             if (s.paused) add("paused")
-            if (s.activeBuilds > 0) add("${s.activeBuilds} active")
-            add(if (jobs == 1) "1 job" else "$jobs jobs")
+            if (jobs.isEmpty()) add("no jobs")
             if (s.partial) add("partial data")
             else if (s.primary == BuildStatus.UNKNOWN) s.reason?.let { add(it) }
         }
+        val detailLead = lead ?: running
         val detail = extras.joinToString("  ·  ")
+
         val fav = service.isFavourite(v.key)
         val isUnread = v.key.stableId in unread
         val tint = when (s.primary) {
-            BuildStatus.FAILED, BuildStatus.ERRORED -> java.awt.Color(0xDB5860)
-            BuildStatus.RUNNING, BuildStatus.PENDING -> java.awt.Color(0x548AF7)
-            BuildStatus.SUCCEEDED -> java.awt.Color(0x5FAD65)
-            else -> java.awt.Color(0x8C8C8C)
+            BuildStatus.FAILED, BuildStatus.ERRORED -> RowColors.failure
+            BuildStatus.RUNNING, BuildStatus.PENDING -> RowColors.running
+            BuildStatus.SUCCEEDED -> RowColors.success
+            else -> RowColors.neutral
         }
-        val time = s.lastActivityAt?.let { StatusUi.relative(it) }
+        val time = s.lastActivityAt?.let { StatusUi.relative(it, now) }
+        val tags = v.key.instanceVars.toSortedMap().map { (k, value) -> "$k: ${value.display}" }
+        val jobSummary = jobs.groupingBy { it.status?.label ?: "never run" }.eachCount()
+            .entries.joinToString(", ") { "${it.value} ${it.key.lowercase()}" }
+        fun esc(x: String) = StringUtil.escapeXmlEntities(x)
+        val tooltip = buildString {
+            append("<html><b>").append(esc(v.key.displayName)).append("</b><br>Team: ").append(esc(v.key.team))
+            s.lastActivityAt?.let { append("<br>Last activity: ").append(StatusUi.absolute(it)) }
+            append("<br>Observed: ").append(StatusUi.absolute(s.observedAt))
+            s.reason?.let { append("<br>").append(esc(it)) }
+            if (jobs.isNotEmpty()) {
+                append("<br><br>")
+                jobs.forEach { j -> append(esc(j.name)).append(": ").append(j.status?.label ?: "never run").append("<br>") }
+            }
+            append("</html>")
+        }
         return RowContent(
-            Badge(s.primary.label, StatusUi.icon(s.primary), tint), v.key.displayName,
-            if (isUnread) SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES else SimpleTextAttributes.REGULAR_ATTRIBUTES,
-            detail = detail,
-            unread = isUnread, trailingText = time,
-            accessibleName = (if (isUnread) "Unread. " else "") + "${v.key.displayName}, ${s.primary.label}, $detail" + (time?.let { ", $it" } ?: "") + if (fav) ", favourite" else "",
-            tooltip = "<html>${StringUtil.escapeXmlEntities(v.key.team)} / ${StringUtil.escapeXmlEntities(v.key.displayName)}<br>Observed ${StatusUi.absolute(s.observedAt)}${s.reason?.let { "<br>" + StringUtil.escapeXmlEntities(it) } ?: ""}</html>",
+            title = v.key.name,
+            accessibleName = listOfNotNull(
+                if (isUnread) "Unread" else null,
+                v.key.displayName, s.primary.label, detailLead, detail.ifEmpty { null },
+                if (jobs.isNotEmpty()) "${jobs.size} jobs: $jobSummary" else null,
+                time, if (fav) "favourite" else null,
+            ).joinToString(", "),
+            bold = isUnread, unread = isUnread, tags = tags,
+            badge = Badge(s.primary.label, StatusUi.icon(s.primary), tint),
+            detailLead = detailLead, detail = detail,
+            jobDots = jobs.map { it.status },
+            accent = if (s.primary.isProblem) RowColors.failure else null,
+            tooltip = tooltip,
+            trailingText = time,
             trailingIcon = if (fav) AllIcons.Nodes.Favorite else AllIcons.Nodes.NotFavoriteOnHover,
+            trailingAlwaysVisible = fav,
             trailingTooltip = if (fav) "Unpin (Space)" else "Pin (Space)",
         )
     }
 
     private fun open(r: Row) {
+        if (r.isHeader) return
         r.view?.let { nav.openPipeline(it.key) }
     }
 
     private fun togglePin(r: Row) {
+        if (r.isHeader) return
         if (r.view != null) service.toggleFavourite(r.view.key) else service.removeFavouriteById(r.missingId!!)
     }
 
-    private fun menu(r: Row): DefaultActionGroup? = DefaultActionGroup().apply {
+    private fun menu(r: Row): DefaultActionGroup? = if (r.isHeader) null else DefaultActionGroup().apply {
         val v = r.view
         if (v == null) {
             add(action("Remove from Favourites") { togglePin(r) }); return@apply
@@ -179,5 +246,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
         add(action("Copy Pipeline Name") { CopyPasteManager.getInstance().setContents(StringSelection(v.key.displayName)) })
     }
 
-    override fun dispose() = search.dispose()
+    override fun dispose() {
+        ticker.stop()
+        search.dispose()
+    }
 }

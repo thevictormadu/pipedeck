@@ -35,6 +35,7 @@ class AppSettings : PersistentStateComponent<AppSettings.State> {
         var maxLiveSessions: Int = 3
         var scenario: DemoScenario = DemoScenario.NORMAL
         var simulateTransitions: Boolean = true
+        var compactList: Boolean = false
     }
 
     private var state = State()

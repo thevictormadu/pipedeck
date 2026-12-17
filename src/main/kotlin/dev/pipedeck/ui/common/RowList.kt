@@ -9,125 +9,318 @@ import com.intellij.ui.SimpleColoredComponent
 import com.intellij.ui.components.JBList
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
-import java.awt.BorderLayout
-import java.awt.Component
+import com.intellij.ui.JBColor
+import com.intellij.ui.SimpleTextAttributes
+import com.intellij.util.ui.EmptyIcon
+import dev.pipedeck.domain.model.BuildStatus
+import java.awt.*
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.*
 
+object RowColors {
+    val success = JBColor(0x369650, 0x5FAD65)
+    val failure = JBColor(0xDB3B4B, 0xDB5860)
+    val running = JBColor(0x3574F0, 0x548AF7)
+    val neutral = JBColor(0x8C8C8C, 0x8C8C8C)
+    val warning = JBColor(0xC27D04, 0xE0A030)
+    val unread: Color get() = JBColor.namedColor("Component.focusColor", running)
+    val separator: Color get() = JBColor.namedColor("Borders.color", JBColor(0xEBECF0, 0x393B40))
+    val hover: Color get() = JBUI.CurrentTheme.List.Hover.background(true)
+}
+
 /** Rounded status pill: icon plus text on a tinted background. Never colour alone. */
-data class Badge(val text: String, val icon: Icon, val tint: java.awt.Color)
+data class Badge(val text: String, val icon: Icon, val tint: Color)
+
+private fun smallFont(): Font = UIUtil.getLabelFont().deriveFont(UIUtil.getFontSize(UIUtil.FontSize.SMALL))
+
+private fun Graphics.smooth(): Graphics2D = (create() as Graphics2D).apply {
+    setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+    setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+}
 
 private class BadgeComponent : JComponent() {
-    var badge: Badge? = null
-    var selected = false
-    private val badgeFont get() = UIUtil.getLabelFont().deriveFont(UIUtil.getFontSize(UIUtil.FontSize.SMALL))
+    private var badge: Badge? = null
+    private var selected = false
+    private var iconOnly = false
 
-    /** Sizes the pill for its current text. Setting the size explicitly invalidates the cached layout of the reused renderer. */
-    fun update(b: Badge?, isSelected: Boolean) {
-        badge = b
-        selected = isSelected
-        val fm = getFontMetrics(badgeFont)
-        preferredSize = if (b == null) java.awt.Dimension(0, 0) else java.awt.Dimension(
-            JBUI.scale(6) + b.icon.iconWidth + JBUI.scale(4) + fm.stringWidth(b.text) + JBUI.scale(10),
-            maxOf(b.icon.iconHeight, fm.height) + JBUI.scale(4),
-        )
+    /** Sizes the pill for its current content. */
+    fun update(b: Badge?, isSelected: Boolean, compact: Boolean) {
+        badge = b; selected = isSelected; iconOnly = compact
+        val fm = getFontMetrics(smallFont())
+        preferredSize = when {
+            b == null -> Dimension(0, 0)
+            compact -> Dimension(b.icon.iconWidth + JBUI.scale(8), b.icon.iconHeight + JBUI.scale(4))
+            else -> Dimension(
+                JBUI.scale(6) + b.icon.iconWidth + JBUI.scale(4) + fm.stringWidth(b.text) + JBUI.scale(9),
+                maxOf(b.icon.iconHeight, fm.height) + JBUI.scale(4),
+            )
+        }
+        toolTipText = b?.text
+        invalidate()
     }
 
-    override fun paintComponent(g: java.awt.Graphics) {
+    override fun paintComponent(g: Graphics) {
         val b = badge ?: return
-        val g2 = g.create() as java.awt.Graphics2D
+        val g2 = g.smooth()
         try {
-            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
-            g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
-            g2.color = java.awt.Color(b.tint.red, b.tint.green, b.tint.blue, if (selected) 70 else 45)
-            val arc = height
-            g2.fillRoundRect(0, 0, width, height, arc, arc)
-            b.icon.paintIcon(this, g2, JBUI.scale(6), (height - b.icon.iconHeight) / 2)
-            g2.font = badgeFont
-            g2.color = foreground
-            val fm = g2.fontMetrics
-            g2.drawString(b.text, JBUI.scale(6) + b.icon.iconWidth + JBUI.scale(4), (height - fm.height) / 2 + fm.ascent)
+            g2.color = Color(b.tint.red, b.tint.green, b.tint.blue, if (selected) 80 else 48)
+            g2.fillRoundRect(0, 0, width, height, height, height)
+            val ix = if (iconOnly) (width - b.icon.iconWidth) / 2 else JBUI.scale(6)
+            b.icon.paintIcon(this, g2, ix, (height - b.icon.iconHeight) / 2)
+            if (!iconOnly) {
+                g2.font = smallFont(); g2.color = foreground
+                val fm = g2.fontMetrics
+                g2.drawString(b.text, ix + b.icon.iconWidth + JBUI.scale(4), (height - fm.height) / 2 + fm.ascent)
+            }
         } finally { g2.dispose() }
     }
 }
 
 /**
- * Two-line row: [title, unread dot, time, pin] over [status badge, details]. Time and pin share the title line,
- * so they line up across rows; rows with and without unread activity start at the same x.
+ * Pipeline name, then an unread dot, then quiet tags (instance variables). When space runs out, tags are dropped
+ * first and then the name is shortened in the middle, so the start and the distinguishing end stay visible.
+ */
+private class TitleComponent : JComponent() {
+    var text = ""
+    var tags: List<String> = emptyList()
+    var bold = false
+    var unread = false
+    var selectedFg: Color? = null
+
+    override fun getPreferredSize(): Dimension = Dimension(JBUI.scale(40), getFontMetrics(nameFont()).height)
+    private fun nameFont(): Font = UIUtil.getLabelFont().let { if (bold) it.deriveFont(Font.BOLD) else it }
+
+    override fun paintComponent(g: Graphics) {
+        val g2 = g.smooth()
+        try {
+            val font = nameFont(); val fm = g2.getFontMetrics(font)
+            val tagFont = smallFont(); val tfm = g2.getFontMetrics(tagFont)
+            val gap = JBUI.scale(6)
+            val dot = JBUI.scale(7)
+            val dotW = if (unread) gap + dot else 0
+            val tagPad = JBUI.scale(5)
+            fun tagW(t: String) = tfm.stringWidth(t) + tagPad * 2
+            var shownTags = tags
+            fun tagsWidth() = shownTags.sumOf { gap + tagW(it) }
+            while (shownTags.isNotEmpty() && fm.stringWidth(text) + dotW + tagsWidth() > width) shownTags = shownTags.dropLast(1)
+            val nameRoom = width - dotW - tagsWidth()
+            val name = dev.pipedeck.application.presentation.PipelinePresentation.middleEllipsis(text) { fm.stringWidth(it) <= nameRoom }
+            val base = (height - fm.height) / 2 + fm.ascent
+            g2.font = font; g2.color = selectedFg ?: UIUtil.getListForeground()
+            g2.drawString(name, 0, base)
+            var x = fm.stringWidth(name)
+            if (unread) {
+                g2.color = RowColors.unread
+                g2.fillOval(x + gap, (height - dot) / 2, dot, dot)
+                x += dotW
+            }
+            g2.font = tagFont
+            val th = tfm.height
+            val ty = (height - th) / 2
+            for (t in shownTags) {
+                x += gap
+                val w = tagW(t)
+                val c = selectedFg ?: UIUtil.getContextHelpForeground()
+                g2.color = Color(c.red, c.green, c.blue, 40)
+                g2.fillRoundRect(x, ty, w, th, JBUI.scale(6), JBUI.scale(6))
+                g2.color = c
+                g2.drawString(t, x + tagPad, ty + tfm.ascent)
+                x += w
+            }
+        } finally { g2.dispose() }
+    }
+}
+
+/**
+ * One mark per job, shaped by status so it is readable without colour: filled dot = succeeded, cross = failed or
+ * errored, ring = running or pending, hollow square = aborted, dash = unknown or never run.
+ */
+private class JobDotsComponent : JComponent() {
+    private var states: List<BuildStatus?> = emptyList()
+    private val max = 10
+    private val d get() = JBUI.scale(8)
+    private val step get() = d + JBUI.scale(4)
+
+    fun update(s: List<BuildStatus?>) {
+        states = s
+        val extra = if (s.size > max) getFontMetrics(smallFont()).stringWidth("+${s.size - max}") + JBUI.scale(4) else 0
+        preferredSize = Dimension(if (s.isEmpty()) 0 else minOf(s.size, max) * step + extra, d + JBUI.scale(2))
+        invalidate()
+    }
+
+    override fun paintComponent(g: Graphics) {
+        val g2 = g.smooth()
+        try {
+            g2.stroke = BasicStroke(JBUI.scale(1.6f), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
+            val y = (height - d) / 2
+            states.take(max).forEachIndexed { i, st ->
+                val x = i * step
+                when (st) {
+                    BuildStatus.SUCCEEDED -> { g2.color = RowColors.success; g2.fillOval(x, y, d, d) }
+                    BuildStatus.FAILED, BuildStatus.ERRORED -> {
+                        g2.color = RowColors.failure
+                        val p = JBUI.scale(1)
+                        g2.drawLine(x + p, y + p, x + d - p, y + d - p); g2.drawLine(x + d - p, y + p, x + p, y + d - p)
+                    }
+                    BuildStatus.RUNNING, BuildStatus.PENDING -> { g2.color = RowColors.running; g2.drawOval(x + 1, y + 1, d - 2, d - 2) }
+                    BuildStatus.ABORTED -> { g2.color = RowColors.neutral; g2.drawRect(x + 1, y + 1, d - 2, d - 2) }
+                    BuildStatus.UNKNOWN, null -> { g2.color = RowColors.neutral; g2.drawLine(x + 1, y + d / 2, x + d - 1, y + d / 2) }
+                }
+            }
+            if (states.size > max) {
+                g2.font = smallFont(); g2.color = UIUtil.getContextHelpForeground()
+                val fm = g2.fontMetrics
+                g2.drawString("+${states.size - max}", max * step, (height - fm.height) / 2 + fm.ascent)
+            }
+        } finally { g2.dispose() }
+    }
+}
+
+/** Row background with an optional left accent strip (attention cue) and a bottom separator. */
+private class RowPanel : JPanel(BorderLayout()) {
+    var accent: Color? = null
+    var separator = true
+
+    override fun paintComponent(g: Graphics) {
+        g.color = background
+        g.fillRect(0, 0, width, height)
+        accent?.let { g.color = it; g.fillRect(0, 0, JBUI.scale(3), height) }
+        if (separator) {
+            g.color = RowColors.separator
+            g.fillRect(JBUI.scale(12), height - 1, width - JBUI.scale(12), 1)
+        }
+    }
+}
+
+/**
+ * Pipeline row. Regular: [name · unread · tags ........ time ☆] over [badge  details ........ job marks].
+ * Compact: [badge name · tags ........ time ☆] on one line. Headers render as small group titles.
  */
 class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer<T> {
-    private val unreadAttrs = com.intellij.ui.SimpleTextAttributes(
-        com.intellij.ui.SimpleTextAttributes.STYLE_BOLD,
-        com.intellij.ui.JBColor.namedColor("Component.focusColor", com.intellij.ui.JBColor(0x3574F0, 0x548AF7)),
-    )
-    private val panel = JPanel(BorderLayout())
-    private val line1 = SimpleColoredComponent()
+    private val panel = RowPanel()
+    private val title = TitleComponent()
     private val line2 = SimpleColoredComponent()
     private val badge = BadgeComponent()
-    private val time = SimpleColoredComponent()
+    private val dots = JobDotsComponent()
+    private val time = JLabel()
     private val trailing = JLabel()
+    private val titleRow = JPanel(BorderLayout(JBUI.scale(8), 0)).apply { isOpaque = false }
     private val detailRow = JPanel(BorderLayout(JBUI.scale(8), 0)).apply { isOpaque = false }
+    private val badgeBox = JPanel(GridBagLayout()).apply { isOpaque = false; add(badge) }
+    private val dotsBox = JPanel(GridBagLayout()).apply { isOpaque = false; add(dots) }
+    private val text = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); isOpaque = false }
+    private val headerPanel = JPanel(BorderLayout())
+    private val headerLabel = JLabel()
+    private var layoutCompact: Boolean? = null
 
     init {
-        val titleRow = JPanel(BorderLayout(JBUI.scale(6), 0)).apply { isOpaque = false }
-        titleRow.add(line1, BorderLayout.CENTER)
-        val trailingBox = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, JBUI.scale(6), 0)).apply { isOpaque = false; add(time); add(trailing) }
+        val trailingBox = JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(6), 0)).apply { isOpaque = false; add(time); add(trailing) }
+        titleRow.add(title, BorderLayout.CENTER)
         titleRow.add(trailingBox, BorderLayout.EAST)
-        val badgeBox = JPanel(java.awt.GridBagLayout()).apply { isOpaque = false; add(badge) }
-        detailRow.add(badgeBox, BorderLayout.WEST)
         detailRow.add(line2, BorderLayout.CENTER)
-        val text = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); isOpaque = false }
+        detailRow.add(dotsBox, BorderLayout.EAST)
+        line2.isOpaque = false; line2.ipad = JBUI.emptyInsets()
         titleRow.alignmentX = 0f; detailRow.alignmentX = 0f
-        text.add(titleRow); text.add(Box.createVerticalStrut(JBUI.scale(4))); text.add(detailRow)
-        for (c in listOf(line1, line2, time)) { c.isOpaque = false; c.ipad = JBUI.emptyInsets() }
         panel.add(text, BorderLayout.CENTER)
-        panel.border = JBUI.Borders.empty(8, 12, 8, 6)
+        headerPanel.add(headerLabel, BorderLayout.CENTER)
+        headerPanel.border = JBUI.Borders.empty(12, 12, 4, 12)
+    }
+
+    private fun applyLayout(compact: Boolean) {
+        if (layoutCompact == compact) return
+        layoutCompact = compact
+        text.removeAll()
+        titleRow.remove(badgeBox); detailRow.remove(badgeBox)
+        if (compact) {
+            titleRow.add(badgeBox, BorderLayout.WEST)
+            text.add(titleRow)
+            panel.border = JBUI.Borders.empty(5, 12, 5, 6)
+        } else {
+            detailRow.add(badgeBox, BorderLayout.WEST)
+            text.add(titleRow); text.add(Box.createVerticalStrut(JBUI.scale(5))); text.add(detailRow)
+            panel.border = JBUI.Borders.empty(9, 12, 9, 6)
+        }
     }
 
     override fun getListCellRendererComponent(list: JList<out T>, value: T, index: Int, selected: Boolean, focused: Boolean): Component {
         val c = describe(value)
-        trailing.icon = c.trailingIcon
-        line1.clear(); line2.clear(); time.clear()
-        line1.append(c.title, c.titleAttributes)
-        if (c.unread) line1.append("  ●", unreadAttrs)
-        c.titleExtra?.let { line1.append("  $it", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES) }
-        line2.append(c.detail, com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
-        c.trailingText?.let { time.append(it, com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES) }
-        badge.update(c.badge, selected)
-        // The renderer is reused for every row; invalidate up the tree so the list re-lays it out per row.
-        badge.invalidate()
-        badge.foreground = if (selected) list.selectionForeground else UIUtil.getListForeground()
-        badge.isVisible = c.badge != null
-        panel.background = if (selected) list.selectionBackground else list.background
-        line1.setForegroundOverride(selected, list)
-        line2.setForegroundOverride(selected, list)
-        time.setForegroundOverride(selected, list)
-        panel.accessibleContext.accessibleName = c.accessibleName
-        return panel
-    }
+        if (c.header != null) {
+            headerLabel.text = c.header.uppercase()
+            headerLabel.font = smallFont().deriveFont(Font.BOLD)
+            headerLabel.foreground = UIUtil.getContextHelpForeground()
+            headerPanel.background = list.background
+            headerPanel.accessibleContext.accessibleName = "Group ${c.header}"
+            return headerPanel
+        }
+        val rowList = list as? RowList<*>
+        val compact = rowList?.compact == true
+        val hovered = rowList?.hoverIndex == index
+        applyLayout(compact)
+        val fg = if (selected) list.selectionForeground else null
 
-    private fun SimpleColoredComponent.setForegroundOverride(selected: Boolean, list: JList<*>) {
-        isIconOpaque = false
-        if (selected) foreground = list.selectionForeground else foreground = UIUtil.getListForeground()
+        title.text = c.title; title.tags = c.tags; title.bold = c.bold; title.unread = c.unread; title.selectedFg = fg
+        badge.update(c.badge, selected, compact)
+        badge.foreground = fg ?: UIUtil.getListForeground()
+        badgeBox.isVisible = c.badge != null
+
+        line2.clear()
+        c.detailLead?.let {
+            line2.append(it, SimpleTextAttributes.REGULAR_ATTRIBUTES)
+            if (c.detail.isNotEmpty()) line2.append("  ·  ", SimpleTextAttributes.GRAYED_ATTRIBUTES)
+        }
+        line2.append(c.detail, SimpleTextAttributes.GRAYED_ATTRIBUTES)
+        line2.foreground = fg ?: UIUtil.getListForeground()
+        dots.update(c.jobDots)
+        dotsBox.isVisible = c.jobDots.isNotEmpty()
+
+        time.text = c.trailingText.orEmpty()
+        time.font = smallFont()
+        time.foreground = fg ?: UIUtil.getContextHelpForeground()
+        val showPin = c.trailingIcon != null && (c.trailingAlwaysVisible || hovered || selected)
+        trailing.icon = when {
+            c.trailingIcon == null -> null
+            showPin -> c.trailingIcon
+            else -> EmptyIcon.create(c.trailingIcon)
+        }
+
+        panel.accent = c.accent
+        panel.separator = !selected
+        panel.background = when {
+            selected -> list.selectionBackground
+            hovered -> RowColors.hover
+            else -> list.background
+        }
+        panel.accessibleContext.accessibleName = c.accessibleName
+        panel.invalidate()
+        return panel
     }
 }
 
 data class RowContent(
-    val badge: Badge?,
     val title: String,
-    val titleAttributes: com.intellij.ui.SimpleTextAttributes = com.intellij.ui.SimpleTextAttributes.REGULAR_ATTRIBUTES,
-    val titleExtra: String? = null,
-    val detail: String,
     val accessibleName: String,
-    val tooltip: String? = null,
-    val trailingIcon: Icon? = null,
-    val trailingTooltip: String? = null,
+    /** When set, the row is a non-interactive group header and every other field is ignored. */
+    val header: String? = null,
+    val bold: Boolean = false,
     val unread: Boolean = false,
+    val tags: List<String> = emptyList(),
+    val badge: Badge? = null,
+    /** Regular-weight first part of the detail line, e.g. the failing build. */
+    val detailLead: String? = null,
+    val detail: String = "",
+    val jobDots: List<BuildStatus?> = emptyList(),
+    /** Left strip colour for rows that need attention (always paired with a badge/text). */
+    val accent: Color? = null,
+    val tooltip: String? = null,
     /** Right-aligned on the title line, e.g. relative time. */
     val trailingText: String? = null,
+    val trailingIcon: Icon? = null,
+    /** False: the trailing icon shows only on hover or selection (e.g. an unpinned star). */
+    val trailingAlwaysVisible: Boolean = true,
+    val trailingTooltip: String? = null,
 )
 
 /**
@@ -142,14 +335,42 @@ class RowList<T>(
     private val menu: (T) -> DefaultActionGroup?,
     private val onTrailing: ((T) -> Unit)? = null,
 ) : JBList<T>(model) {
+    var compact = false
+        set(v) { if (field != v) { field = v; updateUI(); cellRenderer = RowRenderer(describe) } }
+    var hoverIndex = -1
+        private set
+
+    private fun isHeader(i: Int) = i in 0 until model.size && describe(model.getElementAt(i)).header != null
+
     init {
         cellRenderer = RowRenderer(describe)
+        addMouseMotionListener(object : java.awt.event.MouseMotionAdapter() {
+            override fun mouseMoved(e: MouseEvent) {
+                val i = locationToIndex(e.point).takeIf { it >= 0 && getCellBounds(it, it).contains(e.point) && !isHeader(it) } ?: -1
+                if (i != hoverIndex) { val old = hoverIndex; hoverIndex = i; repaintRow(old); repaintRow(i) }
+            }
+        })
         selectionMode = ListSelectionModel.SINGLE_SELECTION
+        var lastSelected = -1
+        addListSelectionListener { e ->
+            if (e.valueIsAdjusting) return@addListSelectionListener
+            val i = selectedIndex
+            if (i >= 0 && isHeader(i)) {
+                // Headers are not selectable: keep moving in the direction of travel.
+                val dir = if (i < lastSelected) -1 else 1
+                val next = generateSequence(i + dir) { it + dir }.takeWhile { it in 0 until model.size }.firstOrNull { !isHeader(it) }
+                    ?: generateSequence(i - dir) { it - dir }.takeWhile { it in 0 until model.size }.firstOrNull { !isHeader(it) }
+                if (next != null) { selectedIndex = next; ensureIndexIsVisible(next) } else clearSelection()
+                return@addListSelectionListener
+            }
+            lastSelected = i
+        }
         ListSpeedSearch.installOn(this) { speedText(it as T) }
         addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
                 val i = locationToIndex(e.point)
                 if (i < 0 || !getCellBounds(i, i).contains(e.point)) return
+                if (isHeader(i)) return
                 if (e.button == MouseEvent.BUTTON1 && e.clickCount == 1) {
                     selectedIndex = i
                     val item = model.getElementAt(i)
@@ -161,13 +382,17 @@ class RowList<T>(
                 }
             }
 
+            override fun mouseExited(e: MouseEvent) {
+                val old = hoverIndex; hoverIndex = -1; repaintRow(old)
+            }
+
             override fun mousePressed(e: MouseEvent) = popup(e)
             override fun mouseReleased(e: MouseEvent) = popup(e)
 
             private fun popup(e: MouseEvent) {
                 if (!e.isPopupTrigger) return
                 val i = locationToIndex(e.point)
-                if (i < 0 || !getCellBounds(i, i).contains(e.point)) return
+                if (i < 0 || !getCellBounds(i, i).contains(e.point) || isHeader(i)) return
                 selectedIndex = i
                 val group = menu(model.getElementAt(i)) ?: return
                 ActionManager.getInstance().createActionPopupMenu(ActionPlaces.POPUP, group).component.show(this@RowList, e.x, e.y)
@@ -175,6 +400,7 @@ class RowList<T>(
         })
         addKeyListener(object : KeyAdapter() {
             override fun keyPressed(e: KeyEvent) {
+                if (selectedIndex >= 0 && isHeader(selectedIndex)) return
                 if (e.keyCode == KeyEvent.VK_ENTER && selectedIndex >= 0) {
                     onOpen(model.getElementAt(selectedIndex)); e.consume()
                 } else if (e.keyCode == KeyEvent.VK_SPACE && selectedIndex >= 0 && onTrailing != null) {
@@ -182,6 +408,10 @@ class RowList<T>(
                 }
             }
         })
+    }
+
+    private fun repaintRow(i: Int) {
+        if (i in 0 until model.size) getCellBounds(i, i)?.let { repaint(it) }
     }
 
     /** The pin sits at the right end of the title line. */
@@ -194,6 +424,7 @@ class RowList<T>(
         val i = locationToIndex(event.point)
         if (i < 0 || !getCellBounds(i, i).contains(event.point)) return null
         val c = describe(model.getElementAt(i))
+        if (c.header != null) return null
         if (c.trailingIcon != null && inPinZone(i, event)) return c.trailingTooltip
         return c.tooltip
     }

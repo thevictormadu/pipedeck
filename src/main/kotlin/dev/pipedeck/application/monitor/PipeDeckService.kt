@@ -97,6 +97,9 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         ApplicationManager.getApplication().invokeLater({ listeners.forEach { it() } }, ModalityState.any(), project.disposed)
     }
 
+    /** Re-notifies listeners without changing state, e.g. after a display setting changed. */
+    fun touch() = update { it }
+
     private fun update(f: (MonitorState) -> MonitorState) {
         synchronized(this) { publish(f(state)) }
     }
