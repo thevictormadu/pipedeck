@@ -27,7 +27,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.math.min
 import kotlin.random.Random
 
 data class PipelineView(val snapshot: PipelineSnapshot, val summary: PipelineSummary) {
@@ -52,9 +51,11 @@ data class MonitorState(
     val warnings: List<String> = emptyList(),
     val monitoringPaused: Boolean = false,
     val refreshing: Boolean = false,
+    /** [pipelines] are the last known status from a previous session; no refresh has succeeded yet. */
+    val restored: Boolean = false,
 ) {
-    /** Data is shown but the latest refresh failed: it must not be presented as fresh. */
-    val stale: Boolean get() = failure != null && lastSuccess != null
+    /** Data is shown but is not confirmed by the latest refresh: it must not be presented as fresh. */
+    val stale: Boolean get() = lastSuccess != null && (failure != null || restored)
 }
 
 /**
@@ -88,12 +89,66 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     private var lastRefreshStart = 0L
     private val notified = HashSet<String>()
     private var started = false
+    private val lastKnown = LastKnownCache(com.intellij.openapi.application.PathManager.getSystemDir().resolve("pipedeck"))
+    private var lastSavedAt = 0L
+    @Volatile
+    private var unsaved: Pair<String, LastKnownCache.Entry>? = null
+
+    @Volatile
+    private var visible = true
+
+    /** Scope of the last-known cache; null for demo data, which is never cached. */
+    private val cacheScope: String?
+        get() = settings.state.takeIf { !isDemo && it.flyTarget.isNotBlank() }?.let { "fly|${it.flyTarget}|${it.flyTeam}" }
 
     @Synchronized
     fun start() {
         if (started) return
         started = true
+        restoreLastKnown()
         scope.launch { loop() }
+    }
+
+    /** Tool window shown/hidden: hidden windows poll less often; showing it refreshes stale data at once. */
+    fun setVisible(shown: Boolean) {
+        if (visible == shown) return
+        visible = shown
+        val base = settings.state.refreshSeconds.coerceIn(AppSettings.MIN_REFRESH_SECONDS, AppSettings.MAX_REFRESH_SECONDS)
+        if (shown && RefreshPolicy.dueOnShow(base, System.currentTimeMillis() - lastRefreshStart)) wake.trySend(Unit)
+    }
+
+    private fun activity() = RefreshPolicy.Activity(
+        visible = visible,
+        watching = settings.state.notificationMode != dev.pipedeck.application.settings.NotificationMode.OFF && prefs.state.subscribed.isNotEmpty(),
+    )
+
+    /** Shows the previous session's pipelines (clearly marked) until the first refresh of this scope succeeds. */
+    private fun restoreLastKnown() {
+        val key = cacheScope ?: return
+        val gen = generation.get()
+        scope.launch(Dispatchers.IO) {
+            val entry = lastKnown.load(key) ?: return@launch
+            synchronized(this@PipeDeckService) {
+                if (gen != generation.get() || state.lastSuccess != null) return@launch
+                publish(state.copy(
+                    phase = Phase.READY, restored = true, lastSuccess = entry.savedAt,
+                    pipelines = entry.pipelines.map { PipelineView(it, PipelineSummary.of(it)) },
+                ))
+            }
+        }
+    }
+
+    private fun saveLastKnown(snaps: List<PipelineSnapshot>, at: Instant) {
+        val key = cacheScope ?: return
+        val entry = LastKnownCache.Entry(at, snaps)
+        val now = System.currentTimeMillis()
+        if (now - lastSavedAt < SAVE_SPACING_MS) {
+            unsaved = key to entry // written on the next save or when the project closes
+            return
+        }
+        lastSavedAt = now
+        unsaved = null
+        scope.launch(Dispatchers.IO) { lastKnown.save(key, entry) }
     }
 
     fun addListener(parent: Disposable, listener: () -> Unit) {
@@ -121,10 +176,8 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
                 if (isDemo && settings.state.simulateTransitions && state.lastSuccess != null) fake.tick()
                 refreshOnce()
             }
-            val base = settings.state.refreshSeconds.coerceIn(AppSettings.MIN_REFRESH_SECONDS, AppSettings.MAX_REFRESH_SECONDS) * 1000L
-            val backoff = min(base * (1L shl min(consecutiveFailures, 6)), 300_000L)
-            val jitter = Random.nextLong(0, base / 10 + 1)
-            withTimeoutOrNull(backoff + jitter) { wake.receive() }
+            val base = settings.state.refreshSeconds.coerceIn(AppSettings.MIN_REFRESH_SECONDS, AppSettings.MAX_REFRESH_SECONDS)
+            withTimeoutOrNull(RefreshPolicy.delayMs(base, activity(), consecutiveFailures, Random.nextDouble())) { wake.receive() }
         }
     }
 
@@ -154,8 +207,11 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         generation.incrementAndGet()
         synchronized(this) {
             consecutiveFailures = 0; autoRetryBlocked = false; notified.clear()
+            lastSavedAt = 0
+            unsaved = null
             publish(MonitorState(monitoringPaused = state.monitoringPaused))
         }
+        restoreLastKnown()
         scope.launch { refreshOnce() }
     }
 
@@ -199,9 +255,10 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         publish(
             old.copy(
                 phase = Phase.READY, pipelines = views, inbox = update.state, lastSuccess = at,
-                failure = null, warnings = warnings, refreshing = false,
+                failure = null, warnings = warnings, refreshing = false, restored = false,
             ),
         )
+        saveLastKnown(snaps, at)
         notifyChanges(update.changed)
     }
 
@@ -262,7 +319,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     /** Favourites whose pipeline is not visible any more; never silently remapped. */
     fun missingFavourites(): List<String> {
         val s = state
-        if (s.lastSuccess == null || s.failure != null) return emptyList()
+        if (s.lastSuccess == null || s.failure != null || s.restored) return emptyList()
         val known = s.pipelines.map { it.key.stableId }.toSet()
         return prefs.state.favourites.filter { it !in known }
     }
@@ -345,12 +402,14 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     fun view(key: PipelineKey): PipelineView? = state.pipelines.firstOrNull { it.key.stableId == key.stableId }
 
     override fun dispose() {
+        unsaved?.let { (key, entry) -> lastKnown.save(key, entry) }
         job.cancel()
         listeners.clear()
     }
 
     companion object {
         const val MIN_MANUAL_SPACING_MS = 2_000L
+        const val SAVE_SPACING_MS = 60_000L
         private val NON_RETRYABLE = setOf(
             FailureReason.AUTH_EXPIRED, FailureReason.UNAUTHORIZED, FailureReason.CLI_MISSING,
             FailureReason.INCOMPATIBLE_CLI, FailureReason.TARGET_MISSING,

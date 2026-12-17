@@ -292,6 +292,7 @@ class PipelineDetailPanel(
         tagStrip.tags = instanceChips(key.instanceVars)
         val fresh = when {
             state.lastSuccess == null -> "not refreshed yet"
+            state.restored && state.failure == null -> "last known ${StatusUi.clock(state.lastSuccess)}, refreshing…"
             state.stale -> "STALE: last successful refresh ${StatusUi.clock(state.lastSuccess)}"
             else -> "refreshed ${StatusUi.clock(state.lastSuccess)}"
         }

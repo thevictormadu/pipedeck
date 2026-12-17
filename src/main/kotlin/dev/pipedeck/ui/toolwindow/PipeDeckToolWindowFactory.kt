@@ -24,6 +24,12 @@ class PipeDeckToolWindowFactory : ToolWindowFactory, DumbAware {
         // The tab strip alone is enough; the "PipeDeck" id label is redundant.
         toolWindow.component.putClientProperty("HideIdLabel", "true")
         service.start()
+        project.messageBus.connect(toolWindow.disposable).subscribe(
+            com.intellij.openapi.wm.ex.ToolWindowManagerListener.TOPIC,
+            object : com.intellij.openapi.wm.ex.ToolWindowManagerListener {
+                override fun stateChanged(manager: com.intellij.openapi.wm.ToolWindowManager) = service.setVisible(toolWindow.isVisible)
+            },
+        )
 
         val titleActions: List<AnAction> = listOf(
             object : com.intellij.openapi.project.DumbAwareAction("Refresh", "Refresh now", AllIcons.Actions.Refresh) {

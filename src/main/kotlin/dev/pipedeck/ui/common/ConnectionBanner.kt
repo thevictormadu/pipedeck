@@ -72,6 +72,12 @@ class ConnectionBanner(private val project: Project, private val service: PipeDe
                 component.add(row(ActionLink("Retry") { service.refreshNow() }))
             }
         }
+        if (f == null && s.restored) {
+            component.add(row(JBLabel(
+                "Last known status from ${StatusUi.clock(s.lastSuccess!!)} (previous session). Refreshing…",
+                AnimatedIcon.Default.INSTANCE, JBLabel.LEFT,
+            )))
+        }
         if (f == null && s.warnings.isNotEmpty()) {
             component.add(text("<b>Partial data:</b> ${StringUtil.escapeXmlEntities(s.warnings.joinToString(" "))}"))
         }
