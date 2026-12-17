@@ -157,3 +157,9 @@ The plan and events API would give exact per-step status and logs, but `fly curl
 ## 65. Namespace picker in the link dialog (owner request)
 - Namespace is an editable dropdown of the namespaces configured in Settings (plus the suggested or current one). Typing another namespace still works, and Save adds it to Settings as before.
 - An "Add in Settings…" link opens PipeDeck settings over the dialog. When it closes, the list reloads, and if the field was empty the first newly added namespace is selected. PipeDeck still never lists namespaces from the cluster.
+
+## 66. Pipelines view survives restarts (owner choice)
+- Sort, grouping and filter chips (scope, status, team, branch, updated range, instance variables) are saved per project in `workspace.xml`. Search text is not saved.
+- Stale values are dropped: a team or instance-variable value that is no longer loaded is cleared rather than kept hidden. A restored branch stays visible, so it can be cleared, while VCS is still loading.
+- A saved view takes precedence over the "This project" default.
+- An INFO log line on load records how many workload links and favourites were restored; this confirmed links survive restarts with decision 64.

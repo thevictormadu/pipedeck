@@ -25,6 +25,8 @@ class ProjectSettings : PersistentStateComponent<ProjectSettings.State> {
         var workloadBindings: MutableList<WorkloadBindingState> = mutableListOf()
         /** "pipelineGroup|context|namespace|deployment" workload suggestions the user dismissed. */
         var dismissedWorkloadSuggestions: MutableList<String> = mutableListOf()
+        /** Pipelines list sort, grouping and filter chips (never search text); see PipelineViewStore. */
+        var pipelinesView: MutableMap<String, String> = mutableMapOf()
     }
 
     /** Serialisable form of [dev.pipedeck.application.workload.WorkloadBinding]. */
@@ -46,10 +48,12 @@ class ProjectSettings : PersistentStateComponent<ProjectSettings.State> {
     private var state = State()
     override fun getState(): State = state
     override fun loadState(state: State) {
+        LOG.info("PipeDeck project settings loaded: ${state.workloadBindings.size} workload links, ${state.favourites.size} favourites")
         this.state = state
     }
 
     companion object {
+        private val LOG = com.intellij.openapi.diagnostic.logger<ProjectSettings>()
         fun getInstance(project: Project): ProjectSettings = project.getService(ProjectSettings::class.java)
     }
 }

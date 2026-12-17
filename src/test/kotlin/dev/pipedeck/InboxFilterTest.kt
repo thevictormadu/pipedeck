@@ -167,4 +167,22 @@ class InboxFilterTest {
         // A favourite saved per instance (older settings) no longer matches until migrated to the pipeline key.
         assertTrue(listOf(main).none { PipelineFilter(scope = PipelineScope.FAVOURITES).matches(it, Attention(setOf(main.key.stableId), emptySet()), false, T0) })
     }
+
+    @Test
+    fun `list view settings round trip without search text`() {
+        val f = PipelineFilter(search = "deploy", statuses = setOf(PipelineStatusChoice.FAILED), scope = PipelineScope.PROJECT,
+            range = TimeRange.DAY, sort = PipelineSort.STATUS, vars = mapOf("target" to VarChoice.Is(JsonScalar.Str("stable-it")), "pr" to VarChoice.Absent),
+            branch = "main", team = "cp-olympus")
+        val saved = PipelineViewStore.read(PipelineViewStore.write(f, "TEAM", mapOf("env" to "n:3")))
+        assertEquals(f.copy(search = "", vars = emptyMap()), saved.filter)
+        assertEquals("TEAM", saved.grouping)
+        assertEquals(mapOf("target" to "s:stable-it", "pr" to "absent", "env" to "n:3"), saved.varTokens)
+    }
+
+    @Test
+    fun `stale list view values read back as defaults`() {
+        val saved = PipelineViewStore.read(mapOf("sort" to "GONE", "scope" to "ALL", "status" to "NOPE", "branch" to "main", "team" to ""))
+        assertEquals(PipelineFilter(), saved.filter) // a branch only applies to "This project"
+        assertEquals(PipelineFilter(), PipelineViewStore.read(emptyMap()).filter)
+    }
 }

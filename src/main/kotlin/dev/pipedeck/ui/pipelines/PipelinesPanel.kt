@@ -61,6 +61,21 @@ class PipelinesPanel(private val project: Project) : Disposable {
     }
 
     private var grouping = RowGrouping.PIPELINE
+    private val projectSettings = dev.pipedeck.application.settings.ProjectSettings.getInstance(project)
+    /** Saved instance-variable choices waiting for their facets to load (restored, or dropped if no longer offered). */
+    private var pendingVarTokens: Map<String, String> = emptyMap()
+    private var savedView: Map<String, String> = projectSettings.state.pipelinesView.toMap()
+
+    /** Remembers sort, grouping and filter chips for the next start; search text is not kept. */
+    private fun saveView() {
+        val next = PipelineViewStore.write(filter, grouping.name, pendingVarTokens)
+        if (next == savedView) return
+        savedView = next
+        projectSettings.state.pipelinesView = next.toMutableMap()
+        if (!com.intellij.openapi.application.ApplicationManager.getApplication().isUnitTestMode) {
+            com.intellij.ide.SaveAndSyncHandler.getInstance().scheduleProjectSave(project)
+        }
+    }
     private var relatedRevisions: List<String> = emptyList()
     private val collapsed = dev.pipedeck.application.settings.ProjectSettings.getInstance(project).state.collapsedGroups.toMutableSet()
 
@@ -143,8 +158,9 @@ class PipelinesPanel(private val project: Project) : Disposable {
     val component = JPanel(BorderLayout())
 
     init {
+        if (savedView.isNotEmpty()) restoreView(PipelineViewStore.read(savedView))
         // Spec: focus on the current project by default once the user has linked pipelines to it.
-        if (service.attention.links.isNotEmpty()) { filter = filter.copy(scope = PipelineScope.PROJECT); scopeChip.set(PipelineScope.PROJECT) }
+        else if (service.attention.links.isNotEmpty()) { filter = filter.copy(scope = PipelineScope.PROJECT); scopeChip.set(PipelineScope.PROJECT) }
         ProjectBranches.subscribe(project, this) { refresh() }
         layoutChips()
         viewToolbar.targetComponent = component
@@ -218,6 +234,11 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val next = InstanceFacets.compute(all)
         if (next == facets) return
         facets = next
+        if (pendingVarTokens.isNotEmpty() && next.isNotEmpty()) {
+            val restored = next.mapNotNull { f -> pendingVarTokens[f.key]?.let { t -> f.options.firstOrNull { PipelineViewStore.token(it) == t }?.let { f.key to it } } }
+            filter = filter.copy(vars = filter.vars + restored)
+            pendingVarTokens = emptyMap()
+        }
         // Never keep a selection the user can no longer see or clear.
         val keys = next.map { it.key }.toSet()
         if (filter.vars.keys.any { it !in keys }) filter = filter.copy(vars = filter.vars.filterKeys { it in keys })
@@ -233,7 +254,16 @@ class PipelinesPanel(private val project: Project) : Disposable {
         layoutChips()
     }
 
+    private fun restoreView(saved: PipelineViewStore.Saved) {
+        filter = saved.filter
+        grouping = RowGrouping.values().firstOrNull { it.name == saved.grouping } ?: RowGrouping.PIPELINE
+        pendingVarTokens = saved.varTokens
+        scopeChip.set(filter.scope); branchChip.set(filter.branch); statusChip.set(filter.statuses.firstOrNull())
+        teamChip.set(filter.team); rangeChip.set(filter.range)
+    }
+
     private fun reset() {
+        pendingVarTokens = emptyMap()
         filter = PipelineFilter(sort = filter.sort)
         search.setTextSilently(""); scopeChip.set(PipelineScope.ALL); branchChip.set(null); statusChip.set(null); teamChip.set(null); rangeChip.set(TimeRange.ANY)
         facetChips.forEach { it.set(null) }
@@ -262,11 +292,12 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val options = ProjectBranches.current(project).mapNotNull { it.branch }.distinct()
         branchChip.options = options
         val chosen = filter.branch
-        if (chosen != null && chosen !in options) {
+        if (chosen != null && options.isNotEmpty() && chosen !in options) {
             filter = filter.copy(branch = options.singleOrNull())
             branchChip.set(filter.branch)
         }
-        branchChip.isVisible = filter.scope == PipelineScope.PROJECT && options.isNotEmpty()
+        // A restored branch stays visible (and clearable) while VCS has not reported branches yet.
+        branchChip.isVisible = filter.scope == PipelineScope.PROJECT && (options.isNotEmpty() || filter.branch != null)
     }
 
     /** The Team filter and team labels only appear when more than one team is loaded. */
@@ -274,7 +305,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val teams = all.map { it.key.team }.distinct().sortedBy { it.lowercase() }
         multiTeam = teams.size > 1
         teamChip.options = teams
-        if (filter.team != null && filter.team !in teams) { filter = filter.copy(team = null); teamChip.set(null) }
+        if (filter.team != null && teams.isNotEmpty() && filter.team !in teams) { filter = filter.copy(team = null); teamChip.set(null) }
     }
 
     fun openLinkDialog() = LinkPipelinesDialog(project).show()
@@ -407,6 +438,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         updateDiscovery()
         updateCommit()
         expandOnNewProblems(state.pipelines)
+        saveView()
         val visible = state.pipelines
             .filter { filter.matches(it, attention, it.key.stableId in unread, now) }
             .sortedWith(filter.sort.comparator())

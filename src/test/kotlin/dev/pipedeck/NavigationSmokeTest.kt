@@ -212,6 +212,24 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         com.intellij.openapi.util.Disposer.dispose(d.disposable)
     }
 
+    fun testPipelinesViewSurvivesRestart() {
+        val prefs = dev.pipedeck.application.settings.ProjectSettings.getInstance(project).state
+        prefs.pipelinesView = mutableMapOf("sort" to "NAME", "grouping" to "NONE", "scope" to "ALL", "range" to "ANY", "status" to "FAILED", "team" to "gone-team")
+        val list = dev.pipedeck.ui.pipelines.PipelinesPanel(project)
+        try {
+            com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+            val f = list.javaClass.getDeclaredField("filter").apply { isAccessible = true }.get(list) as dev.pipedeck.application.filter.PipelineFilter
+            assertEquals(dev.pipedeck.application.filter.PipelineSort.NAME, f.sort)
+            assertEquals(setOf(dev.pipedeck.application.filter.PipelineStatusChoice.FAILED), f.statuses)
+            assertNull("a team that is not loaded any more is dropped", f.team)
+            assertEquals("NONE", prefs.pipelinesView["grouping"])
+            assertNull(prefs.pipelinesView["team"])
+        } finally {
+            com.intellij.openapi.util.Disposer.dispose(list)
+            prefs.pipelinesView = mutableMapOf()
+        }
+    }
+
     fun testNamespacePillsAcceptOneValueAtATime() {
         var changes = 0
         val input = dev.pipedeck.ui.common.PillInput("Type a namespace and press Enter",

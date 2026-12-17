@@ -1,6 +1,7 @@
 package dev.pipedeck.application.monitor
 
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.components.Service
@@ -475,6 +476,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         val all = dev.pipedeck.application.workload.WorkloadBindingStore.read(prefs.state.workloadBindings)
         val next = dev.pipedeck.application.workload.WorkloadBindingStore.upsert(all, b).getOrElse { return it.message }
         prefs.state.workloadBindings = next.map { dev.pipedeck.application.workload.WorkloadBindingStore.write(it) }.toMutableList()
+        thisLogger().info("PipeDeck workload link saved (${next.size} links in ${project.name})")
         update { it }
         persist()
         return null
@@ -482,6 +484,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
 
     fun removeWorkloadBinding(id: String) {
         prefs.state.workloadBindings.removeIf { it.id == id }
+        thisLogger().info("PipeDeck workload link removed (${prefs.state.workloadBindings.size} left)")
         workloads.forget(id)
         update { it }
         persist()

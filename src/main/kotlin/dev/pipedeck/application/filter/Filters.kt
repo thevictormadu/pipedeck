@@ -154,3 +154,48 @@ private fun matchesText(query: String, haystack: List<String>): Boolean {
     val q = query.trim()
     return q.isEmpty() || haystack.any { it.contains(q, ignoreCase = true) }
 }
+
+/**
+ * Pipelines list view settings kept across restarts: sort, grouping and filter chips. Search text is never kept.
+ * Unknown or stale values read back as defaults; instance-variable choices stay as tokens until their facets load.
+ */
+object PipelineViewStore {
+    data class Saved(val filter: PipelineFilter, val grouping: String?, val varTokens: Map<String, String>)
+
+    fun write(f: PipelineFilter, grouping: String, varTokens: Map<String, String> = emptyMap()): Map<String, String> = buildMap {
+        put("sort", f.sort.name)
+        put("grouping", grouping)
+        put("scope", f.scope.name)
+        put("range", f.range.name)
+        f.statuses.firstOrNull()?.let { put("status", it.name) }
+        f.team?.let { put("team", it) }
+        f.branch?.let { put("branch", it) }
+        (varTokens + f.vars.mapValues { token(it.value) }).forEach { (k, v) -> put("var.$k", v) }
+    }
+
+    fun read(m: Map<String, String>): Saved {
+        fun <E : Enum<E>> enum(values: Array<E>, key: String, default: E) = values.firstOrNull { it.name == m[key] } ?: default
+        val scope = enum(PipelineScope.values(), "scope", PipelineScope.ALL)
+        val f = PipelineFilter(
+            sort = enum(PipelineSort.values(), "sort", PipelineSort.RECENT),
+            scope = scope,
+            range = enum(TimeRange.values(), "range", TimeRange.ANY),
+            statuses = PipelineStatusChoice.values().filter { it.name == m["status"] }.toSet(),
+            team = m["team"]?.ifBlank { null },
+            branch = m["branch"]?.ifBlank { null }?.takeIf { scope == PipelineScope.PROJECT },
+        )
+        val vars = m.filterKeys { it.startsWith("var.") && it.length > 4 }.mapKeys { it.key.removePrefix("var.") }
+        return Saved(f, m["grouping"], vars)
+    }
+
+    fun token(c: VarChoice): String = when (c) {
+        VarChoice.Present -> "present"
+        VarChoice.Absent -> "absent"
+        is VarChoice.Is -> when (val v = c.value) {
+            is JsonScalar.Str -> "s:" + v.value
+            is JsonScalar.Num -> "n:" + v.text
+            is JsonScalar.Bool -> "b:" + v.value
+            JsonScalar.Null -> "null"
+        }
+    }
+}
