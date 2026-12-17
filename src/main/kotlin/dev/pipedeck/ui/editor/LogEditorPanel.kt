@@ -179,6 +179,11 @@ class LogEditorPanel(
             add(action("Clear Displayed Log", "Clears only what is shown here; remote logs are unaffected", AllIcons.Actions.GC) { session.clearDisplay() })
             add(action("Save Displayed Log…", "Save the retained lines to a local file", AllIcons.Actions.MenuSaveall) { save() })
             add(browserAction("Open Build in Browser") { service.webUrl(build) })
+            addSeparator()
+            add(dev.pipedeck.ui.ai.AiEntryPoints.toolbarAction("Ask your AI command to summarise this log (masked excerpt)",
+                hasText = { session.buffer.lineCount > 0 }) {
+                dev.pipedeck.ui.ai.AiEntryPoints.summariseBuildLog(project, build, summary?.status) { session.buffer.snapshot() }
+            })
         }
         val toolbar = ActionManager.getInstance().createActionToolbar("PipeDeckLog", toolbarGroup, true)
         toolbar.targetComponent = editor.contentComponent

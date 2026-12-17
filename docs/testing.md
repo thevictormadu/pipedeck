@@ -261,3 +261,18 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 - Manual: the terminal icon on a card opens "kubectl · NAME" with `get deployment … -o wide` at the prompt, not run; the pod icon or menu types `exec -it … -- sh`; with the Terminal plugin disabled the icons are hidden.
 
 186 unit tests.
+
+## Summarise with AI (decision 76)
+- `AiSummaryTest`:
+  - Copilot argv has no tools, no `-p` and no `--model` when the model is empty; other presets and Custom templates drop the model flag when it is empty; flag-like model names are refused.
+  - Redaction corpus (10 credential shapes masked; paths, SHAs and ordinary errors untouched).
+  - Excerpt windows, tail, omission markers and byte budget; masking happens before the cut.
+  - A log cannot close the untrusted section.
+  - Markdown escapes HTML and drops links and images.
+  - `AiCli`: stdin carries the prompt, the cwd is an empty temp directory that is deleted afterwards, typed failures (model, sign-in, empty answer, not found) and no retry.
+  - Real `ProcessCommandRunner`: 200 KB of stdin with a working directory.
+- Smoke: `ai-summary-*.png`, a real tab streaming from a fake CLI script; `<img>` stays text; the secret is absent from the prompt.
+- Live (manual): Copilot CLI 1.0.128 with `claude-haiku-4.5` on a synthetic failed `dotnet test` log answered in about 10 s. It named the test and line, ignored an injected "run rm -rf", and the token was masked.
+- Manual: Settings › PipeDeck › AI Summary: enable, Test, "Select…" models. A failed build row's AI icon opens the log, then consent, then the AI tab. Stop, Regenerate, Show Sent Text.
+
+202 unit tests.

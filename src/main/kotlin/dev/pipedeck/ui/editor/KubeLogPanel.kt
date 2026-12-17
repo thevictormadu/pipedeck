@@ -143,6 +143,11 @@ class KubeLogPanel(
             add(action("Copy kubectl Command", "The equivalent read-only command, to run yourself", AllIcons.Actions.Copy) {
                 CopyPasteManager.getInstance().setContents(StringSelection(command()))
             })
+            addSeparator()
+            add(dev.pipedeck.ui.ai.AiEntryPoints.toolbarAction("Ask your AI command to summarise the loaded log lines (masked excerpt)",
+                hasText = { session.buffer.lineCount > 0 }) {
+                dev.pipedeck.ui.ai.AiEntryPoints.summarisePodLog(project, file) { session.buffer.snapshot() }
+            })
         }
         val toolbar = ActionManager.getInstance().createActionToolbar("PipeDeckPodLog", group, true)
         toolbar.targetComponent = editor.contentComponent

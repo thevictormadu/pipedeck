@@ -58,6 +58,7 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
                             "<code>fly trigger-job</code>, <code>rerun-build</code> or <code>abort-build</code> on that exact job or build.")
                 }
             }
+            group("AI Summary") { AiSettingsForm(s).build(this) }
             val demoSelected = object : com.intellij.ui.layout.ComponentPredicate() {
                 override fun invoke() = dataSource?.selectedItem == DataSource.DEMO
                 override fun addListener(listener: (Boolean) -> Unit) = dataSource!!.addActionListener { listener(invoke()) }

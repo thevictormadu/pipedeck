@@ -36,6 +36,10 @@ data class CommandSpec(
     val maxStdoutBytes: Int = 8 * 1024 * 1024,
     val maxStderrBytes: Int = 64 * 1024,
     val env: Map<String, String> = emptyMap(),
+    /** Written to the process's stdin, which is then closed; null means stdin is closed from the start. */
+    val stdin: ByteArray? = null,
+    /** Working directory; null inherits the IDE's. */
+    val workingDir: Path? = null,
 ) {
     /** For diagnostics: the command without its arguments' values beyond the subcommand. */
     override fun toString() = "${executable.fileName} ${args.take(3).joinToString(" ")}${if (args.size > 3) " …" else ""}"
@@ -72,7 +76,7 @@ interface CommandRunner {
 /**
  * Plain [ProcessBuilder] runner. Bounded concurrency for metadata commands and, separately, for streams; stdout and
  * stderr are drained concurrently with byte limits; timeouts and cancellation terminate the whole process tree.
- * Stdin is closed so a CLI can never wait on a credential prompt.
+ * Stdin is closed (or carries only [CommandSpec.stdin] and is then closed) so a CLI can never wait on a credential prompt.
  */
 class ProcessCommandRunner(maxConcurrent: Int = 3, maxStreams: Int = 3) : CommandRunner {
     private val permits = Semaphore(maxConcurrent)
@@ -151,11 +155,19 @@ class ProcessCommandRunner(maxConcurrent: Int = 3, maxStreams: Int = 3) : Comman
         }
     }.flowOn(Dispatchers.IO)
 
-    private fun start(spec: CommandSpec): Process =
-        ProcessBuilder(listOf(spec.executable.toString()) + spec.args)
-            .redirectInput(ProcessBuilder.Redirect.from(File(if (isWindows) "NUL" else "/dev/null")))
-            .apply { environment().putAll(spec.env) }
+    private fun start(spec: CommandSpec): Process {
+        val process = ProcessBuilder(listOf(spec.executable.toString()) + spec.args)
+            .redirectInput(if (spec.stdin == null) ProcessBuilder.Redirect.from(File(if (isWindows) "NUL" else "/dev/null")) else ProcessBuilder.Redirect.PIPE)
+            .apply { environment().putAll(spec.env); spec.workingDir?.let { directory(it.toFile()) } }
             .start()
+        spec.stdin?.let { bytes ->
+            // A separate thread so a CLI that reads slowly can never block the output drains (pipe buffers are small).
+            Thread({
+                try { process.outputStream.use { it.write(bytes) } } catch (_: IOException) { /* process exited early */ }
+            }, "PipeDeck stdin ${spec.executable.fileName}").apply { isDaemon = true }.start()
+        }
+        return process
+    }
 
     private class Drained(val bytes: ByteArray, val overflowed: Boolean) {
         fun text() = String(bytes, StandardCharsets.UTF_8)

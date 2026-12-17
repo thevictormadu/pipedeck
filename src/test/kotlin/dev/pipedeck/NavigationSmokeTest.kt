@@ -52,6 +52,7 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         val appState = dev.pipedeck.application.settings.AppSettings.getInstance().state
         for ((label, view) in listOf("detail" to plain, "instanced" to instanced, "detail-actions" to plain)) {
             appState.buildCommandsEnabled = label == "detail-actions"
+            appState.aiEnabled = label == "detail-actions"
             val panel = dev.pipedeck.ui.details.PipelineDetailPanel(project, view.key, null, null)
             try {
                 com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("build", { panel.selectedBuildId() != null }, 20)
@@ -145,6 +146,29 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         all(card).filterIsInstance<com.intellij.ui.components.ActionLink>().first { it.text == "Logs" }.doClick()
         assertTrue(anchors.isNotEmpty())
         assertTrue(anchors.all { it is com.intellij.ui.InplaceButton || it is com.intellij.ui.components.ActionLink })
+    }
+
+    fun testAiSummaryTabStreamsRenderedMarkdown() {
+        val dir = java.nio.file.Files.createTempDirectory("pipedeck-ai-smoke")
+        val script = dir.resolve("fake-ai").also {
+            java.nio.file.Files.writeString(it, "#!/bin/sh\ncat > /dev/null\nprintf '## What failed\\nThe unit test **Refund_Should_Reject_Negative** failed.\\n\\n## Key error lines\\n```\\nExpected: InvalidOperationException  But was: no exception\\n```\\n- Check `PaymentsTests.cs:42`\\n- <img src=x> stays text\\n'\n")
+            it.toFile().setExecutable(true)
+        }
+        val request = dev.pipedeck.application.ai.AiRequest.prepare(
+            dev.pipedeck.application.ai.AiSource.Build("payments › unit-tests #57", listOf("Job" to "unit-tests")),
+            listOf("running tests", "token=hunter2secret", "Failed PaymentsTests.Refund_Should_Reject_Negative"))
+        val file = dev.pipedeck.ui.ai.AiSummaryFile("smoke", request,
+            dev.pipedeck.infrastructure.ai.AiConfig(dev.pipedeck.application.ai.AiPreset.CUSTOM, script.toString(), "", ""))
+        val panel = dev.pipedeck.ui.ai.AiSummaryPanel(project, file)
+        com.intellij.openapi.util.Disposer.register(testRootDisposable, panel)
+        val pane = com.intellij.util.ui.UIUtil.uiTraverser(panel.component).filter(javax.swing.JEditorPane::class.java).first()!!
+        com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("answer", { pane.text.contains("Refund_Should_Reject_Negative") && !pane.text.contains("Waiting") }, 20)
+        val until = System.currentTimeMillis() + 500
+        while (System.currentTimeMillis() < until) com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertFalse(pane.text.contains("<img"))
+        assertFalse(request.prompt.contains("hunter2secret"))
+        for (width in listOf(420, 900)) paint(panel.component, width, "ai-summary", 520)
+        dir.toFile().deleteRecursively()
     }
 
     fun testPodLogAndEventsPanelsRender() {

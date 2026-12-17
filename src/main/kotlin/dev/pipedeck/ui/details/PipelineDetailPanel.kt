@@ -1,5 +1,7 @@
 package dev.pipedeck.ui.details
 
+import dev.pipedeck.ui.ai.AiEntryPoints
+import dev.pipedeck.ui.ai.AiSummaryOpener
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.*
@@ -479,6 +481,7 @@ class PipelineDetailPanel(
             ACTION_WEB -> openInBrowser(b)
             ACTION_RERUN -> confirmAndRun(BuildCommand.Rerun(b.key))
             ACTION_ABORT -> confirmAndRun(BuildCommand.Abort(b.key))
+            ACTION_AI -> AiEntryPoints.summariseFinishedBuild(project, b.key, b.status)
         }
     }
 
@@ -530,6 +533,9 @@ class PipelineDetailPanel(
 
     private fun buildMenu(b: BuildSummary): DefaultActionGroup = DefaultActionGroup().apply {
         add(action("View Logs", "Open the full log of #${b.key.number} in an editor tab", LOGS_ICON) { openLogs(b) })
+        if (aiFor(b)) add(action("Summarise Failure with AI", "Open the log and ask your AI command what went wrong", AiEntryPoints.ICON) {
+            AiEntryPoints.summariseFinishedBuild(project, b.key, b.status)
+        })
         if (service.buildCommandsEnabled) {
             if (b.status.isActive) add(action("Abort Build…", "Abort #${b.key.number}", AllIcons.Actions.Suspend) { confirmAndRun(BuildCommand.Abort(b.key)) })
             else add(action("Rerun with Same Inputs…", "Start a new build with the inputs of #${b.key.number}", AllIcons.Actions.Restart) { confirmAndRun(BuildCommand.Rerun(b.key)) })
@@ -565,11 +571,15 @@ class PipelineDetailPanel(
                     else -> RowAction(ACTION_RERUN, AllIcons.Actions.Restart, "Rerun #$n with the same inputs…")
                 },
                 RowAction(ACTION_LOGS, LOGS_ICON, "View logs of #$n (Space)"),
+                if (aiFor(b)) RowAction(ACTION_AI, AiEntryPoints.ICON, "Summarise the failure of #$n with AI") else null,
                 RowAction(ACTION_COPY, AllIcons.Actions.Copy, "Copy build ID"),
                 service.webUrl(b.key)?.let { RowAction(ACTION_WEB, AllIcons.General.Web, "Open #$n in browser") },
             ),
         )
     }
+
+    /** Failed or errored finished builds, when the user turned AI summaries on. */
+    private fun aiFor(b: BuildSummary) = b.status.isProblem && !b.status.isActive && AiSummaryOpener.enabled()
 
     /** For tests and diagnostics. */
     fun selectedBuildId(): String? = pinnedBuildId
@@ -588,6 +598,7 @@ class PipelineDetailPanel(
         private const val ACTION_RERUN = "rerun"
         private const val ACTION_ABORT = "abort"
         private const val ACTION_TRIGGER = "trigger"
+        private const val ACTION_AI = "ai"
         /** Notes-style icon used for every "view logs" action. */
         val LOGS_ICON: javax.swing.Icon get() = AllIcons.FileTypes.Text
     }

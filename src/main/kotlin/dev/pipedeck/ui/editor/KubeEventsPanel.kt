@@ -89,6 +89,12 @@ class KubeEventsPanel(private val project: Project, private val file: KubeEvents
                 CopyPasteManager.getInstance().setContents(StringSelection(
                     "kubectl --context ${file.scope.binding.context} -n ${file.scope.binding.namespace} get events -o json"))
             })
+            addSeparator()
+            add(dev.pipedeck.ui.ai.AiEntryPoints.toolbarAction("Ask your AI command what these events mean (masked)",
+                hasText = { (result?.events ?: lastGood?.events).orEmpty().isNotEmpty() }) {
+                val events = (result?.events?.takeIf { result?.failure == null } ?: lastGood?.events).orEmpty()
+                dev.pipedeck.ui.ai.AiEntryPoints.summariseEvents(project, file) { events }
+            })
         }
         val toolbar = ActionManager.getInstance().createActionToolbar("PipeDeckEvents", group, true)
         toolbar.targetComponent = table

@@ -248,3 +248,22 @@ The plan and events API would give exact per-step status and logs, but `fly curl
   - Every command names its context and namespace, so the kubeconfig current context does not matter. A custom kubectl path from Settings is used. Values outside a safe character set are POSIX single-quoted.
   - Uses the Reworked Terminal API (`TerminalToolWindowTabsManager`, `TerminalView.sendText`; experimental, available since 2025.3), through an optional dependency on the bundled Terminal plugin. Without that plugin the icons and menu entries are hidden.
   - The text is sent once shell integration is ready, or after 5 s for shells without it.
+76. **Summarise with AI** (owner). Off by default; see `docs/ai-capability.md`.
+  - The user's own AI CLI. Presets: GitHub Copilot CLI (verified live), Claude Code, Gemini CLI and Codex CLI (flags from their docs, not verified here), plus Custom (an argument template with `{model}`).
+  - Model: a text field plus a "Select…" list of suggestions. Empty means the CLI's default model, and no model flag is passed. Settings also has a Test button (a one-line prompt, no log) and "Ask Again Before Sending".
+  - Entry points:
+    - an AI icon on failed/errored build rows, plus "Summarise Failure with AI" in the build menu (opens the log, waits for it to load, then summarises);
+    - "Summarise with AI" in the toolbars of build log, pod log and events tabs.
+    - All are hidden while the feature is off.
+  - What is sent:
+    - the whole loaded log is masked first (`LogRedactor`: auth headers, secret-like key=value, URL userinfo, AWS/GitHub/Slack/OpenAI tokens, JWTs, PEM blocks, long mixed-case blobs);
+    - then an excerpt is cut (`LogExcerpt`: ±20 lines around error lines plus the last 300, omission markers, about 60 KB at most, keeping the tail);
+    - the excerpt is wrapped in a fixed prompt that marks the log as untrusted, says there are no tools, and strips forged section markers.
+  - How it runs:
+    - the prompt goes on stdin, never in argv;
+    - once, in a new empty temp directory that is deleted afterwards;
+    - Copilot runs with `-s --no-custom-instructions --no-ask-user --available-tools= --disable-builtin-mcps --sync-session=off --no-auto-update`;
+    - 2-minute limit, Stop kills the process tree, no retry, its own runner (it never takes a log-stream slot).
+  - Consent: the first request in each project shows the exact masked text, its size, the CLI and the model. Presets whose tools cannot be switched off (Gemini, Codex, Custom) ask every time.
+  - The answer streams into a read-only "AI: …" editor tab with Stop, Regenerate, Copy Summary and Show Sent Text. It is rendered by `AiMarkdown`, which escapes all HTML and renders no links or images, so nothing can be fetched.
+  - PipeDeck stores neither the excerpt nor the answer. The Capability Report shows only the preset and whether a model is set.

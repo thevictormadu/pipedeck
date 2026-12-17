@@ -38,6 +38,7 @@ object CapabilityReport {
             appendLine("Structured steps: ${yes(i.capabilities.structuredSteps)}; per-step logs: ${yes(i.capabilities.stepLogAttribution)}")
             appendLine("Monitoring: ${if (s.monitoringEnabled) "every ${s.refreshSeconds}s" else "off"}; notifications: ${s.notificationMode.label}")
             appendLine("Kubernetes: ${if (s.kubernetesEnabled) "on (read-only kubectl, ${if (s.kubectlPath.isBlank()) "auto-detected" else identity(s.kubectlPath, "custom path")})" else "off"}")
+            appendLine("AI summary: ${if (s.aiEnabled) "on (${s.aiPreset.label}, model ${if (s.aiModel.isBlank()) "CLI default" else "set"})" else "off"}")
             append("Logs: ${s.maxRetainedLines} lines, ${s.maxLiveSessions} live")
         }
     }

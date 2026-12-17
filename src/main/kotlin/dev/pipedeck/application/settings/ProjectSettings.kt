@@ -29,6 +29,8 @@ class ProjectSettings : PersistentStateComponent<ProjectSettings.State> {
         var watchedWorkloads: MutableList<String> = mutableListOf()
         /** Pipelines list sort, grouping and filter chips (never search text); see PipelineViewStore. */
         var pipelinesView: MutableMap<String, String> = mutableMapOf()
+        /** The user agreed to send masked log excerpts to their AI CLI from this project (decision 76). */
+        var aiConsent: Boolean = false
     }
 
     /** Serialisable form of [dev.pipedeck.application.workload.WorkloadBinding]. */
