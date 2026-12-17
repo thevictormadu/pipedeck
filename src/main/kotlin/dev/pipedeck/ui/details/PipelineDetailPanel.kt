@@ -443,7 +443,7 @@ class PipelineDetailPanel(
 
     // ---- job & build selection ---------------------------------------------------------------------------
 
-    private fun setNoJobSelected(msg: String = "Select a job to see its builds and steps.") {
+    private fun setNoJobSelected(msg: String = "Select a job to see its builds.") {
         selectedJob = null
         jobTitle.text = ""; jobTitle.icon = null
         buildsList.replace(emptyList()) { it.key.id }; buildsList.emptyText.text = "Select a job"
@@ -506,7 +506,7 @@ class PipelineDetailPanel(
                         historyMessage.text = "Build history unavailable: ${result.reason.title}. ${result.message}"
                         buildsList.emptyText.text = "Build history unavailable"
                         historyMessage.isVisible = true
-                        if (history.isEmpty()) showStepMessage("Select a build to see its steps.")
+                        if (history.isEmpty()) showStepMessage(if (stepsSupported) "Select a build to see its steps." else "Select a build.")
                     }
                 }
             }
@@ -526,7 +526,7 @@ class PipelineDetailPanel(
         if (builds.isEmpty()) {
             buildBox.isVisible = false; setBuildMetaVisible(false); newerBanner.isVisible = false
             buildsList.emptyText.text = "This job has no builds yet"
-            showStepMessage("No builds, so there are no steps to show.")
+            showStepMessage(if (stepsSupported) "No builds, so there are no steps to show." else "No builds yet.")
             return
         }
         buildBox.isVisible = !wide
@@ -598,14 +598,17 @@ class PipelineDetailPanel(
         if (newer) {
             newerBanner.setMessage("Newer build #${latest!!.key.number} (${latest.status.label.lowercase()}) is available.")
         }
-        capabilityNote.isVisible = !service.provider.capabilities.stepLogAttribution
+        capabilityNote.isVisible = stepsSupported && !service.provider.capabilities.stepLogAttribution
         capabilityNote.text = "Full build log only, no per-step logs"
         capabilityNote.toolTipText = "This provider doesn't attribute log lines to steps, so View Logs opens the whole build log."
         logsButton.toolTipText = "Open the full log of #${b.key.number} in an editor tab"
         val end = b.finishedAt ?: if (b.status.isActive) Instant.now() else null
         stepList.span = if (b.startedAt != null && end != null) b.startedAt to end else null
-        loadSteps(b)
+        if (stepsSupported) loadSteps(b) else { stepsHeader.isVisible = false; stepCards.isVisible = false }
     }
+
+    /** Fly reports no structured steps, so the STEPS section is hidden rather than shown empty. */
+    private val stepsSupported get() = service.provider.capabilities.structuredSteps
 
     private fun updateBuildMeta(b: BuildSummary) {
         val now = Instant.now()
@@ -644,6 +647,8 @@ class PipelineDetailPanel(
 
     private fun showStepMessage(text: String) {
         loadedStepsFor = null
+        stepsHeader.isVisible = stepsSupported
+        stepCards.isVisible = text.isNotEmpty() || stepsSupported
         stepMessage.text = "<html>${StringUtil.escapeXmlEntities(text)}</html>"
         (stepCards.layout as CardLayout).show(stepCards, "message")
         jumpLink.isVisible = false
