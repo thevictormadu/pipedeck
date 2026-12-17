@@ -91,6 +91,26 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     fun webUrl(key: dev.pipedeck.domain.model.BuildKey): String? = if (isDemo) null else dev.pipedeck.infrastructure.fly.ConcourseLinks.build(key)
     val provider: CiProvider get() = if (isDemo) fake else fly
 
+    /** Trigger/rerun/abort are offered only when turned on in settings and supported by the data source (decision 74). */
+    val buildCommandsEnabled: Boolean get() = settings.state.buildCommandsEnabled && provider.capabilities.buildCommands
+
+    /** Where a build command goes, for the confirmation: Fly target, or demo data. */
+    val commandTarget: String get() = if (isDemo) "demo data (nothing is sent)" else "Fly target ${settings.state.flyTarget}"
+
+    /** Runs one confirmed command, then refreshes the pipeline so the change shows. Never retried. */
+    suspend fun runBuildCommand(command: dev.pipedeck.domain.ports.BuildCommand): CiResult<String> {
+        val r = try {
+            provider.run(command)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            thisLogger().warn("Build command failed", e)
+            CiResult.Failure(FailureReason.UNKNOWN, "The command could not be run.")
+        }
+        if (isDemo) scope.launch { refreshOnce() } else refreshPipeline(command.job.pipeline)
+        return r
+    }
+
     /** Finds pipelines that build this project's repositories (suggestions only; the user links them). */
     val discovery = dev.pipedeck.application.correlation.ProjectDiscovery(scope, { provider.gitResources(it) }, { touch() })
 

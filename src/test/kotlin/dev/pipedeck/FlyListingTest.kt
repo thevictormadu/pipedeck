@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import dev.pipedeck.domain.ports.LogEvent
 import dev.pipedeck.domain.ports.LogMode
+import dev.pipedeck.domain.ports.BuildCommand
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -240,6 +241,68 @@ class FlyListingTest {
         val exact = (p.pipeline(snaps[0].key) as CiResult.Success).data
         assertTrue(exact.jobsComplete)
         assertEquals(5, r.sub("jobs").size)
+    }
+
+    // ---- build commands (decision 74) ---------------------------------------------------------------------------
+
+    @Test fun writeAllowlistAcceptsOnlyExactTriggerRerunAndAbort() {
+        val j = listOf("-t", "ci-main")
+        for (a in listOf(
+            j + listOf("trigger-job", "-j", "p/build"), j + listOf("trigger-job", "-j", "p/build", "--team", "other"),
+            j + listOf("rerun-build", "-j", "p/build", "-b", "12"), j + listOf("rerun-build", "-j", "p/build", "-b", "12.1"),
+            j + listOf("abort-build", "-j", "p/build", "-b", "12"), j + listOf("abort-build", "-j", "p/build", "-b", "12", "--team", "other"),
+        )) assertTrue("$a", FlyWrite.allows(a))
+        for (a in listOf(
+            j + listOf("trigger-job", "-j", "p/build", "--watch"), j + listOf("abort-build", "-j", "p/build", "-b", "12", "--force"),
+            j + listOf("abort-build", "-b", "4711"), j + listOf("rerun-build", "-j", "p/build", "-b", "12", "--team", "x"),
+            j + listOf("rerun-build", "-j", "p/build", "-b", "--all"), j + listOf("trigger-job", "-j", "--team"),
+            j + listOf("trigger-job", "-j", "build"), j + listOf("pause-pipeline", "-p", "p"), j + listOf("set-pipeline", "-p", "p"),
+            listOf("trigger-job", "-j", "p/build"), j + listOf("destroy-pipeline", "-p", "p", "-n"),
+        )) assertFalse("$a", FlyWrite.allows(a))
+        assertFalse("read path never runs writes", ReadOnly.allows(j + listOf("trigger-job", "-j", "p/build")))
+        assertFalse(ReadOnly.allows(j + listOf("abort-build", "-j", "p/build", "-b", "1")))
+    }
+
+    @Test fun commandsTargetTheExactJobAndBuildInTheirTeam() = runBlocking {
+        val r = Runner { args ->
+            when {
+                "trigger-job" in args -> ok("started checkout-api/phase:\"ci\"/tests #14\n")
+                "rerun-build" in args -> ok("started checkout-api/phase:\"ci\"/tests #13.1\n")
+                "abort-build" in args -> ok("build successfully aborted\n")
+                else -> standard().answer(args)
+            }
+        }
+        val p = provider(r)
+        val snaps = (p.pipelines() as CiResult.Success).data
+        val tests = JobKey(snaps[0].key, "tests")
+        val b13 = BuildKey(tests, "4711", "13")
+        assertEquals("Started #14", (p.run(BuildCommand.Trigger(tests)) as CiResult.Success).data)
+        assertEquals(listOf("-t", "ci-main", "trigger-job", "-j", """checkout-api/phase:"ci"/tests"""), r.sub("trigger-job").single())
+        assertEquals("Started #13.1", (p.run(BuildCommand.Rerun(b13)) as CiResult.Success).data)
+        assertEquals(listOf("-t", "ci-main", "rerun-build", "-j", """checkout-api/phase:"ci"/tests""", "-b", "13"), r.sub("rerun-build").single())
+        assertEquals("Abort requested for #13", (p.run(BuildCommand.Abort(b13)) as CiResult.Success).data)
+        assertEquals(listOf("-t", "ci-main", "abort-build", "-j", """checkout-api/phase:"ci"/tests""", "-b", "13"), r.sub("abort-build").single())
+
+        // Another team: trigger/abort pass --team; rerun has no --team in Fly and is refused rather than run in the wrong team.
+        val other = JobKey(snaps[0].key.copy(team = "other"), "tests")
+        p.run(BuildCommand.Abort(BuildKey(other, "1", "2")))
+        assertEquals(listOf("--team", "other"), r.sub("abort-build").last().takeLast(2))
+        val rerun = p.run(BuildCommand.Rerun(BuildKey(other, "1", "2"))) as CiResult.Failure
+        assertTrue(rerun.message, "own team" in rerun.message)
+        assertEquals(1, r.sub("rerun-build").size)
+    }
+
+    @Test fun failedCommandIsReportedNotRetried() = runBlocking {
+        val r = Runner { args -> if ("trigger-job" in args) err("error: forbidden") else standard().answer(args) }
+        val p = provider(r)
+        val snaps = (p.pipelines() as CiResult.Success).data
+        assertTrue(p.run(BuildCommand.Trigger(JobKey(snaps[0].key, "tests"))) is CiResult.Failure)
+        assertEquals(1, r.sub("trigger-job").size)
+    }
+
+    @Test fun manualTriggerDisabledIsReadFromJobs() {
+        val parsed = FlyJson.jobs("""[{"name":"a","disable_manual_trigger":true},{"name":"b"}]""")!!.items
+        assertEquals(listOf(true, false), parsed.map { it.disableManualTrigger })
     }
 
     // ---- logs -------------------------------------------------------------------------------------------------

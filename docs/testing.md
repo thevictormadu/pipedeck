@@ -240,3 +240,17 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 - Manual: chevron/title toggles; notes icon opens "NAME · all pods" with lines from every pod; Reconnect re-reads pods.
 
 179 unit tests.
+
+## Build actions and app Secrets (decision 74)
+- `FlyListingTest`:
+  - the `FlyWrite` allowlist accepts only the exact trigger, rerun and abort shapes (no `--watch`, `--force`, ID-only abort or `--team` on rerun), and `ReadOnly` refuses them;
+  - the exact argv for each command; `--team` for another team; the other-team rerun is refused without running Fly;
+  - "Started #N" / "Abort requested" outcomes; failures are not retried; `disable_manual_trigger` is parsed.
+- `FakeProviderTest`: demo trigger adds a pending build, abort sets aborted, and a finished build cannot be aborted.
+- `WorkloadStatusTest`: Secret refs from env/envFrom/volumes/projected (no imagePullSecrets); Secrets are read by name and decoded, binary values are shown by size, and base64 never appears.
+- `KubectlTest`: `get secrets NAME` is allowed; listing, selector or a lease delete is refused.
+- `KubeSafetyAuditTest`: only the explicit open reads a Secret; polling never does.
+- Smoke: `detail-actions-*.png` (build actions enabled); `workloads-*.png` lists `web-creds` under CONFIG.
+- Manual: enable Build Actions; in demo data Trigger/Rerun/Abort ask first and update the list; clicking a Secret opens decoded values.
+
+185 unit tests.

@@ -38,6 +38,7 @@ data class FlyJob(
     val paused: Boolean,
     val next: FlyBuild?,
     val finished: FlyBuild?,
+    val disableManualTrigger: Boolean = false,
 )
 
 /**
@@ -73,6 +74,8 @@ object FlyJson {
             paused = o.bool("paused"),
             next = o.obj("next_build")?.let(::build),
             finished = o.obj("finished_build")?.let(::build),
+            // Omitted by the server when false.
+            disableManualTrigger = o.bool("disable_manual_trigger"),
         )
     }
 

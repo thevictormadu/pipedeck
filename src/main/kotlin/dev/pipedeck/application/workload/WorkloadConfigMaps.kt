@@ -18,19 +18,50 @@ data class ConfigMapData(
     val immutable: Boolean,
     val resourceVersion: String?,
     val created: Instant?,
+    val kind: String = "ConfigMap",
+    /** Secrets only, e.g. Opaque or kubernetes.io/tls. */
+    val type: String? = null,
 )
 
-/** Read-only access to the ConfigMaps a linked Deployment references (owner decision 71). */
+/**
+ * Read-only access to the ConfigMaps (owner decision 71) and Secrets (decision 74) a linked Deployment references.
+ * Each is read by name only when the user clicks it; values are never cached, stored or logged.
+ */
 object WorkloadConfigMaps {
-    suspend fun load(cli: KubectlCli, scope: KubeScope, name: String): KubeCall<ConfigMapData> {
-        if (!KubeScope.validName(name)) return KubeCall.Failed(KubeFailure(KubeFailureKind.REJECTED, "\"$name\" is not a valid ConfigMap name"))
-        return when (val r = cli.get(scope, KubeResource.CONFIGMAPS, name)) {
+    suspend fun load(cli: KubectlCli, scope: KubeScope, name: String, secret: Boolean = false): KubeCall<ConfigMapData> {
+        val kind = if (secret) "Secret" else "ConfigMap"
+        if (!KubeScope.validName(name)) return KubeCall.Failed(KubeFailure(KubeFailureKind.REJECTED, "\"$name\" is not a valid $kind name"))
+        return when (val r = cli.get(scope, if (secret) KubeResource.SECRETS else KubeResource.CONFIGMAPS, name)) {
             is KubeCall.Failed -> if (r.failure.kind == KubeFailureKind.NOT_FOUND)
-                KubeCall.Failed(r.failure.copy(message = "ConfigMap $name does not exist in ${scope.namespace}")) else r
-            is KubeCall.Ok -> parse(r.value)?.let { KubeCall.Ok(it) }
-                ?: KubeCall.Failed(KubeFailure(KubeFailureKind.UNKNOWN, "Unrecognised ConfigMap data for $name"))
+                KubeCall.Failed(r.failure.copy(message = "$kind $name does not exist in ${scope.namespace}")) else r
+            is KubeCall.Ok -> (if (secret) parseSecret(r.value) else parse(r.value))?.let { KubeCall.Ok(it) }
+                ?: KubeCall.Failed(KubeFailure(KubeFailureKind.UNKNOWN, "Unrecognised $kind data for $name"))
         }
     }
+
+    /** Secret `data` is base64: UTF-8 text values are shown decoded; anything else only by size, like binaryData. */
+    internal fun parseSecret(o: JsonObject): ConfigMapData? = runCatching {
+        val meta = o.getAsJsonObject("metadata")
+        val text = sortedMapOf<String, String>()
+        val binary = sortedMapOf<String, Int>()
+        o.getAsJsonObject("data")?.entrySet()?.forEach { (k, v) ->
+            val bytes = java.util.Base64.getDecoder().decode(if (v.isJsonNull) "" else v.asString)
+            val decoded = runCatching {
+                java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+            }.getOrNull()
+            if (decoded != null && decoded.none { it.isISOControl() && it != '\n' && it != '\t' && it != '\r' }) text[k] = decoded else binary[k] = bytes.size
+        }
+        ConfigMapData(
+            name = meta.get("name").asString,
+            data = text,
+            binary = binary,
+            immutable = o.get("immutable")?.takeIf { it.isJsonPrimitive }?.asBoolean == true,
+            resourceVersion = meta.get("resourceVersion")?.asString,
+            created = meta.get("creationTimestamp")?.asString?.let { runCatching { Instant.parse(it) }.getOrNull() },
+            kind = "Secret",
+            type = o.get("type")?.takeIf { it.isJsonPrimitive }?.asString,
+        )
+    }.getOrNull()
 
     internal fun parse(o: JsonObject): ConfigMapData? = runCatching {
         val meta = o.getAsJsonObject("metadata")
@@ -53,11 +84,13 @@ object WorkloadConfigMaps {
      * block scalars (chomping kept exact) and single-line values JSON-quoted, then binaryData keys with sizes only.
      */
     fun render(cm: ConfigMapData, scope: KubeScope, readAt: Instant, usages: List<String>): String = buildString {
-        append("# ConfigMap ").append(cm.name).append(" · ").append(scope.namespace).append(" · ").append(scope.context).append('\n')
+        append("# ").append(cm.kind).append(' ').append(cm.name).append(" · ").append(scope.namespace).append(" · ").append(scope.context).append('\n')
         append("# Read-only copy read ").append(readAt).append(cm.resourceVersion?.let { " (resourceVersion $it)" } ?: "")
             .append(if (cm.immutable) " · immutable" else "").append(". Reopen to read again.\n")
         if (usages.isNotEmpty()) append("# Used by the Deployment as: ").append(usages.joinToString(", ")).append('\n')
-        append("# Values may be sensitive: PipeDeck does not store or log them.\n")
+        cm.type?.let { append("# Type ").append(it).append('\n') }
+        append(if (cm.kind == "Secret") "# Decoded secret values: PipeDeck does not store or log them. Avoid sharing this tab.\n"
+            else "# Values may be sensitive: PipeDeck does not store or log them.\n")
         append("data:")
         if (cm.data.isEmpty()) append(" {}\n") else append('\n')
         for ((k, v) in cm.data) {
@@ -72,7 +105,7 @@ object WorkloadConfigMaps {
             for (line in body.split('\n')) append(if (line.isEmpty()) "" else "    $line").append('\n')
         }
         if (cm.binary.isNotEmpty()) {
-            append("binaryData:  # contents not shown\n")
+            append(if (cm.kind == "Secret") "# Not text; contents not shown:\nbinary:\n" else "binaryData:  # contents not shown\n")
             for ((k, size) in cm.binary) append("  ").append(key(k)).append(": ").append(gson.toJson("<$size bytes>")).append('\n')
         }
     }

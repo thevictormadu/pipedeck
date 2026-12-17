@@ -108,7 +108,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
                 events = { KubeEditorOpener.openEvents(project, EventScope.Deployment(b), key) },
                 watched = service.isWorkloadWatched(b.id),
                 toggleWatched = { service.setWorkloadWatched(b, !service.isWorkloadWatched(b.id)); shown = null; refresh() },
-                configMap = { ref -> dev.pipedeck.ui.editor.KubeConfigMapOpener.open(project, b, ref.name, ref.usages) },
+                configMap = { ref -> dev.pipedeck.ui.editor.KubeConfigMapOpener.open(project, b, ref.name, ref.usages, ref.secret) },
                 expanded = b.id in expandedCards,
                 toggleExpanded = { if (!expandedCards.remove(b.id)) expandedCards += b.id; refresh() },
                 allLogs = { allLogs(b) },

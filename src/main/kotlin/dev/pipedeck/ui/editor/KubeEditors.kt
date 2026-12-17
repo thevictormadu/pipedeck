@@ -191,44 +191,45 @@ object KubeEditorOpener {
 }
 
 /** A ConfigMap read once into a read-only YAML tab (owner decision 71). Identity: context, namespace, name. */
-data class KubeConfigMapKey(val context: String, val namespace: String, val name: String)
+data class KubeConfigMapKey(val context: String, val namespace: String, val name: String, val secret: Boolean = false)
 
 object KubeConfigMapOpener {
-    /** Reads [name] in the background, then shows it in a read-only YAML tab; reopening reads it again. */
-    fun open(project: Project, binding: WorkloadBinding, name: String, usages: List<String>) {
+    /** Reads [name] (a ConfigMap, or a Secret with [secret]) in the background, then shows it in a read-only YAML tab; reopening reads it again. */
+    fun open(project: Project, binding: WorkloadBinding, name: String, usages: List<String>, secret: Boolean = false) {
+        val kind = if (secret) "Secret" else "ConfigMap"
         val service = PipeDeckService.getInstance(project)
-        object : com.intellij.openapi.progress.Task.Backgroundable(project, "Reading ConfigMap $name", true) {
+        object : com.intellij.openapi.progress.Task.Backgroundable(project, "Reading $kind $name", true) {
             override fun run(indicator: com.intellij.openapi.progress.ProgressIndicator) {
                 val r = com.intellij.openapi.progress.runBlockingCancellable {
-                    dev.pipedeck.application.workload.WorkloadConfigMaps.load(service.kubectl, binding.scope, name)
+                    dev.pipedeck.application.workload.WorkloadConfigMaps.load(service.kubectl, binding.scope, name, secret)
                 }
-                com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater({ show(project, binding, name, usages, r) }, project.disposed)
+                com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater({ show(project, binding, name, usages, secret, r) }, project.disposed)
             }
         }.queue()
     }
 
     private fun show(
-        project: Project, binding: WorkloadBinding, name: String, usages: List<String>,
+        project: Project, binding: WorkloadBinding, name: String, usages: List<String>, secret: Boolean,
         r: dev.pipedeck.infrastructure.kube.KubeCall<dev.pipedeck.application.workload.ConfigMapData>,
     ) {
         val cm = when (r) {
             is dev.pipedeck.infrastructure.kube.KubeCall.Failed -> {
                 NotificationGroupManager.getInstance().getNotificationGroup("PipeDeck").createNotification(
-                    "ConfigMap $name could not be read",
+                    "${if (secret) "Secret" else "ConfigMap"} $name could not be read",
                     com.intellij.openapi.util.text.StringUtil.escapeXmlEntities("${r.failure.kind.title}: ${r.failure.message}"), NotificationType.WARNING,
                 ).notify(project)
                 return
             }
             is dev.pipedeck.infrastructure.kube.KubeCall.Ok -> r.value
         }
-        val key = KubeConfigMapKey(binding.context, binding.namespace, name)
+        val key = KubeConfigMapKey(binding.context, binding.namespace, name, secret)
         val registry = KubeFileRegistry.getInstance(project)
         val manager = com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project)
         registry.get(key)?.let { manager.closeFile(it) }
         val type = com.intellij.openapi.fileTypes.FileTypeManager.getInstance().getFileTypeByExtension("yaml")
             .takeUnless { it is com.intellij.openapi.fileTypes.UnknownFileType } ?: PlainTextFileType.INSTANCE
         val text = dev.pipedeck.application.workload.WorkloadConfigMaps.render(cm, binding.scope, java.time.Instant.now(), usages)
-        val file = LightVirtualFile("$name.configmap.yaml", type, text).apply { isWritable = false }
+        val file = LightVirtualFile(if (secret) "$name.secret.yaml" else "$name.configmap.yaml", type, text).apply { isWritable = false }
         registry.put(key, file)
         com.intellij.openapi.fileEditor.OpenFileDescriptor(project, file).navigate(true)
     }

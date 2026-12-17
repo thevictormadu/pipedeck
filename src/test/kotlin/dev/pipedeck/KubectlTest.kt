@@ -40,6 +40,8 @@ class KubectlTest {
             s + listOf("get", "pods", "-w", "-o", "json"), s + listOf("logs", "p", "-f", "--since=1h"),
             s + listOf("get", "pods", "--raw", "/api"),
             s + listOf("get", "configmaps", "--selector=app=web", "-o", "json"), // ConfigMaps only by name
+            s + listOf("get", "secrets", "--selector=app=web", "-o", "json"), s + listOf("get", "secret", "creds", "-o", "json"),
+            s + listOf("delete", "leases.coordination.k8s.io", "leader"),
             // All-pods logs: never --previous, always an explicit container and tail; prefix/concurrency only with a selector.
             s + listOf("logs", "--selector=app=web", "-c", "app", "--tail=300", "--previous", "--prefix", "--max-log-requests=5"),
             s + listOf("logs", "--selector=app=web", "--tail=300", "--follow", "--prefix"),
@@ -61,6 +63,7 @@ class KubectlTest {
             listOf("--context", "arn:aws:eks:eu-west-1:1:cluster/x", KubectlCli.TIMEOUT_FLAG, "version", "-o", "json"),
             s + listOf("get", "deployments", "-o", "json"), s + listOf("get", "deployments", "web", "-o", "json"),
             s + listOf("get", "leases.coordination.k8s.io", "-o", "json"), s + listOf("get", "configmaps", "app-config", "-o", "json"),
+            s + listOf("get", "secrets", "creds", "-o", "json"),
             s + listOf("logs", "web-7d9-abc", "-c", "app", "--tail=200", "--follow"), s + listOf("logs", "web-7d9-abc", "-c", "app", "--previous"),
             s + listOf("logs", "--selector=app.kubernetes.io/name=web", "-c", "app", "--tail=300", "--follow", "--prefix", "--max-log-requests=20"),
         )) assertTrue("$args", KubeReadOnly.allows(args))

@@ -17,6 +17,7 @@ import com.intellij.util.ui.UIUtil
 import dev.pipedeck.application.monitor.PipeDeckService
 import dev.pipedeck.application.monitor.PipelineView
 import dev.pipedeck.domain.model.*
+import dev.pipedeck.domain.ports.BuildCommand
 import dev.pipedeck.ui.common.*
 import dev.pipedeck.ui.toolwindow.PipeDeckNavigator
 import kotlinx.coroutines.*
@@ -62,7 +63,8 @@ class PipelineDetailPanel(
     private data class JobRow(val job: JobSnapshot?, val group: String, val header: String? = null) {
         val id: String get() = header?.let { "h:$group" } ?: "$group|${job!!.key.name}"
     }
-    private val jobsList = RowList(CollectionListModel<JobRow>(), ::describeJob, { it.job?.key?.name ?: "" }, { r -> r.job?.let { userSelectJob(it) } }, ::jobMenu)
+    private val jobsList = RowList(CollectionListModel<JobRow>(), ::describeJob, { it.job?.key?.name ?: "" }, { r -> r.job?.let { userSelectJob(it) } }, ::jobMenu,
+        onAction = { r, id -> r.job?.let { if (id == ACTION_TRIGGER) confirmAndRun(BuildCommand.Trigger(it.key)) } })
         .apply { compact = true; accessibleContext.accessibleName = "Jobs" }
 
     // builds of the selected job
@@ -337,6 +339,10 @@ class PipelineDetailPanel(
             tooltip = "<html><b>${StringUtil.escapeXmlEntities(j.key.name)}</b>: ${StringUtil.escapeXmlEntities(text)}" +
                 (latest?.let { "<br>${StatusUi.absolute(it.changedAt)}" } ?: "") + "</html>",
             trailingText = trailing,
+            actions = listOfNotNull(
+                RowAction(ACTION_TRIGGER, AllIcons.Actions.Execute, "Trigger a new build of ${j.key.name}")
+                    .takeIf { service.buildCommandsEnabled && !j.manualTriggerDisabled },
+            ),
         )
     }
 
@@ -344,6 +350,17 @@ class PipelineDetailPanel(
         val j = r.job ?: return null
         return DefaultActionGroup().apply {
             j.latest?.let { b -> add(action("View Latest Logs", null, LOGS_ICON) { PipeDeckNavigator.getInstance(project).openLogs(b.key) }) }
+            if (service.buildCommandsEnabled) {
+                add(object : AnAction("Trigger New Build…", "Start a new build of ${j.key.name} with the latest inputs", AllIcons.Actions.Execute) {
+                    override fun getActionUpdateThread() = ActionUpdateThread.EDT
+                    override fun update(e: AnActionEvent) {
+                        e.presentation.isEnabled = !j.manualTriggerDisabled
+                        if (j.manualTriggerDisabled) e.presentation.description = "This job disables manual triggers"
+                    }
+                    override fun actionPerformed(e: AnActionEvent) = confirmAndRun(BuildCommand.Trigger(j.key))
+                })
+                addSeparator()
+            }
             add(browserAction("Open Job in Browser") { service.webUrl(j.key) })
             add(action("Copy Job Name", null, AllIcons.Actions.Copy) { CopyPasteManager.getInstance().setContents(StringSelection(j.key.name)) })
         }
@@ -460,11 +477,64 @@ class PipelineDetailPanel(
             ACTION_LOGS -> openLogs(b)
             ACTION_COPY -> copyBuildId(b)
             ACTION_WEB -> openInBrowser(b)
+            ACTION_RERUN -> confirmAndRun(BuildCommand.Rerun(b.key))
+            ACTION_ABORT -> confirmAndRun(BuildCommand.Abort(b.key))
+        }
+    }
+
+    // ---- build commands (decision 74) ----------------------------------------------------------------------
+
+    private val running = HashSet<BuildCommand>()
+
+    /** Names the exact target, pipeline, job and build; nothing runs unless the user confirms. */
+    private fun confirmAndRun(command: BuildCommand) {
+        if (!service.buildCommandsEnabled || command in running) return
+        val pipeline = key.displayName
+        val paused = service.view(key)?.summary?.paused == true
+        val (question, ok) = when (command) {
+            is BuildCommand.Trigger -> "Start a new build of ${command.job.name} with the latest inputs?" to "Trigger Build"
+            is BuildCommand.Rerun -> "Rerun #${command.build.number} of ${command.job.name} with the same inputs?\nConcourse numbers the new build #${command.build.number}.1 (or the next free rerun number)." to "Rerun Build"
+            is BuildCommand.Abort -> "Abort #${command.build.number} of ${command.job.name}? Its running steps are stopped." to "Abort Build"
+        }
+        val details = buildString {
+            append("\n\n").append(service.commandTarget).append(", team ").append(key.team)
+            append("\nPipeline: ").append(pipeline)
+            append("\nJob: ").append(command.job.name)
+            if (command !is BuildCommand.Trigger) append("\nBuild: #").append((command as? BuildCommand.Rerun)?.build?.number ?: (command as BuildCommand.Abort).build.number)
+            if (paused && command !is BuildCommand.Abort) append("\n\nThe pipeline is paused: the build stays pending until it is unpaused.")
+        }
+        val icon = if (command is BuildCommand.Abort) com.intellij.openapi.ui.Messages.getWarningIcon() else com.intellij.openapi.ui.Messages.getQuestionIcon()
+        if (com.intellij.openapi.ui.Messages.showOkCancelDialog(project, question + details, command.title, ok, "Cancel", icon) !=
+            com.intellij.openapi.ui.Messages.OK) return
+        running += command
+        buildsList.repaint(); jobsList.repaint()
+        scope.launch {
+            val r = service.runBuildCommand(command)
+            withContext(Dispatchers.EDT) {
+                running -= command
+                val group = com.intellij.notification.NotificationGroupManager.getInstance().getNotificationGroup("PipeDeck")
+                when (r) {
+                    is CiResult.Success -> group.createNotification("${command.job.name}: ${StringUtil.escapeXmlEntities(r.data)}", com.intellij.notification.NotificationType.INFORMATION).notify(project)
+                    is CiResult.Partial -> group.createNotification("${command.job.name}: ${StringUtil.escapeXmlEntities(r.data)}", com.intellij.notification.NotificationType.INFORMATION).notify(project)
+                    is CiResult.Failure -> group.createNotification(
+                        "${command.title} failed",
+                        StringUtil.escapeXmlEntities("${r.reason.title}: ${r.message}"),
+                        com.intellij.notification.NotificationType.WARNING,
+                    ).notify(project)
+                }
+                if (command.job == selectedJob) reloadHistory(keepSelection = true)
+                buildsList.repaint(); jobsList.repaint()
+            }
         }
     }
 
     private fun buildMenu(b: BuildSummary): DefaultActionGroup = DefaultActionGroup().apply {
         add(action("View Logs", "Open the full log of #${b.key.number} in an editor tab", LOGS_ICON) { openLogs(b) })
+        if (service.buildCommandsEnabled) {
+            if (b.status.isActive) add(action("Abort Build…", "Abort #${b.key.number}", AllIcons.Actions.Suspend) { confirmAndRun(BuildCommand.Abort(b.key)) })
+            else add(action("Rerun with Same Inputs…", "Start a new build with the inputs of #${b.key.number}", AllIcons.Actions.Restart) { confirmAndRun(BuildCommand.Rerun(b.key)) })
+            addSeparator()
+        }
         add(action("Copy Build ID", null, AllIcons.Actions.Copy) { copyBuildId(b) })
         if (service.webUrl(b.key) != null) add(browserAction("Open Build in Browser") { service.webUrl(b.key) })
     }
@@ -489,6 +559,11 @@ class PipelineDetailPanel(
                 "<br>Build ID ${StringUtil.escapeXmlEntities(b.key.id)}</html>",
             trailingText = age,
             actions = listOfNotNull(
+                when {
+                    !service.buildCommandsEnabled -> null
+                    b.status.isActive -> RowAction(ACTION_ABORT, AllIcons.Actions.Suspend, "Abort #$n…")
+                    else -> RowAction(ACTION_RERUN, AllIcons.Actions.Restart, "Rerun #$n with the same inputs…")
+                },
                 RowAction(ACTION_LOGS, LOGS_ICON, "View logs of #$n (Space)"),
                 RowAction(ACTION_COPY, AllIcons.Actions.Copy, "Copy build ID"),
                 service.webUrl(b.key)?.let { RowAction(ACTION_WEB, AllIcons.General.Web, "Open #$n in browser") },
@@ -510,6 +585,9 @@ class PipelineDetailPanel(
         private const val ACTION_LOGS = "logs"
         private const val ACTION_COPY = "copy"
         private const val ACTION_WEB = "web"
+        private const val ACTION_RERUN = "rerun"
+        private const val ACTION_ABORT = "abort"
+        private const val ACTION_TRIGGER = "trigger"
         /** Notes-style icon used for every "view logs" action. */
         val LOGS_ICON: javax.swing.Icon get() = AllIcons.FileTypes.Text
     }

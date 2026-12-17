@@ -40,6 +40,8 @@ data class DeploymentStatus(
     val conditions: List<DeploymentCondition>,
     /** ConfigMaps the pod template references (env, envFrom, volumes), in first-use order. */
     val configMaps: List<ConfigMapRef> = emptyList(),
+    /** Secrets the pod template references the same way (not imagePullSecrets). */
+    val secrets: List<ConfigMapRef> = emptyList(),
 ) {
     fun condition(type: String) = conditions.firstOrNull { it.type == type }
 }
@@ -108,8 +110,10 @@ data class PodInfo(
 /** A Service whose selector matches the Deployment's pod template, so traffic to it reaches these pods. */
 data class ServiceInfo(val name: String, val selector: Map<String, String>)
 
-/** How the pod template uses a ConfigMap, e.g. "envFrom app", "env app: LOG_LEVEL", "volume config". */
-data class ConfigMapRef(val name: String, val usages: List<String>, val optional: Boolean)
+/** How the pod template uses a ConfigMap or [secret], e.g. "envFrom app", "env app: LOG_LEVEL", "volume config". */
+data class ConfigMapRef(val name: String, val usages: List<String>, val optional: Boolean, val secret: Boolean = false) {
+    val kind: String get() = if (secret) "Secret" else "ConfigMap"
+}
 
 /**
  * An HTTPRoute sending traffic to this workload's Services. [accepted]/[resolved] come from the route's status
@@ -187,6 +191,7 @@ object KubeParse {
                 DeploymentCondition(type, c.str("status") ?: "Unknown", c.str("reason"), c.str("message"), c.time("lastUpdateTime") ?: c.time("lastTransitionTime"))
             },
             configMaps = configMapRefs(template?.obj("spec")),
+            secrets = configMapRefs(template?.obj("spec"), secret = true),
         )
     }.getOrNull()
 
@@ -269,27 +274,31 @@ object KubeParse {
         RawLease(name, holder, spec.time("renewTime"), spec.int("leaseDurationSeconds"))
     }
 
-    /** ConfigMaps used by a pod template: env valueFrom, envFrom, configMap and projected volumes. */
-    internal fun configMapRefs(podSpec: JsonObject?): List<ConfigMapRef> {
+    /**
+     * ConfigMaps (or with [secret], Secrets) used by a pod template: env valueFrom, envFrom, and plain or projected
+     * volumes. A Secret volume names its Secret in `secretName`.
+     */
+    internal fun configMapRefs(podSpec: JsonObject?, secret: Boolean = false): List<ConfigMapRef> {
         if (podSpec == null) return emptyList()
+        val (fromKey, keyRef, source) = if (secret) Triple("secretRef", "secretKeyRef", "secret") else Triple("configMapRef", "configMapKeyRef", "configMap")
         val uses = LinkedHashMap<String, MutableList<String>>()
         val required = HashSet<String>()
-        fun use(ref: JsonObject?, usage: String) {
-            val name = ref?.str("name")?.takeIf { KubeScope.validName(it) } ?: return
+        fun use(ref: JsonObject?, usage: String, nameKey: String = "name") {
+            val name = ref?.str(nameKey)?.takeIf { KubeScope.validName(it) } ?: return
             uses.getOrPut(name) { mutableListOf() }.let { if (usage !in it) it += usage }
             if (ref.bool("optional") != true) required += name
         }
         for (c in podSpec.arr("initContainers").objects() + podSpec.arr("containers").objects()) {
             val cn = c.str("name") ?: "?"
-            c.arr("envFrom").objects().forEach { use(it.obj("configMapRef"), "envFrom $cn") }
-            c.arr("env").objects().forEach { e -> use(e.obj("valueFrom")?.obj("configMapKeyRef"), "env $cn: ${e.str("name")}") }
+            c.arr("envFrom").objects().forEach { use(it.obj(fromKey), "envFrom $cn") }
+            c.arr("env").objects().forEach { e -> use(e.obj("valueFrom")?.obj(keyRef), "env $cn: ${e.str("name")}") }
         }
         for (v in podSpec.arr("volumes").objects()) {
             val vn = v.str("name") ?: "?"
-            use(v.obj("configMap"), "volume $vn")
-            v.obj("projected")?.arr("sources").objects().forEach { use(it.obj("configMap"), "volume $vn") }
+            use(v.obj(source), "volume $vn", if (secret) "secretName" else "name")
+            v.obj("projected")?.arr("sources").objects().forEach { use(it.obj(source), "volume $vn") }
         }
-        return uses.map { (n, u) -> ConfigMapRef(n, u, optional = n !in required) }
+        return uses.map { (n, u) -> ConfigMapRef(n, u, optional = n !in required, secret = secret) }
     }
 
     /** core/v1 Events (as returned by `kubectl get events -o json`); malformed items are skipped. */

@@ -48,8 +48,10 @@ data class KubeScope(val context: String, val namespace: String) {
     }
 }
 
-/** The only resource types PipeDeck reads. Secrets, ConfigMaps and anything else are never requested. */
-/** [byNameOnly]: read one object by name, never listed (ConfigMaps the Deployment references, owner decision 71). */
+/**
+ * The only resource types PipeDeck reads. [byNameOnly]: read one object by name when the user clicks it, never listed
+ * or polled (ConfigMaps and Secrets the Deployment references, owner decisions 71 and 74).
+ */
 enum class KubeResource(val arg: String, val label: String, val byNameOnly: Boolean = false) {
     DEPLOYMENTS("deployments", "Deployments"),
     REPLICASETS("replicasets", "ReplicaSets"),
@@ -59,6 +61,7 @@ enum class KubeResource(val arg: String, val label: String, val byNameOnly: Bool
     HTTPROUTES("httproutes.gateway.networking.k8s.io", "HTTPRoutes"),
     LEASES("leases.coordination.k8s.io", "Leases"),
     CONFIGMAPS("configmaps", "ConfigMaps", byNameOnly = true),
+    SECRETS("secrets", "Secrets", byNameOnly = true),
 }
 
 enum class KubeFailureKind(val title: String) {
@@ -127,7 +130,7 @@ object KubeErrors {
 
 /**
  * Defence in depth: every argv is checked against the read-only allowlist before a process starts. Cluster commands
- * must name `--context` and `--namespace`; no write verbs, `exec`, `port-forward`, all-namespaces, secrets or
+ * must name `--context` and `--namespace`; no write verbs, `exec`, `port-forward`, all-namespaces, listed secrets or
  * `config use-context` / `set-*`.
  */
 internal object KubeReadOnly {

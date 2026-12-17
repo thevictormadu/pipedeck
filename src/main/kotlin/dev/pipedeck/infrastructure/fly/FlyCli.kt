@@ -40,6 +40,21 @@ class FlyCli(private val runner: CommandRunner, private val pathOverride: () -> 
                 kotlinx.coroutines.flow.flowOf(dev.pipedeck.infrastructure.cli.StreamEvent.LaunchFailed(r.message))
         }
 
+    /**
+     * One of the owner-approved Concourse writes ([FlyWrite], decision 74). Never retried: the caller reports the
+     * outcome and refreshes. Returns Fly's own output (e.g. `started p/j #12`).
+     */
+    suspend fun write(args: List<String>, target: String): FlyCall<String> {
+        if (!FlyWrite.allows(args)) return FlyCall.Failed(FlyFailure(FailureReason.UNKNOWN, FlyWrite.MESSAGE))
+        val exe = when (val r = executable()) {
+            is FlyExecutable.Resolution.Found -> r.path
+            is FlyExecutable.Resolution.NotFound -> return FlyCall.Failed(FlyFailure(FailureReason.CLI_MISSING, r.message))
+        }
+        val result = runner.run(CommandSpec(exe, args, timeout = Duration.ofSeconds(60), maxStdoutBytes = 64 * 1024))
+        FlyErrors.classify(result, target)?.let { return FlyCall.Failed(it) }
+        return FlyCall.Ok((result as CommandResult.Exited).stdoutText.trim())
+    }
+
     internal suspend fun <T> call(
         args: List<String>,
         target: String,
@@ -88,4 +103,30 @@ internal object ReadOnly {
 
     fun message(args: List<String>) =
         "PipeDeck only runs read-only Fly commands; refused 'fly ${subcommand(args) ?: args.firstOrNull().orEmpty()}'."
+}
+
+/**
+ * The only Fly commands that change Concourse (owner decision 74), each in one exact shape:
+ * `-t T trigger-job -j P/J [--team X]`, `-t T rerun-build -j P/J -b N`, `-t T abort-build -j P/J -b N [--team X]`.
+ * No `--watch`, no `--force`, no build-id-only abort. Checked before any process starts; [ReadOnly] never allows them.
+ */
+internal object FlyWrite {
+    const val MESSAGE = "PipeDeck only triggers, reruns or aborts one exact job or build."
+    private val BUILD_NUMBER = Regex("""\d{1,9}(\.\d{1,9}){0,5}""")
+
+    private fun value(v: String?) = v != null && v.isNotBlank() && !v.startsWith("-") && v.none { it.isISOControl() }
+    private fun jobRef(v: String?) = value(v) && v!!.contains('/') && !v.endsWith("/")
+
+    fun allows(a: List<String>): Boolean {
+        if (a.size < 5 || a[0] != "-t" || !value(a[1]) || a[3] != "-j" || !jobRef(a[4])) return false
+        val rest = a.drop(5)
+        fun team(r: List<String>) = r.isEmpty() || (r.size == 2 && r[0] == "--team" && value(r[1]))
+        fun build(r: List<String>) = r.size >= 2 && r[0] == "-b" && BUILD_NUMBER.matches(r[1])
+        return when (a[2]) {
+            "trigger-job" -> team(rest)
+            "rerun-build" -> build(rest) && rest.size == 2
+            "abort-build" -> build(rest) && team(rest.drop(2))
+            else -> false
+        }
+    }
 }

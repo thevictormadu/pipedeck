@@ -71,6 +71,7 @@ object FlySnapshots {
                 groups = exact?.groups?.ifEmpty { null } ?: configuredGroups[name].orEmpty(),
                 latest = latest?.let { summary(jk, it, now) },
                 lastCompleted = completed?.let { summary(jk, it, now) },
+                manualTriggerDisabled = exact?.disableManualTrigger == true,
             )
         }
         return PipelineSnapshot(key, p.paused, p.archived, snapshots, jobsComplete = jobs != null, observedAt = now)

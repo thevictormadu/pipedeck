@@ -54,6 +54,8 @@ data class JobSnapshot(
     val latest: BuildSummary?,
     /** Most recent completed build; equals [latest] when that has completed. */
     val lastCompleted: BuildSummary?,
+    /** The job sets `disable_manual_trigger`: the server refuses manual builds. */
+    val manualTriggerDisabled: Boolean = false,
 )
 
 data class PipelineSnapshot(

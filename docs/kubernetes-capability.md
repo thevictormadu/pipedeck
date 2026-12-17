@@ -50,7 +50,7 @@ or `config set-*` were run, and no Secrets or ConfigMaps were read. Raw output w
   `--selector` is equality-only (`k=v` pairs of label-safe characters), only for lists, never combined with a name (PD-062 narrows ReplicaSets and Pods to the Deployment's `matchLabels`).
 - `--context C --namespace N … logs POD [-c CONTAINER] [--tail=N] [--previous] [--follow] [--timestamps]`.
 - All pods of a Deployment (decision 73): `logs --selector=SEL -c CONTAINER --tail=300 --follow [--timestamps] --prefix --max-log-requests=5..20`. Verified live: one prefixed stream per pod.
-- ConfigMaps only by name (decision 71). Everything else is refused: other verbs, other resource types (Secrets), `-A`, `-w`, `--raw`, `-o yaml`,
+- ConfigMaps and Secrets only by name, on the user's click (decisions 71, 74). Everything else is refused: other verbs, other resource types, listing Secrets, `-A`, `-w`, `--raw`, `-o yaml`,
   `--kubeconfig`, missing context or namespace, names that look like flags.
 
 ## PD-062 live status reads (decision 59)

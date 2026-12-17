@@ -18,7 +18,7 @@ class FakeCiProvider(
     private val latencyMs: Long = 150,
 ) : CiProvider {
     override val displayName = "Demo (synthetic data)"
-    override val capabilities = ProviderCapabilities(structuredSteps = true, stepLogAttribution = false)
+    override val capabilities = ProviderCapabilities(structuredSteps = true, stepLogAttribution = false, buildCommands = true)
 
     private class FakeBuild(
         val id: String,
@@ -228,6 +228,30 @@ class FakeCiProvider(
             (pipelines + (large ?: emptyList())).flatMap { it.jobs }.firstOrNull { it.key == job }?.builds?.take(limit)?.toList()
         } ?: return CiResult.Failure(FailureReason.UNKNOWN, "Job no longer exists")
         return CiResult.Success(found.map { summary(job, it, now) }, now)
+    }
+
+    /** Simulated: a trigger or rerun adds a pending build (demo numbering), an abort marks the build aborted. */
+    override suspend fun run(command: BuildCommand): CiResult<String> {
+        gate()?.let { return it }
+        val now = clock()
+        val text = synchronized(lock) {
+            val j = (pipelines + (large ?: emptyList())).flatMap { it.jobs }.firstOrNull { it.key == command.job }
+                ?: return CiResult.Failure(FailureReason.UNKNOWN, "Job no longer exists")
+            when (command) {
+                is BuildCommand.Abort -> {
+                    val b = j.builds.firstOrNull { it.id == command.build.id } ?: return CiResult.Failure(FailureReason.UNKNOWN, "Build no longer exists")
+                    if (!b.status.isActive) return CiResult.Failure(FailureReason.UNKNOWN, "#${b.number} has already finished.")
+                    b.status = BuildStatus.ABORTED; b.end = now
+                    "Demo: aborted #${b.number}"
+                }
+                else -> {
+                    val n = (j.builds.firstOrNull()?.number ?: 0) + 1
+                    j.builds.add(0, FakeBuild("b-${nextId++}", n, BuildStatus.PENDING, now, null))
+                    "Demo: started #$n"
+                }
+            }
+        }
+        return CiResult.Success(text, now)
     }
 
     private fun find(build: BuildKey): Pair<FakeJob, FakeBuild>? = synchronized(lock) {

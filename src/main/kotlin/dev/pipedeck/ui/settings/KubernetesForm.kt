@@ -53,9 +53,9 @@ internal class KubernetesForm(private val s: AppSettings.State) {
             row {
                 comment(
                     maxLineLength = MAX_LINE_LENGTH_WORD_WRAP,
-                    comment = "Read-only: PipeDeck runs only <code>kubectl get</code> (Deployments, ReplicaSets, Pods, Events, Services, HTTPRoutes, Leases, and by name the ConfigMaps a linked Deployment references), " +
+                    comment = "Read-only: PipeDeck runs only <code>kubectl get</code> (Deployments, ReplicaSets, Pods, Events, Services, HTTPRoutes, Leases, and by name, when you open one, the ConfigMaps and Secrets a linked Deployment references), " +
                         "<code>logs</code> and <code>version</code>, always with <code>--context</code> and <code>--namespace</code>. " +
-                        "It never switches or edits your kubeconfig, reads Secrets, runs <code>exec</code> or changes anything in the cluster.",
+                        "It never switches or edits your kubeconfig, lists Secrets, runs <code>exec</code> or changes anything in the cluster.",
                 )
             }
         }.enabledIf(object : com.intellij.ui.layout.ComponentPredicate() {
@@ -134,7 +134,7 @@ internal class KubernetesForm(private val s: AppSettings.State) {
                     KubeFailureKind.FORBIDDEN -> "✗ ${res.label}: not allowed"
                     else -> "✗ ${res.label}: ${esc(o.failure.message)}"
                 }
-                null -> "? ${res.label}"
+                null -> if (res.byNameOnly) "· ${res.label}: read by name when you open one (not checked here)" else "? ${res.label}"
             }
         }
         val verdict = if (r.usable) "<b>Ready</b> to show workloads in this namespace."

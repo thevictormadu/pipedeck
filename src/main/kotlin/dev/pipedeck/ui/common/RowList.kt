@@ -331,14 +331,16 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
     // Right padding lines the last icon's edge up with the trailing time on the title line.
     private val actionBox = JPanel(GridBagLayout()).apply { isOpaque = false; border = JBUI.Borders.emptyRight(ACTION_EDGE); add(actionStrip) }
     private val detailEast = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 0)).apply { isOpaque = false }
+    private val titleEast = JPanel(BorderLayout()).apply { isOpaque = false }
     private var layoutCompact: Boolean? = null
 
     init {
         val trailingBox = JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(6), 0)).apply { isOpaque = false; add(time); add(trailing) }
         titleRow.add(title, BorderLayout.CENTER)
-        titleRow.add(trailingBox, BorderLayout.EAST)
+        titleEast.add(trailingBox, BorderLayout.CENTER)
+        titleRow.add(titleEast, BorderLayout.EAST)
         detailRow.add(line2, BorderLayout.CENTER)
-        detailEast.add(dotsBox); detailEast.add(actionBox)
+        detailEast.add(dotsBox)
         detailRow.add(detailEast, BorderLayout.EAST)
         line2.isOpaque = false; line2.ipad = JBUI.emptyInsets()
         titleRow.alignmentX = 0f; detailRow.alignmentX = 0f
@@ -353,10 +355,16 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
         layoutCompact = compact
         text.removeAll()
         titleRow.remove(badgeBox); detailRow.remove(badgeBox)
+        titleEast.remove(actionBox); detailEast.remove(actionBox)
         if (compact) {
             titleRow.add(badgeBox, BorderLayout.WEST)
+            // One line: actions follow the trailing time at the row's right edge.
+            actionBox.border = JBUI.Borders.empty()
+            titleEast.add(actionBox, BorderLayout.EAST)
             text.add(titleRow)
         } else {
+            actionBox.border = JBUI.Borders.emptyRight(ACTION_EDGE)
+            detailEast.add(actionBox)
             detailRow.add(badgeBox, BorderLayout.WEST)
             text.add(titleRow); text.add(Box.createVerticalStrut(JBUI.scale(5))); text.add(detailRow)
         }
@@ -632,14 +640,14 @@ class RowList<T>(
         if (i in 0 until model.size) getCellBounds(i, i)?.let { repaint(it) }
     }
 
-    /** Row actions sit at the right end of the detail (second) line, one [ACTION_SLOT] each. */
+    /** Row actions sit at the right end of the detail (second) line, or of the only line when compact; one [ACTION_SLOT] each. */
     private fun actionIndexAt(i: Int, e: MouseEvent): Int {
         val n = describe(model.getElementAt(i)).actions.size
         if (n == 0) return -1
         val b = getCellBounds(i, i)
         val slot = JBUI.scale(ACTION_SLOT)
-        val right = b.maxX.toInt() - JBUI.scale(ROW_RIGHT_INSET + ACTION_EDGE)
-        val top = b.y + b.height / 2 - JBUI.scale(2)
+        val right = b.maxX.toInt() - JBUI.scale(ROW_RIGHT_INSET + if (compact) 0 else ACTION_EDGE)
+        val top = if (compact) b.y else b.y + b.height / 2 - JBUI.scale(2)
         if (e.x >= right || e.x < right - n * slot || e.y < top) return -1
         return (e.x - (right - n * slot)) / slot
     }

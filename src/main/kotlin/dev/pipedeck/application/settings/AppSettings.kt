@@ -60,6 +60,9 @@ class AppSettings : PersistentStateComponent<AppSettings.State> {
         /** Last context and namespace checked in settings; only a default for new workload links. */
         var kubeContext: String = ""
         var kubeNamespace: String = ""
+
+        /** Trigger, rerun and abort builds (decision 74); off until the user turns it on. */
+        var buildCommandsEnabled: Boolean = false
     }
 
     private var state = State()

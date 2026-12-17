@@ -51,6 +51,13 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
                 row("Max concurrent live logs:") { intTextField(1..10).bindIntText(s::maxLiveSessions) }
             }
             group("Kubernetes (read-only)") { KubernetesForm(s).build(this) }
+            group("Build Actions") {
+                row {
+                    checkBox("Allow triggering, rerunning and aborting builds").bindSelected(s::buildCommandsEnabled)
+                        .comment("Adds Trigger New Build to jobs, and Rerun with Same Inputs / Abort to builds. Each asks for confirmation and runs " +
+                            "<code>fly trigger-job</code>, <code>rerun-build</code> or <code>abort-build</code> on that exact job or build.")
+                }
+            }
             val demoSelected = object : com.intellij.ui.layout.ComponentPredicate() {
                 override fun invoke() = dataSource?.selectedItem == DataSource.DEMO
                 override fun addListener(listener: (Boolean) -> Unit) = dataSource!!.addActionListener { listener(invoke()) }
@@ -78,7 +85,7 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
                 }
                 row("Version:") { label("PipeDeck ${CapabilityReport.pluginVersion()} (job/build monitor beta)") }
                 row("Capabilities:") {
-                    text("Demo: synthetic data, structured steps. Fly: read-only commands only; never logs in, syncs or changes pipelines. " +
+                    text("Demo: synthetic data, structured steps. Fly: read-only commands, plus trigger/rerun/abort only when Build Actions are enabled and confirmed; never logs in, syncs or changes pipelines. " +
                         "Fly builds show the full build log; structured steps are not available.", MAX_LINE_LENGTH_WORD_WRAP)
                 }
                 row {
@@ -118,13 +125,13 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
     override fun apply() {
         val before = AppSettings.getInstance().state.scenario
         val connectionBefore = AppSettings.getInstance().state.let { listOf(it.dataSource, it.flyPath, it.flyTarget, it.flyTeam) }
-        val compactBefore = AppSettings.getInstance().state.let { it.compactList to it.kubernetesEnabled }
+        val compactBefore = AppSettings.getInstance().state.let { listOf(it.compactList, it.kubernetesEnabled, it.buildCommandsEnabled) }
         super.apply()
         val connectionAfter = AppSettings.getInstance().state.let { listOf(it.dataSource, it.flyPath, it.flyTarget, it.flyTeam) }
         if (AppSettings.getInstance().state.scenario != before || connectionAfter != connectionBefore) {
             ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).resetScope() }
         }
-        if (AppSettings.getInstance().state.let { it.compactList to it.kubernetesEnabled } != compactBefore) {
+        if (AppSettings.getInstance().state.let { listOf(it.compactList, it.kubernetesEnabled, it.buildCommandsEnabled) } != compactBefore) {
             ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).touch() }
         }
     }

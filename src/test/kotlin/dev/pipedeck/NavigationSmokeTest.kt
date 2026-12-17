@@ -49,7 +49,9 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         // A plain pipeline and an instanced one (instance-variable chips in the header).
         val plain = service.state.pipelines.first { it.snapshot.jobs.isNotEmpty() && it.key.instanceVars.isEmpty() }
         val instanced = service.state.pipelines.first { it.snapshot.jobs.isNotEmpty() && it.key.instanceVars.size > 1 }
-        for ((label, view) in listOf("detail" to plain, "instanced" to instanced)) {
+        val appState = dev.pipedeck.application.settings.AppSettings.getInstance().state
+        for ((label, view) in listOf("detail" to plain, "instanced" to instanced, "detail-actions" to plain)) {
+            appState.buildCommandsEnabled = label == "detail-actions"
             val panel = dev.pipedeck.ui.details.PipelineDetailPanel(project, view.key, null, null)
             try {
                 com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("build", { panel.selectedBuildId() != null }, 20)
@@ -59,6 +61,7 @@ class NavigationSmokeTest : BasePlatformTestCase() {
                 for (w in listOf(320, 900)) paint(panel.component, w, label)
             } finally {
                 com.intellij.openapi.util.Disposer.dispose(panel)
+                appState.buildCommandsEnabled = false
             }
         }
         val list = dev.pipedeck.ui.pipelines.PipelinesPanel(project)
@@ -94,7 +97,8 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         val b = dev.pipedeck.application.workload.WorkloadBinding("b", "g", "deploy-dev", "dev", "dev-eks", "team-a", "web", null, "uid", now)
         val dep = dev.pipedeck.application.workload.DeploymentStatus("web", "uid", 4, 4, 3, 3, 3, 3, 0, "7", false,
             mapOf("app" to "web"), false, mapOf("app" to "web"), mapOf("web" to "registry.example/web:1.4.2"), emptyList(),
-            listOf(dev.pipedeck.application.workload.ConfigMapRef("web-config", listOf("envFrom web", "volume cfg"), false)))
+            listOf(dev.pipedeck.application.workload.ConfigMapRef("web-config", listOf("envFrom web", "volume cfg"), false)),
+            secrets = listOf(dev.pipedeck.application.workload.ConfigMapRef("web-creds", listOf("env web: DB_PASSWORD"), false, secret = true)))
         fun c(name: String = "web", ready: Boolean = true, reason: String? = null, restarts: Int = 0) =
             dev.pipedeck.application.workload.ContainerInfo(name, "registry.example/web:1.4.2", "sha256:" + "ab12".repeat(16), ready, restarts,
                 if (reason == null) "running" else "waiting", reason, null, if (restarts > 0) "Error" else null, if (restarts > 0) 1 else null, null)

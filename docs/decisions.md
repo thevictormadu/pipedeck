@@ -211,7 +211,7 @@ The plan and events API would give exact per-step status and logs, but `fly curl
     - multi-line values use block scalars with exact chomping; single-line values are JSON-quoted;
     - binaryData shows only key and size.
   - Values are not cached, stored or logged. Reopening reads the ConfigMap again and replaces the tab.
-  - Secrets remain refused.
+  - Secrets remain refused (superseded by decision 74: app Secrets by name).
 72. **Pipeline detail is two columns; build actions live on each build row** (owner).
   - Layout: Jobs | RECENT BUILDS at every width (stacked below 520px). The build-detail pane, build picker, newer-build banner and STEPS UI are removed: Fly reports no steps, so the pane only repeated the selected row. `StepList` is deleted; `CiProvider.steps` stays for a future provider.
   - Each build row carries inline actions (`RowContent.actions`): View Logs, Copy Build ID, Open in Browser (only when a web URL exists). They sit right-aligned on the row's second line under the age, with hover highlight and tooltips; the row's context menu offers the same, and Space opens logs.
@@ -222,3 +222,22 @@ The plan and events API would give exact per-step status and logs, but `fly curl
   - "Logs of All Pods" (notes icon on the card header, ⋮ menu) opens one tab: `logs --selector=SEL -c MAIN --tail=300 --follow --prefix --max-log-requests=clamp(pods,5,20)`. MAIN is the linked container or the first app container.
   - Refused for selectors with matchExpressions, before the Deployment is read, or with no pods. `--previous` is never combined with a selector.
   - Pods are those present when the stream started; Reconnect reads the current pods again. Lines keep the `[pod/NAME/CONTAINER]` prefix; JSON formatting skips it.
+74. **Build actions (trigger, rerun, abort) and read-only app Secrets** (owner).
+  - Build actions are an owner decision under spec §594. They are off by default; Settings › PipeDeck › Build Actions enables them, and the Fly provider must report `buildCommands`.
+    - Job rows get Trigger New Build (hidden or disabled when the job has `disable_manual_trigger`).
+    - Build rows get Abort while active, otherwise Rerun with Same Inputs. The context menus offer the same.
+    - Every action asks first: a dialog names the target, team, pipeline, job and build (abort uses a warning icon). A double click cannot run it twice. The result is a balloon, then that pipeline refreshes.
+  - Only exact shapes run, through a separate `FlyWrite` allowlist (the read path's `ReadOnly` still refuses them):
+    - `-t T trigger-job -j P/J [--team X]`
+    - `-t T rerun-build -j P/J -b N`
+    - `-t T abort-build -j P/J -b N [--team X]`
+    - Never `--watch` or `--force`. Writes have a 60 s timeout and are never retried.
+  - Fly's `rerun-build` has no `--team`, so reruns in a team other than the target's own are refused with a hint to use the browser.
+  - The demo provider simulates the actions locally.
+  - Not verified against the live Concourse: only the allowlist, argv and demo behaviour are tested.
+- **Lease delete dropped.** It was implemented on request, then removed by the owner as too complex. PipeDeck still never changes the cluster.
+- **App Secrets, read-only, like ConfigMaps.** This supersedes the Secret exclusion in decisions 56 and 71.
+  - CONFIG lists the Secrets referenced by the pod template, with a lock icon: `secretRef`, `secretKeyRef`, `secret` volumes and projected `secret`. imagePullSecrets are excluded.
+  - Clicking one runs `get secrets NAME -o json`, by name only; listing Secrets or using a selector stays refused.
+  - The values open decoded in a read-only `NAME.secret.yaml` tab with the type and a sensitivity warning. Values that are not UTF-8 text show only their size.
+  - Nothing is cached, stored or logged. Background polling and notifications never read Secrets (asserted in `KubeSafetyAuditTest`).

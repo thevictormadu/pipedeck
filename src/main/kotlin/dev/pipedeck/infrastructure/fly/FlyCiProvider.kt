@@ -32,7 +32,7 @@ class FlyCiProvider(
     private val clock: () -> Instant = Instant::now,
 ) : CiProvider {
     override val displayName = "Fly CLI"
-    override val capabilities = ProviderCapabilities(structuredSteps = false, stepLogAttribution = false)
+    override val capabilities = ProviderCapabilities(structuredSteps = false, stepLogAttribution = false, buildCommands = true)
 
     /** [seenBuildId]: newest feed build when fetched; only newer builds of unknown jobs trigger a re-fetch. */
     private class JobsEntry(val jobs: List<FlyJob>, val pipelineUpdated: Instant?, val seenBuildId: Long)
@@ -142,6 +142,31 @@ class FlyCiProvider(
         }
     }
 
+    /**
+     * `trigger-job`, `rerun-build` or `abort-build` on the exact job/build, in the pipeline's team. Fly's `rerun-build`
+     * has no `--team`, so builds of other teams are refused rather than rerun in the wrong team.
+     */
+    override suspend fun run(command: BuildCommand): CiResult<String> {
+        val sc = scope ?: return CiResult.Failure(FailureReason.UNKNOWN, "Not connected yet.")
+        val t = sc.target.name
+        val team = command.job.pipeline.team
+        val args = when (command) {
+            is BuildCommand.Trigger -> listOf("-t", t, "trigger-job", "-j", FlyRefs.job(command.job)) + sc.teamFlag(team)
+            is BuildCommand.Rerun -> {
+                if (sc.teamFlag(team).isNotEmpty()) return CiResult.Failure(
+                    FailureReason.UNKNOWN,
+                    "Fly can only rerun builds of target $t's own team (${sc.target.team}); rerun #${command.build.number} of team $team in the browser.",
+                )
+                listOf("-t", t, "rerun-build", "-j", FlyRefs.job(command.job), "-b", command.build.number)
+            }
+            is BuildCommand.Abort -> listOf("-t", t, "abort-build", "-j", FlyRefs.job(command.job), "-b", command.build.number) + sc.teamFlag(team)
+        }
+        return when (val r = cli.write(args, t)) {
+            is FlyCall.Failed -> r.failure.toResult()
+            is FlyCall.Ok -> CiResult.Success(outcome(command, r.value), clock())
+        }
+    }
+
     override suspend fun steps(build: BuildKey): StepsResult =
         StepsResult.Unsupported("Fly does not report structured steps")
 
@@ -160,6 +185,15 @@ class FlyCiProvider(
     }
 
     // ---- internals ------------------------------------------------------------------------------------------
+
+    /** Fly prints `started PIPELINE/JOB #N` for trigger and rerun; abort prints a confirmation line. */
+    internal fun outcome(command: BuildCommand, output: String): String {
+        val started = Regex("""started \S+ #(\S+)""").find(output)?.groupValues?.get(1)
+        return when (command) {
+            is BuildCommand.Abort -> "Abort requested for #${command.build.number}"
+            else -> started?.let { "Started #$it" } ?: "Requested; the new build appears after the next refresh"
+        }
+    }
 
     /** Verified target/team, re-checked periodically and after any failure; caches reset when the scope changes. */
     private suspend fun scope(): FlyCall<FlyScope> {

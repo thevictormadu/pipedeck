@@ -44,4 +44,17 @@ class FakeProviderTest {
     @Test fun largeScenarioProducesThousandPipelines() = runBlocking {
         assertTrue(snaps(provider(DemoScenario.LARGE).pipelines()).size >= 1000)
     }
+
+    @Test fun demoCommandsStartAndAbortBuildsLocally() = runBlocking {
+        val p = provider()
+        val job = snaps(p.pipelines()).flatMap { it.jobs }.first { it.latest != null }
+        val latest = job.latest!!.key.number.toInt()
+        val started = p.run(dev.pipedeck.domain.ports.BuildCommand.Trigger(job.key)) as CiResult.Success
+        assertEquals("Demo: started #${latest + 1}", started.data)
+        val fresh = snaps(p.pipelines()).flatMap { it.jobs }.first { it.key == job.key }.latest!!
+        assertEquals(BuildStatus.PENDING, fresh.status)
+        assertTrue(p.run(dev.pipedeck.domain.ports.BuildCommand.Abort(fresh.key)) is CiResult.Success)
+        assertEquals(BuildStatus.ABORTED, snaps(p.pipelines()).flatMap { it.jobs }.first { it.key == job.key }.latest!!.status)
+        assertTrue("finished builds cannot be aborted", p.run(dev.pipedeck.domain.ports.BuildCommand.Abort(fresh.key)) is CiResult.Failure)
+    }
 }

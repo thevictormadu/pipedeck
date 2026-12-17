@@ -20,7 +20,7 @@ import java.time.Instant
 
 /**
  * PD-068: every Kubernetes feature run once through a recording kubectl, then audited as a whole: only allowlisted
- * read verbs, always an explicit context and namespace, no watch, no secrets. Plus the request budget of polling,
+ * read verbs, always an explicit context and namespace, no watch, Secrets only by name when the user opens one. Plus the request budget of polling,
  * on a virtual clock.
  */
 class KubeSafetyAuditTest {
@@ -72,15 +72,19 @@ class KubeSafetyAuditTest {
         cli.logs(binding.scope, KubeLogRequest("web-1", "app", previous = true, follow = false, tail = 1000)).toList()
         cli.logs(binding.scope, KubeLogRequest("web", "app", previous = false, follow = true, tail = 300, selector = "app=web", maxRequests = 5)).toList()
         WorkloadConfigMaps.load(cli, binding.scope, "app-config")
+        val beforeSecret = rec.calls.size
+        WorkloadConfigMaps.load(cli, binding.scope, "creds", secret = true)
 
         val calls = rec.calls.toList()
+        assertEquals("only the explicit open reads a Secret", listOf(beforeSecret), calls.indices.filter { "secrets" in calls[it] })
+        assertEquals(listOf("get", "secrets", "creds", "-o", "json"), calls.last().takeLast(5))
         val verbs = calls.map { a -> a.first { !it.startsWith("-") && it != "dev-eks" && it != "team-a" && it != "team-b" } }.toSet()
         assertEquals(setOf("version", "config", "get", "logs"), verbs)
         val resources = calls.filter { "get" in it }.map { it[it.indexOf("get") + 1] }.toSet()
         assertEquals(KubeResource.entries.map { it.arg }.toSet(), resources)
         for (a in calls) {
             assertTrue("$a", KubeReadOnly.allows(a))
-            assertFalse("$a", a.any { it in setOf("-w", "--watch", "-A", "--all-namespaces", "secrets", "--raw", "exec", "auth") })
+            assertFalse("$a", a.any { it in setOf("-w", "--watch", "-A", "--all-namespaces", "--raw", "exec", "auth") })
             if ("get" in a || "logs" in a) {
                 assertEquals("$a", listOf("--context", "dev-eks", "--namespace"), a.take(3))
                 assertTrue("$a", a[3] == "team-a" || a[3] == "team-b")
@@ -103,7 +107,7 @@ class KubeSafetyAuditTest {
             t = now.plusSeconds(s.toLong())
             for ((every, light) in pollers) if (s % every == 0) m.request(binding, light = light)
         }
-        return rec.calls.toList()
+        return rec.calls.toList().also { c -> assertTrue("polling never reads Secrets", c.none { "secrets" in it || "secret" in it }) }
     }
 
     @Test fun pollingStaysWithinTheMeasuredBudget() {

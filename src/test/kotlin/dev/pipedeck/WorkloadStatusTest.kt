@@ -220,6 +220,33 @@ class WorkloadStatusTest {
         assertTrue(refs.single { it.name == "flags" }.optional)
         assertFalse(refs.single { it.name == "app-config" }.optional)
         assertEquals(emptyList<ConfigMapRef>(), KubeParse.deployment(json(deployment()))!!.configMaps)
+
+        val secrets = KubeParse.configMapRefs(json(spec.toString().replace("\"volumes\":[", "\"imagePullSecrets\":[{\"name\":\"pull\"}],\"volumes\":[{\"name\":\"tls\",\"secret\":{\"secretName\":\"tls-cert\",\"optional\":true}},")), secret = true)
+        assertEquals("pull secrets are not app secrets", listOf("creds", "tls-cert"), secrets.map { it.name })
+        assertEquals(listOf("envFrom app", "env app: PW", "volume all"), secrets[0].usages)
+        assertTrue(secrets.all { it.secret })
+        assertTrue(secrets.single { it.name == "tls-cert" }.optional)
+    }
+
+    @Test fun secretsAreReadByNameDecodedAndNonTextShownBySizeOnly() = runBlocking {
+        val (runner, _) = monitor { a ->
+            if ("creds" in a) ok("""{"metadata":{"name":"creds","resourceVersion":"7"},"type":"Opaque",
+                "data":{"password":"czNjcjN0","config.json":"eyJhIjogMX0K","key.der":"AAECAw=="}}""")
+            else err("Error from server (NotFound): secrets \"gone\" not found")
+        }
+        val cli = KubectlCli(runner) { kubectl.toString() }
+        val s = (WorkloadConfigMaps.load(cli, binding.scope, "creds", secret = true) as KubeCall.Ok).value
+        assertEquals(listOf("--context", "dev-eks", "--namespace", "team-a", KubectlCli.TIMEOUT_FLAG, "get", "secrets", "creds", "-o", "json"), runner.calls.single())
+        assertEquals(mapOf("config.json" to "{\"a\": 1}\n", "password" to "s3cr3t"), s.data)
+        assertEquals(mapOf("key.der" to 4), s.binary)
+        val text = WorkloadConfigMaps.render(s, binding.scope, now, listOf("envFrom app"))
+        assertTrue(text, text.startsWith("# Secret creds · team-a · dev-eks\n"))
+        assertTrue(text, text.contains("# Type Opaque\n# Decoded secret values"))
+        assertTrue(text, text.contains("  password: \"s3cr3t\"\n"))
+        assertTrue(text, text.contains("  key.der: \"<4 bytes>\"\n"))
+        assertFalse(text.contains("AAECAw") || text.contains("czNjcjN0"))
+        val gone = WorkloadConfigMaps.load(cli, binding.scope, "gone", secret = true) as KubeCall.Failed
+        assertEquals("Secret gone does not exist in team-a", gone.failure.message)
     }
 
     @Test fun configMapsAreReadByNameAndRenderedAsExactReadOnlyYaml() = runBlocking {

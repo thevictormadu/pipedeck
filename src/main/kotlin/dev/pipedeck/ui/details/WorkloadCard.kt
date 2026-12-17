@@ -296,14 +296,15 @@ internal object WorkloadCard {
                 else muted(text, tooltip = esc("Holder identity ${l.holder}"))
             }
         }
-        out += sectionTitle("CONFIG", "ConfigMaps referenced by the pod template (env, envFrom, volumes)")
-        val refs = s.deployment?.configMaps.orEmpty()
-        if (refs.isEmpty()) out += muted("The pod template references no ConfigMaps.")
+        out += sectionTitle("CONFIG", "ConfigMaps and Secrets referenced by the pod template (env, envFrom, volumes)")
+        val refs = s.deployment?.let { it.configMaps + it.secrets }.orEmpty()
+        if (refs.isEmpty()) out += muted("The pod template references no ConfigMaps or Secrets.")
         refs.forEach { ref ->
             val link = ActionLink(ref.name) { actions.configMap(ref) }.apply {
                 font = smallFont()
-                setIcon(AllIcons.FileTypes.Yaml, false)
-                toolTipText = "<html>Open a read-only copy with its values in the editor<br>${ref.usages.joinToString("<br>") { esc(it) }}</html>"
+                setIcon(if (ref.secret) AllIcons.Nodes.Padlock else AllIcons.FileTypes.Yaml, false)
+                toolTipText = "<html>" + (if (ref.secret) "Secret: open a read-only copy with its decoded values in the editor"
+                    else "Open a read-only copy with its values in the editor") + "<br>${ref.usages.joinToString("<br>") { esc(it) }}</html>"
             }
             val usage = JBLabel(ref.usages.joinToString(", ") + if (ref.optional) " · optional" else "").apply {
                 font = smallFont(); foreground = UIUtil.getContextHelpForeground()
