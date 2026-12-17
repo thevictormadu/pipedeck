@@ -1,0 +1,125 @@
+package dev.pipedeck.application.workload
+
+import dev.pipedeck.infrastructure.kube.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Observes bound workloads on request only (a detail tab showing them asks, at most every [POLL_INTERVAL]); nothing
+ * is watched in the background. Required reads: the Deployment by name, its ReplicaSets and pods (narrowed to the
+ * Deployment's equality selector when it has one). Optional reads (Services, HTTPRoutes, Leases) are cached for
+ * [OPTIONAL_TTL]; a resource type the cluster does not have is not asked for again in that scope.
+ */
+class WorkloadMonitor(
+    private val scope: CoroutineScope,
+    private val cli: () -> KubectlCli,
+    private val onChange: () -> Unit,
+    private val clock: () -> Instant = Instant::now,
+) {
+    private val snapshots = ConcurrentHashMap<String, WorkloadSnapshot>()
+    private val inFlight = ConcurrentHashMap.newKeySet<String>()
+    private val optional = ConcurrentHashMap<String, Pair<Instant, Optional>>()
+    private val unsupported = ConcurrentHashMap.newKeySet<String>()
+
+    fun snapshot(id: String): WorkloadSnapshot? = snapshots[id]
+    fun loading(id: String): Boolean = id in inFlight
+
+    /** Fetches unless a fresh observation exists (or [force]) or one is already in flight. */
+    fun request(b: WorkloadBinding, force: Boolean = false) {
+        val last = snapshots[b.id]
+        if (last != null && last.binding != b) snapshots.remove(b.id)
+        if (!force && last != null && last.binding == b && Duration.between(last.observedAt, clock()) < POLL_INTERVAL) return
+        if (!inFlight.add(b.id)) return
+        onChange()
+        scope.launch {
+            try {
+                snapshots[b.id] = fetch(b)
+            } finally {
+                inFlight.remove(b.id)
+                onChange()
+            }
+        }
+    }
+
+    fun forget(id: String) { snapshots.remove(id) }
+
+    fun reset() { snapshots.clear(); optional.clear(); unsupported.clear() }
+
+    internal suspend fun fetch(b: WorkloadBinding): WorkloadSnapshot = coroutineScope {
+        val kube = cli()
+        val now = clock()
+        val s = b.scope
+        val d = when (val r = kube.get(s, KubeResource.DEPLOYMENTS, b.name)) {
+            is KubeCall.Failed -> return@coroutineScope WorkloadSnapshot(b, now, failure =
+                if (r.failure.kind == KubeFailureKind.NOT_FOUND) r.failure.copy(message = "Deployment ${b.name} no longer exists in ${b.namespace}") else r.failure)
+            is KubeCall.Ok -> KubeParse.deployment(r.value)
+                ?: return@coroutineScope WorkloadSnapshot(b, now, failure = KubeFailure(KubeFailureKind.UNKNOWN, "Unrecognised Deployment data for ${b.name}"))
+        }
+        val selector = if (d.selectorHasExpressions) null else KubeScope.selector(d.selector)
+        val setsCall = async { kube.get(s, KubeResource.REPLICASETS, selector = selector) }
+        val podsCall = async { kube.get(s, KubeResource.PODS, selector = selector) }
+        val extra = async { optional(kube, b, now) }
+        val unavailable = mutableMapOf<KubeResource, KubeFailure>()
+        val sets = when (val r = setsCall.await()) {
+            is KubeCall.Ok -> KubeParse.replicaSets(r.value)
+            is KubeCall.Failed -> { unavailable[KubeResource.REPLICASETS] = r.failure; null }
+        }
+        val pods = when (val r = podsCall.await()) {
+            // Without ReplicaSets, ownership cannot be established, so pods are not shown rather than guessed.
+            is KubeCall.Ok -> sets?.let { WorkloadRules.pods(d, it, KubeParse.pods(r.value)) }
+            is KubeCall.Failed -> { unavailable[KubeResource.PODS] = r.failure; null }
+        }
+        val opt = extra.await()
+        unavailable += opt.failures
+        WorkloadSnapshot(
+            binding = b,
+            observedAt = now,
+            deployment = d,
+            replicaSets = sets.orEmpty(),
+            pods = pods,
+            routes = if (opt.services != null && opt.routes != null) WorkloadRules.routes(d, opt.services, opt.routes) else null,
+            leases = if (pods != null && opt.leases != null) WorkloadRules.leases(pods, opt.leases) else null,
+            unavailable = unavailable,
+        )
+    }
+
+    internal data class Optional(
+        val services: List<ServiceInfo>?,
+        val routes: List<RouteInfo>?,
+        val leases: List<Triple<String, String, Instant?>>?,
+        val failures: Map<KubeResource, KubeFailure>,
+    )
+
+    private suspend fun optional(kube: KubectlCli, b: WorkloadBinding, now: Instant): Optional {
+        val key = "${b.context}|${b.namespace}"
+        optional[key]?.let { (at, v) -> if (Duration.between(at, now) < OPTIONAL_TTL) return v }
+        val failures = mutableMapOf<KubeResource, KubeFailure>()
+        suspend fun <T> read(r: KubeResource, parse: (com.google.gson.JsonObject) -> T): T? {
+            if ("$key|${r.name}" in unsupported) return null
+            return when (val c = kube.get(b.scope, r)) {
+                is KubeCall.Ok -> parse(c.value)
+                is KubeCall.Failed -> {
+                    if (c.failure.kind == KubeFailureKind.UNSUPPORTED) unsupported += "$key|${r.name}" else failures[r] = c.failure
+                    null
+                }
+            }
+        }
+        val routes = read(KubeResource.HTTPROUTES) { KubeParse.routes(it, b.namespace) }
+        val services = if (routes.isNullOrEmpty()) null else read(KubeResource.SERVICES) { KubeParse.services(it) }
+        val leases = read(KubeResource.LEASES) { KubeParse.leases(it) }
+        // Routes need Services to be matched; no routes at all means nothing to match.
+        val v = Optional(services ?: if (routes != null && routes.isEmpty()) emptyList() else null, routes, leases, failures)
+        optional[key] = now to v
+        return v
+    }
+
+    companion object {
+        val POLL_INTERVAL: Duration = Duration.ofSeconds(30)
+        val OPTIONAL_TTL: Duration = Duration.ofMinutes(2)
+    }
+}

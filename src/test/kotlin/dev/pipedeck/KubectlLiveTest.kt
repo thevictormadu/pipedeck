@@ -30,6 +30,16 @@ class KubectlLiveTest {
             val v = dev.pipedeck.application.workload.WorkloadVerifier.verify(cli, scope, name)
             println("LIVE verify $name: ${(v as? dev.pipedeck.application.workload.Verification.Verified)?.facts?.copy(uid = "<uid>") ?: v}")
             assertTrue(v is dev.pipedeck.application.workload.Verification.Verified)
+            val binding = dev.pipedeck.application.workload.WorkloadBinding("live", "live", null, "live", scope.context, scope.namespace, name, null,
+                (v as dev.pipedeck.application.workload.Verification.Verified).facts.uid, null)
+            val monitor = dev.pipedeck.application.workload.WorkloadMonitor(this, { cli }, {})
+            val t0 = System.nanoTime()
+            val snap = monitor.fetch(binding)
+            println("LIVE snapshot in ${(System.nanoTime() - t0) / 1_000_000}ms health=${snap.health} failure=${snap.failure?.kind} " +
+                "summary=${dev.pipedeck.application.workload.WorkloadRules.summary(snap)} pods=${snap.pods?.size} old=${snap.oldPods} " +
+                "routes=${snap.routes?.size} leases=${snap.leases?.size} unavailable=${snap.unavailable.keys}")
+            assertNull(snap.failure)
+            assertNotNull(snap.pods)
         }
         Unit
     }

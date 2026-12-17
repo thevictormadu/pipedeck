@@ -480,7 +480,16 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
 
     fun removeWorkloadBinding(id: String) {
         prefs.state.workloadBindings.removeIf { it.id == id }
+        workloads.forget(id)
         update { it }
+    }
+
+    /** Live observations of bound workloads, fetched only while a detail tab shows them (PD-062). */
+    val workloads = dev.pipedeck.application.workload.WorkloadMonitor(scope, { kubectl }, { touch() })
+
+    /** Asks for a fresh observation of [b]; ignored when Kubernetes is off. */
+    fun requestWorkload(b: dev.pipedeck.application.workload.WorkloadBinding, force: Boolean = false) {
+        if (kubernetesEnabled) workloads.request(b, force)
     }
 
     /** Favourites are per pipeline (all its instances); subscriptions are per instance. */

@@ -16,6 +16,9 @@ import com.intellij.util.ui.UIUtil
 import dev.pipedeck.application.monitor.PipeDeckService
 import dev.pipedeck.application.presentation.PipelinePresentation
 import dev.pipedeck.application.workload.WorkloadBinding
+import dev.pipedeck.application.workload.WorkloadHealth
+import dev.pipedeck.domain.model.BuildStatus
+import java.time.Instant
 import dev.pipedeck.domain.model.PipelineKey
 import dev.pipedeck.ui.common.action
 import dev.pipedeck.ui.common.smallFont
@@ -27,14 +30,18 @@ import javax.swing.BoxLayout
 import javax.swing.JPanel
 
 /**
- * RUNTIME section of a pipeline detail tab: the Kubernetes workloads the user linked to this pipeline.
- * Hidden unless Kubernetes is enabled in settings. Live status arrives with PD-062.
+ * RUNTIME section of a pipeline detail tab: the Kubernetes workloads the user linked to this pipeline, with their live
+ * read-only status (PD-062/063). Hidden unless Kubernetes is enabled. Status is fetched only while the tab is showing,
+ * at most every [WorkloadMonitor.POLL_INTERVAL], plus on Refresh.
  */
 internal class WorkloadSection(private val project: Project, private val key: PipelineKey, private val jobs: () -> List<String>) {
     private val service = PipeDeckService.getInstance(project)
     private val group = PipelinePresentation.pipelineGroupKey(key)
-    private val rows = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); isOpaque = false }
-    private var shown: List<WorkloadBinding>? = null
+    private val rows = JPanel(com.intellij.ui.components.panels.VerticalLayout(0)).apply { isOpaque = false }
+    private var shown: Any? = null
+    private var ticks = 0
+    /** Pod lists the user toggled; otherwise pods are open unless the workload is Ready. */
+    private val podsToggled = HashMap<String, Boolean>()
 
     val component = JPanel(BorderLayout()).apply {
         border = JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(6, 12, 8, 8))
@@ -47,52 +54,66 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         add(rows, BorderLayout.CENTER)
     }
 
+    private fun bindings() = service.workloadBindings(group).sortedWith(compareBy({ it.environment.lowercase() }, { it.name }))
+
+    /** Called by the panel's ticker: polls while visible and keeps ages current. */
+    fun tick() {
+        if (!component.isShowing || !service.kubernetesEnabled) return
+        bindings().forEach { service.requestWorkload(it) }
+        // Rebuild every third tick (15s) so ages stay current without disturbing tooltips and hover.
+        if (++ticks % 3 == 0) { shown = null; refresh() }
+    }
+
     fun refresh() {
         component.isVisible = service.kubernetesEnabled
         if (!component.isVisible) return
-        val bindings = service.workloadBindings(group).sortedWith(compareBy({ it.environment.lowercase() }, { it.name }))
-        if (bindings == shown) return
-        shown = bindings
+        val bindings = bindings()
+        val now = Instant.now()
+        val state = bindings.map { b -> Triple(b, service.workloads.snapshot(b.id), service.workloads.loading(b.id)) } to ciKey(bindings) to podsToggled.toMap()
+        if (state == shown) return
+        shown = state
         rows.removeAll()
         if (bindings.isEmpty()) {
             rows.add(JBLabel("No workloads linked.").apply { foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.emptyTop(4) })
         }
-        for (b in bindings) rows.add(row(b))
+        for (b in bindings) {
+            val snap = service.workloads.snapshot(b.id)?.takeIf { it.binding == b }
+            if (snap == null && component.isShowing) service.requestWorkload(b)
+            val expanded = podsToggled[b.id] ?: (snap?.health != WorkloadHealth.READY)
+            rows.add(WorkloadCard.build(b, snap, service.workloads.loading(b.id), ci(b), expanded, now, WorkloadCard.Actions(
+                refresh = { service.requestWorkload(b, force = true) },
+                more = { c -> menu(b, c) },
+                togglePods = { podsToggled[b.id] = !expanded; refresh() },
+                copy = { CopyPasteManager.getInstance().setContents(StringSelection(it)) },
+            )))
+        }
         rows.revalidate(); rows.repaint()
     }
 
-    private fun row(b: WorkloadBinding): JPanel {
-        val text = "<html><b>${esc(b.environment)}</b>&nbsp;&nbsp;${esc(b.name)}" +
-            "<font color='${UIUtil.colorToHex(UIUtil.getContextHelpForeground())}'>&nbsp;&nbsp;${esc(b.namespace)} · ${esc(b.context)}" +
-            (b.job?.let { " · job ${esc(it)}" } ?: "") + "</font></html>"
-        val label = JBLabel(text).apply {
-            toolTipText = "<html>Deployment <b>${esc(b.name)}</b><br>Context ${esc(b.context)}<br>Namespace ${esc(b.namespace)}" +
-                (b.container?.let { "<br>Container ${esc(it)}" } ?: "") +
-                (b.verifiedAt?.let { "<br>Linked and verified ${TIME.format(it.atZone(ZoneId.systemDefault()))}" } ?: "") + "</html>"
+    /** CI side of the CI-vs-runtime comparison: the linked deploy job's last completed build, else the pipeline's status. */
+    private fun ci(b: WorkloadBinding): BuildStatus? {
+        val view = service.view(key) ?: return null
+        if (b.job != null) return view.snapshot.jobs.firstOrNull { it.key.name == b.job }?.lastCompleted?.status
+        return view.summary.primary
+    }
+
+    private fun ciKey(bindings: List<WorkloadBinding>) = bindings.map { ci(it) }
+
+    private fun menu(b: WorkloadBinding, c: java.awt.Component) {
+        val menu = DefaultActionGroup().apply {
+            add(action("Edit Link…", null, AllIcons.Actions.Edit) { openDialog(b) })
+            add(action("Copy kubectl Command", "A read-only command for this workload, to run yourself", AllIcons.Actions.Copy) {
+                CopyPasteManager.getInstance().setContents(StringSelection("kubectl --context ${b.context} -n ${b.namespace} get deployment ${b.name}"))
+            })
+            addSeparator()
+            add(action("Remove Link", null, AllIcons.General.Remove) { remove(b) })
         }
-        val more = InplaceButton(com.intellij.openapi.ui.popup.IconButton("More actions", AllIcons.Actions.More)) { e ->
-            val menu = DefaultActionGroup().apply {
-                add(action("Edit Link…", null, AllIcons.Actions.Edit) { openDialog(b) })
-                add(action("Copy kubectl Command", "A read-only command for this workload, to run yourself", AllIcons.Actions.Copy) {
-                    CopyPasteManager.getInstance().setContents(StringSelection("kubectl --context ${b.context} -n ${b.namespace} get deployment ${b.name}"))
-                })
-                addSeparator()
-                add(action("Remove Link", null, AllIcons.General.Remove) { remove(b) })
-            }
-            val c = e.source as java.awt.Component
-            ActionManager.getInstance().createActionPopupMenu("PipeDeckWorkload", menu).component.show(c, 0, c.height)
-        }
-        return JPanel(BorderLayout(JBUI.scale(6), 0)).apply {
-            isOpaque = false
-            border = JBUI.Borders.emptyTop(4)
-            alignmentX = 0f
-            add(label, BorderLayout.CENTER)
-            add(more, BorderLayout.EAST)
-        }
+        ActionManager.getInstance().createActionPopupMenu("PipeDeckWorkload", menu).component.show(c, 0, c.height)
     }
 
     private fun openDialog(existing: WorkloadBinding?) {
         WorkloadLinkDialog(project, group, key.name, jobs(), existing).show()
+        shown = null
         refresh()
     }
 
@@ -104,9 +125,4 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         if (ok) { service.removeWorkloadBinding(b.id); refresh() }
     }
 
-    private fun esc(t: String) = StringUtil.escapeXmlEntities(t)
-
-    private companion object {
-        val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM HH:mm")
-    }
 }

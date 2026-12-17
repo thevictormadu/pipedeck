@@ -26,6 +26,18 @@ data class KubeScope(val context: String, val namespace: String) {
 
         fun validName(n: String) = n.length <= 253 && DNS_SUBDOMAIN.matches(n)
 
+        private val LABEL_KEY = Regex("""([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?""")
+        private val LABEL_VALUE = Regex("""([A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?)?""")
+
+        /** Equality-only label selector `k=v,k2=v2` with valid label keys and values (nothing else can be expressed). */
+        fun validSelector(s: String) = s.isNotEmpty() && s.length <= 1024 && s.split(',').all { term ->
+            val parts = term.split('=')
+            parts.size == 2 && parts[0].length <= 317 && LABEL_KEY.matches(parts[0]) && parts[1].length <= 63 && LABEL_VALUE.matches(parts[1])
+        }
+
+        fun selector(labels: Map<String, String>): String? =
+            labels.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }.takeIf { labels.isNotEmpty() && validSelector(it) }
+
         fun of(context: String, namespace: String): KubeScope? =
             KubeScope(context.trim(), namespace.trim()).takeIf { validContext(it.context) && validNamespace(it.namespace) }
     }
@@ -37,6 +49,7 @@ enum class KubeResource(val arg: String, val label: String) {
     REPLICASETS("replicasets", "ReplicaSets"),
     PODS("pods", "Pods"),
     EVENTS("events", "Events"),
+    SERVICES("services", "Services"),
     HTTPROUTES("httproutes.gateway.networking.k8s.io", "HTTPRoutes"),
     LEASES("leases.coordination.k8s.io", "Leases"),
 }
@@ -137,7 +150,12 @@ internal object KubeReadOnly {
 
     private fun getArgs(a: List<String>): Boolean {
         if (a.isEmpty() || a[0] !in RESOURCES) return false
-        val tail = if (a.size >= 2 && !a[1].startsWith("-")) { if (!KubeScope.validName(a[1])) return false; a.drop(2) } else a.drop(1)
+        var tail = if (a.size >= 2 && !a[1].startsWith("-")) { if (!KubeScope.validName(a[1])) return false; a.drop(2) } else a.drop(1)
+        tail.firstOrNull()?.takeIf { it.startsWith("--selector=") }?.let { sel ->
+            if (a.size >= 2 && !a[1].startsWith("-")) return false
+            if (!KubeScope.validSelector(sel.removePrefix("--selector="))) return false
+            tail = tail.drop(1)
+        }
         return tail == listOf("-o", "json")
     }
 
@@ -175,9 +193,9 @@ class KubectlCli(private val runner: CommandRunner, private val pathOverride: ()
     suspend fun serverVersion(context: String): KubeCall<String> =
         call(listOf("--context", context, TIMEOUT_FLAG, "version", "-o", "json"), KubeScope(context, "")) { gitVersion(it, "serverVersion") }
 
-    /** `get RESOURCE [NAME] -o json` in exactly [scope]. */
-    suspend fun get(scope: KubeScope, resource: KubeResource, name: String? = null): KubeCall<JsonObject> =
-        call(scoped(scope) + listOfNotNull("get", resource.arg, name) + listOf("-o", "json"), scope) {
+    /** `get RESOURCE [NAME | --selector=k=v,…] -o json` in exactly [scope]. */
+    suspend fun get(scope: KubeScope, resource: KubeResource, name: String? = null, selector: String? = null): KubeCall<JsonObject> =
+        call(scoped(scope) + listOfNotNull("get", resource.arg, name, selector?.let { "--selector=$it" }) + listOf("-o", "json"), scope) {
             runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull()
         }
 

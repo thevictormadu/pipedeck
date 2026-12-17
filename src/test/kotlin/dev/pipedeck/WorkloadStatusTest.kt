@@ -1,0 +1,255 @@
+package dev.pipedeck
+
+import com.google.gson.JsonParser
+import dev.pipedeck.application.workload.*
+import dev.pipedeck.infrastructure.cli.CommandResult
+import dev.pipedeck.infrastructure.cli.CommandRunner
+import dev.pipedeck.infrastructure.cli.CommandSpec
+import dev.pipedeck.infrastructure.cli.StreamEvent
+import dev.pipedeck.infrastructure.kube.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import java.nio.file.Files
+import java.time.Duration
+import java.time.Instant
+
+/** PD-062 status model on synthetic Deployment/ReplicaSet/Pod JSON (shapes as captured from kubectl 1.36). */
+class WorkloadStatusTest {
+    private val now = Instant.parse("2026-12-17T12:00:00Z")
+    private val binding = WorkloadBinding("b1", "fly|s|t|p", null, "dev", "dev-eks", "team-a", "web", null, "dep-uid", now)
+
+    // ---- synthetic objects ---------------------------------------------------------------------------------------
+
+    private fun deployment(
+        replicas: Int = 3, ready: Int = 3, updated: Int = replicas, available: Int = ready,
+        generation: Int = 4, observed: Int = 4, revision: String = "7", uid: String = "dep-uid",
+        conditions: String = """[{"type":"Available","status":"True"},{"type":"Progressing","status":"True","reason":"NewReplicaSetAvailable"}]""",
+    ) = """{"metadata":{"name":"web","uid":"$uid","generation":$generation,"annotations":{"deployment.kubernetes.io/revision":"$revision"}},
+        "spec":{"replicas":$replicas,"selector":{"matchLabels":{"app":"web"}},
+          "template":{"metadata":{"labels":{"app":"web","tier":"api"}},"spec":{"containers":[{"name":"app","image":"registry.example.test/team/web:1.4.2"}]}}},
+        "status":{"observedGeneration":$observed,"updatedReplicas":$updated${if (ready > 0) ""","readyReplicas":$ready""" else ""},"availableReplicas":$available,
+          "conditions":$conditions}}"""
+
+    private fun rs(name: String, revision: String, replicas: Int, owner: String = "dep-uid") =
+        """{"metadata":{"name":"$name","uid":"$name-uid","annotations":{"deployment.kubernetes.io/revision":"$revision"},
+           "ownerReferences":[{"kind":"Deployment","name":"web","uid":"$owner","controller":true}]},
+           "spec":{"replicas":$replicas},"status":{"readyReplicas":$replicas}}"""
+
+    private fun pod(
+        name: String, rs: String, ready: Boolean = true, state: String = """{"running":{"startedAt":"2026-12-17T11:00:00Z"}}""",
+        restarts: Int = 0, labels: String = """{"app":"web","pod-template-hash":"h"}""", phase: String = "Running", extra: String = "",
+    ) = """{"metadata":{"name":"$name","uid":"$name-uid","labels":$labels,"creationTimestamp":"2026-12-17T11:00:00Z"$extra,
+           "ownerReferences":[{"kind":"ReplicaSet","name":"$rs","uid":"$rs-uid","controller":true}]},
+           "spec":{"containers":[{"name":"app","image":"registry.example.test/team/web:1.4.2"}]},
+           "status":{"phase":"$phase","containerStatuses":[{"name":"app","ready":$ready,"restartCount":$restarts,"state":$state,
+             "imageID":"registry.example.test/team/web@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}]}}"""
+
+    private fun list(vararg items: String) = """{"items":[${items.joinToString(",")}]}"""
+    private fun json(s: String) = JsonParser.parseString(s).asJsonObject
+
+    private fun snapshot(d: String, sets: List<String>, pods: List<String>?, b: WorkloadBinding = binding): WorkloadSnapshot {
+        val dep = KubeParse.deployment(json(d))!!
+        val rsList = KubeParse.replicaSets(json(list(*sets.toTypedArray())))
+        return WorkloadSnapshot(b, now, dep, rsList, pods?.let { WorkloadRules.pods(dep, rsList, KubeParse.pods(json(list(*it.toTypedArray())))) })
+    }
+
+    // ---- health ---------------------------------------------------------------------------------------------------
+
+    @Test fun allReplicasReadyOnTheCurrentRevisionIsReady() {
+        val s = snapshot(deployment(), listOf(rs("web-new", "7", 3), rs("web-old", "6", 0)), listOf(pod("web-new-a", "web-new"), pod("web-new-b", "web-new"), pod("web-new-c", "web-new")))
+        assertEquals(WorkloadHealth.READY, s.health)
+        assertEquals("3/3 ready", WorkloadRules.summary(s))
+        assertTrue(s.pods!!.all { it.current })
+        assertEquals("web-new", s.currentReplicaSet?.name)
+        assertEquals(mapOf("app" to setOf("sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")), WorkloadRules.digests(s))
+    }
+
+    @Test fun rollingUpdateIsProgressingAndOldPodsAreFlagged() {
+        val s = snapshot(
+            deployment(updated = 1, ready = 3, revision = "8", conditions = """[{"type":"Available","status":"True"},{"type":"Progressing","status":"True","reason":"ReplicaSetUpdated"}]"""),
+            listOf(rs("web-new", "8", 1), rs("web-old", "7", 2)),
+            listOf(pod("web-new-a", "web-new"), pod("web-old-a", "web-old"), pod("web-old-b", "web-old")),
+        )
+        assertEquals(WorkloadHealth.PROGRESSING, s.health)
+        assertEquals("3/3 ready · rolling out (1/3 updated)", WorkloadRules.summary(s))
+        assertEquals(listOf("web-new-a"), s.pods!!.filter { it.current }.map { it.name })
+        assertEquals(2, s.oldPods)
+    }
+
+    @Test fun twoOfThreeReadyWithoutARolloutIsDegraded() {
+        val s = snapshot(deployment(ready = 2, available = 2), listOf(rs("web-new", "7", 3)),
+            listOf(pod("web-new-a", "web-new"), pod("web-new-b", "web-new"), pod("web-new-c", "web-new", ready = false)))
+        assertEquals(WorkloadHealth.DEGRADED, s.health)
+        assertTrue(WorkloadRules.summary(s).startsWith("2/3 ready"))
+    }
+
+    @Test fun crashLoopAndImagePullErrorsAreDegradedWithTheReportedReason() {
+        val crash = snapshot(deployment(ready = 2), listOf(rs("web-new", "7", 3)), listOf(
+            pod("web-new-a", "web-new"), pod("web-new-b", "web-new"),
+            pod("web-new-c", "web-new", ready = false, restarts = 5, state = """{"waiting":{"reason":"CrashLoopBackOff","message":"back-off 5m0s"}}"""),
+        ))
+        assertEquals(WorkloadHealth.DEGRADED, crash.health)
+        assertEquals("2/3 ready · CrashLoopBackOff", WorkloadRules.summary(crash))
+        assertEquals(5, crash.pods!!.single { it.name == "web-new-c" }.restarts)
+
+        val pull = snapshot(deployment(updated = 1, ready = 3), listOf(rs("web-new", "7", 1), rs("web-old", "6", 3)), listOf(
+            pod("web-new-a", "web-new", ready = false, phase = "Pending", state = """{"waiting":{"reason":"ImagePullBackOff"}}"""),
+            pod("web-old-a", "web-old"), pod("web-old-b", "web-old"), pod("web-old-c", "web-old"),
+        ))
+        assertEquals(WorkloadHealth.DEGRADED, pull.health)
+        assertEquals("ImagePullBackOff", pull.pods!!.single { it.current }.reason)
+    }
+
+    @Test fun oldRevisionProblemsDoNotDegradeTheCurrentRevision() {
+        val s = snapshot(deployment(), listOf(rs("web-new", "7", 3), rs("web-old", "6", 0)), listOf(
+            pod("web-new-a", "web-new"), pod("web-new-b", "web-new"), pod("web-new-c", "web-new"),
+            pod("web-old-a", "web-old", ready = false, state = """{"waiting":{"reason":"CrashLoopBackOff"}}""", extra = ""","deletionTimestamp":"2026-12-17T11:59:00Z""""),
+        ))
+        assertEquals(WorkloadHealth.READY, s.health)
+        assertEquals("Terminating", s.pods!!.single { !it.current }.reason)
+    }
+
+    @Test fun progressDeadlineExceededIsDegraded() {
+        val s = snapshot(
+            deployment(updated = 1, ready = 2, conditions = """[{"type":"Progressing","status":"False","reason":"ProgressDeadlineExceeded","message":"ReplicaSet web-new has timed out progressing."}]"""),
+            listOf(rs("web-new", "7", 1)), listOf(),
+        )
+        assertEquals(WorkloadHealth.DEGRADED, s.health)
+        assertTrue("rollout deadline exceeded" in WorkloadRules.summary(s))
+    }
+
+    @Test fun zeroReplicasIsScaledDownNeverReady() {
+        val s = snapshot(deployment(replicas = 0, ready = 0, available = 0), listOf(rs("web-new", "7", 0)), listOf())
+        assertEquals(WorkloadHealth.SCALED_DOWN, s.health)
+        // Still terminating pods while scaling to zero: not scaled down yet.
+        val scaling = snapshot(deployment(replicas = 0, ready = 1, available = 1), listOf(rs("web-new", "7", 0)), listOf(pod("web-new-a", "web-new")))
+        assertEquals(WorkloadHealth.PROGRESSING, scaling.health)
+    }
+
+    @Test fun changeNotYetObservedByTheControllerIsProgressing() {
+        val s = snapshot(deployment(generation = 5, observed = 4), listOf(rs("web-new", "7", 3)), listOf(pod("a", "web-new"), pod("b", "web-new"), pod("c", "web-new")))
+        assertEquals(WorkloadHealth.PROGRESSING, s.health)
+        assertTrue("not yet picked up" in WorkloadRules.summary(s))
+    }
+
+    @Test fun withoutPodsReadableHealthComesFromTheDeploymentOnly() {
+        assertEquals(WorkloadHealth.READY, snapshot(deployment(), listOf(rs("web-new", "7", 3)), null).health)
+        assertEquals(WorkloadHealth.DEGRADED, snapshot(deployment(ready = 1, available = 1), listOf(rs("web-new", "7", 3)), null).health)
+        assertEquals(WorkloadHealth.UNKNOWN, WorkloadSnapshot(binding, now, failure = KubeFailure(KubeFailureKind.FORBIDDEN, "no")).health)
+    }
+
+    // ---- relationships ---------------------------------------------------------------------------------------------
+
+    @Test fun podsBelongOnlyThroughReplicaSetOwnershipNotNamesOrLabelsAlone() {
+        val s = snapshot(deployment(), listOf(rs("web-new", "7", 3), rs("web-other", "1", 1, owner = "someone-else")), listOf(
+            pod("web-new-a", "web-new"),
+            // Same labels and name prefix, but owned by another Deployment's ReplicaSet.
+            pod("web-new-impostor", "web-other"),
+            // Owned by our ReplicaSet but labels no longer match the selector (orphaned by relabelling).
+            pod("web-new-relabelled", "web-new", labels = """{"app":"debug"}"""),
+        ))
+        assertEquals(listOf("web-new-a"), s.pods!!.map { it.name })
+    }
+
+    @Test fun recreatedDeploymentIsDetectedByUid() {
+        assertTrue(snapshot(deployment(uid = "new-uid"), listOf(), listOf()).recreated)
+        assertFalse(snapshot(deployment(), listOf(), listOf()).recreated)
+    }
+
+    @Test fun routesMatchThroughServicesSelectingThePodTemplateAndLeasesByHolderPod() {
+        val dep = KubeParse.deployment(json(deployment()))!!
+        val services = KubeParse.services(json(list(
+            """{"metadata":{"name":"web-svc"},"spec":{"selector":{"app":"web"}}}""",
+            """{"metadata":{"name":"other-svc"},"spec":{"selector":{"app":"other"}}}""",
+            """{"metadata":{"name":"external"},"spec":{}}""",
+        )))
+        val routes = KubeParse.routes(json(list(
+            """{"metadata":{"name":"web-route"},"spec":{"hostnames":["web.dev.example.test"],"rules":[{"backendRefs":[{"name":"web-svc","port":80},{"name":"external"}]}]}}""",
+            """{"metadata":{"name":"other-route"},"spec":{"rules":[{"backendRefs":[{"name":"other-svc"}]}]}}""",
+            """{"metadata":{"name":"cross-ns"},"spec":{"rules":[{"backendRefs":[{"name":"web-svc","namespace":"elsewhere"}]}]}}""",
+        )), "team-a")
+        assertEquals(listOf(RouteInfo("web-route", listOf("web.dev.example.test"), listOf("web-svc"))), WorkloadRules.routes(dep, services, routes))
+
+        val pods = KubeParse.pods(json(list(pod("web-new-a", "web-new"))))
+        val leases = KubeParse.leases(json(list(
+            """{"metadata":{"name":"web-leader"},"spec":{"holderIdentity":"web-new-a_7f3c","renewTime":"2026-12-17T11:59:50.000000Z"}}""",
+            """{"metadata":{"name":"lookalike"},"spec":{"holderIdentity":"web-new-ab"}}""",
+            """{"metadata":{"name":"free"},"spec":{}}""",
+        )))
+        assertEquals(listOf("web-leader"), WorkloadRules.leases(pods, leases).map { it.name })
+    }
+
+    // ---- fetching through kubectl ----------------------------------------------------------------------------------
+
+    private val kubectl = Files.createTempDirectory("kbin").resolve("kubectl").also { Files.createFile(it); it.toFile().setExecutable(true) }
+
+    private class Runner(val answer: (List<String>) -> CommandResult) : CommandRunner {
+        val calls = java.util.Collections.synchronizedList(mutableListOf<List<String>>())
+        override suspend fun run(spec: CommandSpec): CommandResult { calls += spec.args; return answer(spec.args) }
+        override fun stream(spec: CommandSpec): Flow<StreamEvent> = emptyFlow()
+    }
+
+    private fun ok(out: String) = CommandResult.Exited(0, out.toByteArray(), "", Duration.ZERO)
+    private fun err(stderr: String) = CommandResult.Exited(1, ByteArray(0), stderr, Duration.ZERO)
+
+    private var clock = now
+
+    private fun monitor(answer: (List<String>) -> CommandResult): Pair<Runner, WorkloadMonitor> {
+        val runner = Runner(answer)
+        val cli = KubectlCli(runner) { kubectl.toString() }
+        return runner to WorkloadMonitor(CoroutineScope(Dispatchers.Unconfined), { cli }, {}, { clock })
+    }
+
+    @Test fun fetchNarrowsToTheSelectorAndReportsForbiddenPodsWithoutGuessing() = runBlocking {
+        val (runner, m) = monitor { a ->
+            when {
+                "deployments" in a -> ok(deployment())
+                "replicasets" in a -> ok(list(rs("web-new", "7", 3)))
+                "pods" in a -> err("Error from server (Forbidden): pods is forbidden: User \"dev\" cannot list resource \"pods\"")
+                "httproutes.gateway.networking.k8s.io" in a -> err("error: the server doesn't have a resource type \"httproutes\"")
+                else -> ok(list())
+            }
+        }
+        val s = m.fetch(binding)
+        assertNull(s.pods)
+        assertEquals(KubeFailureKind.FORBIDDEN, s.unavailable[KubeResource.PODS]?.kind)
+        assertEquals(WorkloadHealth.READY, s.health)
+        assertTrue(runner.calls.any { "pods" in it && "--selector=app=web" in it })
+        assertTrue(runner.calls.all { KubeReadOnly.allows(it) })
+        // A missing resource type is not reported as a problem, and is not asked for again once optional data expires.
+        assertFalse(KubeResource.HTTPROUTES in s.unavailable)
+        val routes = { runner.calls.count { "httproutes.gateway.networking.k8s.io" in it } }
+        val leases = { runner.calls.count { "leases.coordination.k8s.io" in it } }
+        val (r0, l0) = routes() to leases()
+        m.fetch(binding)
+        assertEquals(l0, leases())
+        clock = now.plus(WorkloadMonitor.OPTIONAL_TTL).plusSeconds(1)
+        m.fetch(binding)
+        assertEquals(r0, routes())
+        assertEquals(l0 + 1, leases())
+        Unit
+    }
+
+    @Test fun missingDeploymentIsAFailureNotAnEmptyWorkload() = runBlocking {
+        val (_, m) = monitor { err("Error from server (NotFound): deployments.apps \"web\" not found") }
+        val s = m.fetch(binding)
+        assertEquals(KubeFailureKind.NOT_FOUND, s.failure?.kind)
+        assertEquals("Deployment web no longer exists in team-a", s.failure?.message)
+        assertEquals(WorkloadHealth.UNKNOWN, s.health)
+    }
+
+    @Test fun selectorArgumentsAreValidatedByTheAllowlist() {
+        val base = listOf("--context", "c", "--namespace", "n", "get")
+        assertTrue(KubeReadOnly.allows(base + listOf("pods", "--selector=app=web,app.kubernetes.io/name=web-1", "-o", "json")))
+        listOf("app in (web)", "!app", "app!=web", "app=web;x", "=web", "app=web -o yaml").forEach {
+            assertFalse(it, KubeReadOnly.allows(base + listOf("pods", "--selector=$it", "-o", "json")))
+        }
+        assertFalse(KubeReadOnly.allows(base + listOf("pods", "web-1", "--selector=app=web", "-o", "json")))
+        assertNull(KubeScope.selector(emptyMap()))
+    }
+}

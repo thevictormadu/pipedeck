@@ -1,0 +1,247 @@
+package dev.pipedeck.ui.details
+
+import com.intellij.icons.AllIcons
+import com.intellij.openapi.util.text.StringUtil
+import com.intellij.ui.AnimatedIcon
+import com.intellij.ui.JBColor
+import com.intellij.ui.components.ActionLink
+import com.intellij.ui.components.JBLabel
+import com.intellij.util.ui.JBUI
+import com.intellij.util.ui.UIUtil
+import com.intellij.ui.components.panels.HorizontalLayout
+import com.intellij.ui.components.panels.VerticalLayout
+import dev.pipedeck.application.workload.*
+import dev.pipedeck.domain.model.BuildStatus
+import dev.pipedeck.infrastructure.kube.KubeAccess
+import dev.pipedeck.infrastructure.kube.KubeFailure
+import dev.pipedeck.infrastructure.kube.KubeResource
+import dev.pipedeck.ui.common.Badge
+import dev.pipedeck.ui.common.BadgeComponent
+import dev.pipedeck.ui.common.RowColors
+import dev.pipedeck.ui.common.StatusUi
+import dev.pipedeck.ui.common.WrappingText
+import dev.pipedeck.ui.common.smallFont
+import java.awt.BorderLayout
+import java.awt.Component
+import java.time.Instant
+import javax.swing.Icon
+import javax.swing.JComponent
+import javax.swing.JPanel
+
+/**
+ * One linked workload in the RUNTIME section (PD-063): runtime status pill, rollout summary, CI-vs-runtime notice,
+ * conditions, unavailable reads, and current/old pods. Pure rendering from a [WorkloadSnapshot]; no IO.
+ */
+internal object WorkloadCard {
+    class Actions(
+        val refresh: () -> Unit,
+        val more: (Component) -> Unit,
+        val togglePods: () -> Unit,
+        val copy: (String) -> Unit,
+    )
+
+    fun build(
+        binding: WorkloadBinding,
+        snapshot: WorkloadSnapshot?,
+        loading: Boolean,
+        ci: BuildStatus?,
+        podsExpanded: Boolean,
+        now: Instant,
+        actions: Actions,
+    ): JComponent {
+        val card = JPanel(VerticalLayout(0)).apply {
+            isOpaque = false
+            alignmentX = 0f
+            border = JBUI.Borders.empty(6, 0, 4, 0)
+        }
+        card.add(header(binding, snapshot, loading, now, actions))
+        val d = snapshot?.deployment
+        card.add(muted(listOfNotNull(
+            snapshot?.let { WorkloadRules.summary(it) } ?: if (loading) "Reading status…" else "Not observed yet",
+            d?.revision?.let { "revision $it" },
+            "${binding.namespace} · ${binding.context}",
+            binding.job?.let { "job $it" },
+        ).joinToString("  ·  ")))
+
+        if (snapshot != null) notices(snapshot, ci, actions).forEach { card.add(it) }
+        if (snapshot?.pods != null) pods(snapshot, podsExpanded, now, actions).forEach { card.add(it) }
+        if (d != null) extras(snapshot).forEach { card.add(it) }
+        return card
+    }
+
+    fun badge(h: WorkloadHealth): Badge = when (h) {
+        WorkloadHealth.READY -> Badge(h.label, StatusUi.icon(BuildStatus.SUCCEEDED), RowColors.success)
+        WorkloadHealth.PROGRESSING -> Badge(h.label, StatusUi.icon(BuildStatus.RUNNING), RowColors.running)
+        WorkloadHealth.DEGRADED -> Badge(h.label, AllIcons.General.Error, RowColors.failure)
+        WorkloadHealth.SCALED_DOWN -> Badge(h.label, StatusUi.icon(BuildStatus.PENDING), RowColors.pending)
+        WorkloadHealth.UNKNOWN -> Badge(h.label, StatusUi.icon(BuildStatus.UNKNOWN), RowColors.neutral)
+    }
+
+    private fun header(b: WorkloadBinding, s: WorkloadSnapshot?, loading: Boolean, now: Instant, actions: Actions): JPanel {
+        val health = s?.health ?: WorkloadHealth.UNKNOWN
+        val pill = BadgeComponent().apply { update(badge(health), false, false) }
+        val west = flow(pill, JBLabel("<html><b>${esc(b.environment)}</b>&nbsp;&nbsp;${esc(b.name)}</html>"))
+        val observed = when {
+            loading -> JBLabel(AnimatedIcon.Default.INSTANCE).apply { toolTipText = "Reading from the cluster…" }
+            s != null -> JBLabel(StatusUi.relative(s.observedAt, now)).apply {
+                font = smallFont(); foreground = UIUtil.getContextHelpForeground()
+                toolTipText = "Observed ${StatusUi.absolute(s.observedAt)} (read-only kubectl get)"
+            }
+            else -> null
+        }
+        val east = flow(*listOfNotNull<JComponent>(
+            observed,
+            icon(AllIcons.Actions.Refresh, "Refresh now (read-only)") { actions.refresh() },
+            icon(AllIcons.Actions.More, "More actions") { actions.more(it) },
+        ).toTypedArray())
+        return JPanel(BorderLayout()).apply {
+            isOpaque = false; alignmentX = 0f
+            add(west, BorderLayout.CENTER)
+            add(east, BorderLayout.EAST)
+            toolTipText = "<html>Deployment <b>${esc(b.name)}</b><br>Context ${esc(b.context)}<br>Namespace ${esc(b.namespace)}" +
+                (b.container?.let { "<br>Default container ${esc(it)}" } ?: "") +
+                (b.verifiedAt?.let { "<br>Linked and verified ${StatusUi.absolute(it)}" } ?: "") + "</html>"
+        }
+    }
+
+    private fun notices(s: WorkloadSnapshot, ci: BuildStatus?, actions: Actions): List<JComponent> {
+        val out = mutableListOf<JComponent>()
+        s.failure?.let { out += failure(it, null, actions, error = true) }
+        if (s.recreated) out += notice(AllIcons.General.Warning,
+            "This Deployment was deleted and recreated since it was linked (different UID). Use Edit Link… to verify it again.")
+        val d = s.deployment ?: return out
+        val health = s.health
+        // CI status and runtime health are separate facts; only their contrast is called out.
+        when {
+            ci == BuildStatus.SUCCEEDED && health == WorkloadHealth.DEGRADED ->
+                out += notice(AllIcons.General.Warning, "CI succeeded, but the workload is degraded right now.")
+            ci != null && ci in setOf(BuildStatus.FAILED, BuildStatus.ERRORED) && health == WorkloadHealth.READY ->
+                out += notice(AllIcons.General.Information, "The workload is ready, but the latest ${if (s.binding.job != null) "deploy job" else "CI"} build did not succeed.")
+        }
+        if (health == WorkloadHealth.READY) out += muted("Observed ready; not verified to be running a particular build (no digest or revision evidence from CI).")
+        if (d.paused) out += notice(AllIcons.General.Information, "Rollouts are paused for this Deployment.")
+        d.conditions.filter { c -> (c.type == "ReplicaFailure" && c.status == "True") || (c.type != "ReplicaFailure" && c.status != "True") }.forEach { c ->
+            out += notice(AllIcons.General.Warning, "${c.type}: ${c.status}" + (c.reason?.let { " · $it" } ?: "") + (c.message?.let { " — $it" } ?: ""))
+        }
+        for ((r, f) in s.unavailable.toSortedMap()) {
+            if (r in KubeAccess.REQUIRED) out += failure(f, "${r.label} could not be read, so pods are not shown", actions, error = false)
+            else out += muted("${r.label} not shown: ${f.kind.title.lowercase()}.")
+        }
+        return out
+    }
+
+    private fun pods(s: WorkloadSnapshot, expanded: Boolean, now: Instant, actions: Actions): List<JComponent> {
+        val pods = s.pods.orEmpty()
+        val current = pods.count { it.current }
+        val old = pods.size - current
+        val title = "Pods ($current current" + (if (old > 0) ", $old old" else "") + ")"
+        val toggle = ActionLink(title) { actions.togglePods() }.apply {
+            setIcon(if (expanded) AllIcons.General.ArrowDown else AllIcons.General.ArrowRight, false)
+            font = smallFont()
+        }
+        val out = mutableListOf<JComponent>(flow(toggle).apply { border = JBUI.Borders.emptyTop(2) })
+        if (!expanded) return out
+        if (pods.isEmpty()) out += muted("No pods.")
+        pods.forEach { out += podRow(it, now) }
+        return out
+    }
+
+    private fun podRow(p: PodInfo, now: Instant): JComponent {
+        val total = p.app.size
+        val icon = when {
+            p.deleting -> StatusUi.icon(BuildStatus.ABORTED)
+            p.problem -> AllIcons.General.Error
+            total > 0 && p.readyCount == total && p.phase == "Running" -> StatusUi.icon(BuildStatus.SUCCEEDED)
+            p.phase == "Succeeded" -> StatusUi.icon(BuildStatus.SUCCEEDED)
+            else -> StatusUi.icon(BuildStatus.RUNNING)
+        }
+        val hint = UIUtil.colorToHex(UIUtil.getContextHelpForeground())
+        val reason = p.reason ?: p.phase
+        val text = "<html>${esc(p.name)}" +
+            (if (!p.current) " <font color='$hint'>[old revision]</font>" else "") +
+            "&nbsp;&nbsp;${p.readyCount}/$total&nbsp;&nbsp;" +
+            (if (p.problem) "<font color='${UIUtil.colorToHex(RowColors.failure)}'>${esc(reason)}</font>" else "<font color='$hint'>${esc(reason)}</font>") +
+            (if (p.restarts > 0) "&nbsp;&nbsp;<font color='$hint'>${p.restarts} restart${if (p.restarts == 1) "" else "s"}</font>" else "") +
+            "&nbsp;&nbsp;<font color='$hint'>${WorkloadRules.age(p.created, now)}</font></html>"
+        return JBLabel(text, icon, JBLabel.LEFT).apply {
+            alignmentX = 0f
+            border = JBUI.Borders.empty(1, 14, 1, 0)
+            toolTipText = podTooltip(p, now)
+        }
+    }
+
+    private fun podTooltip(p: PodInfo, now: Instant): String = buildString {
+        append("<html><b>${esc(p.name)}</b><br>")
+        append(if (p.current) "Current revision" else "Older revision").append(p.replicaSet?.let { " · ReplicaSet ${esc(it)}" } ?: "")
+        append("<br>Phase ${esc(p.phase)} · created ${WorkloadRules.age(p.created, now)} ago")
+        for (c in p.containers) {
+            append("<br><br><b>${esc(c.name)}</b>${if (c.init) " (init)" else ""} · ${if (c.ready) "ready" else "not ready"}")
+            c.state?.let { append(" · ").append(esc(it)) }
+            c.reason?.let { append(" (").append(esc(it)).append(")") }
+            c.image?.let { append("<br>").append(esc(it)) }
+            c.digest?.let { append("<br>").append(esc(it.take(19))).append("…") }
+            if (c.restarts > 0) append("<br>${c.restarts} restarts")
+            c.lastTerminationReason?.let { r ->
+                append("<br>Last terminated: ").append(esc(r))
+                c.lastTerminationExitCode?.let { append(", exit $it") }
+                c.lastTerminatedAt?.let { append(", ${WorkloadRules.age(it, now)} ago") }
+            }
+            c.message?.takeIf { it.isNotBlank() }?.let { append("<br>").append(esc(StringUtil.shortenTextWithEllipsis(it, 160, 0))) }
+        }
+        append("</html>")
+    }
+
+    private fun extras(s: WorkloadSnapshot): List<JComponent> {
+        val out = mutableListOf<JComponent>()
+        val digests = WorkloadRules.digests(s)
+        s.deployment?.images?.forEach { (container, image) ->
+            val ds = digests[container].orEmpty()
+            val digest = when (ds.size) { 0 -> ""; 1 -> " @ ${ds.single().take(19)}…"; else -> " · ${ds.size} different digests running" }
+            out += muted("$container: ${image.substringAfterLast('/')}$digest", tooltip = esc(image) + ds.joinToString("") { "<br>" + esc(it) })
+        }
+        s.routes?.forEach { r ->
+            out += muted("Route ${r.name}: ${r.hostnames.ifEmpty { listOf("(no hostname)") }.joinToString(", ")} → ${r.services.joinToString(", ")}")
+        }
+        s.leases?.forEach { l -> out += muted("Lease ${l.name} held by ${l.pod}") }
+        return out
+    }
+
+    private fun failure(f: KubeFailure, prefix: String?, actions: Actions, error: Boolean): JComponent {
+        val text = listOfNotNull(prefix, "${f.kind.title}: ${f.message}").joinToString(". ")
+        val label = notice(if (error) AllIcons.General.Error else AllIcons.General.Warning, text)
+        val hint = f.hint ?: return label
+        return JPanel(VerticalLayout(0)).apply {
+            isOpaque = false; alignmentX = 0f
+            add(label)
+            add(flow(
+                JBLabel("Run yourself:").apply { font = smallFont(); foreground = UIUtil.getContextHelpForeground() },
+                JBLabel(hint).apply { font = java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, smallFont().size); setCopyable(true) },
+                ActionLink("Copy") { actions.copy(hint) }.apply { font = smallFont() },
+            ).apply { border = JBUI.Borders.emptyLeft(20) })
+        }
+    }
+
+    private fun notice(icon: Icon, text: String): JComponent {
+        val color = if (icon == AllIcons.General.Error) JBColor.namedColor("Label.errorForeground", RowColors.failure) else UIUtil.getLabelForeground()
+        return WrappingText.row(icon, text, UIUtil.getLabelFont(), color).apply { border = JBUI.Borders.emptyTop(3) }
+    }
+
+    private fun muted(text: String, tooltip: String? = null): JComponent =
+        WrappingText(text, smallFont(), UIUtil.getContextHelpForeground()).apply {
+            border = JBUI.Borders.emptyTop(2)
+            toolTipText = tooltip?.let { "<html>$it</html>" } ?: text
+        }
+
+    private fun icon(i: Icon, tooltip: String, run: (Component) -> Unit) =
+        com.intellij.ui.InplaceButton(com.intellij.openapi.ui.popup.IconButton(tooltip, i)) { e -> run(e.source as Component) }
+
+    private fun flow(vararg parts: Component) = JPanel(HorizontalLayout(JBUI.scale(6))).apply {
+        isOpaque = false; alignmentX = 0f
+        parts.forEach { add(it) }
+    }
+
+    private fun esc(t: String) = StringUtil.escapeXmlEntities(t)
+
+    /** Unavailable reads in a stable order. */
+    private fun Map<KubeResource, KubeFailure>.toSortedMap() = entries.sortedBy { it.key.ordinal }.associate { it.key to it.value }
+}

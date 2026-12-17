@@ -46,7 +46,13 @@ or `config set-*` were run, and no Secrets or ConfigMaps were read. Raw output w
 
 ## Allowlist (enforced in `KubeReadOnly` before any process starts)
 - `version --client -o json`; `--context C version -o json`; `config get-contexts -o name` (local).
-- `--context C --namespace N --request-timeout=Ns get {deployments|replicasets|pods|events|httproutes.gateway.networking.k8s.io|leases.coordination.k8s.io} [NAME] -o json`.
+- `--context C --namespace N --request-timeout=Ns get {deployments|replicasets|pods|events|services|httproutes.gateway.networking.k8s.io|leases.coordination.k8s.io} [NAME | --selector=k=v,…] -o json`.
+  `--selector` is equality-only (`k=v` pairs of label-safe characters), only for lists, never combined with a name (PD-062 narrows ReplicaSets and Pods to the Deployment's `matchLabels`).
 - `--context C --namespace N … logs POD [-c CONTAINER] [--tail=N] [--previous] [--follow] [--timestamps]`.
 - Everything else is refused: other verbs, other resource types (Secrets, ConfigMaps), `-A`, `-w`, `--raw`, `-o yaml`,
   `--kubeconfig`, missing context or namespace, names that look like flags.
+
+## PD-062 live status reads (decision 59)
+Per bound Deployment, when its pipeline tab is showing: `get deployment NAME`, then `get replicasets --selector=…` and
+`get pods --selector=…` (≈2.9 s for the approved namespace, 3/3 ready, 3 pods). HTTPRoutes, Services (only when there are routes)
+and Leases are optional, cached 2 minutes per context/namespace, and skipped for good when the cluster lacks the type.

@@ -105,7 +105,7 @@ class PipelineDetailPanel(
     private val splitter = OnePixelSplitter(false, 0.38f)
     private var lastAutoProportion: Float? = null
     private val workloads = WorkloadSection(project, key) { service.view(key)?.jobNames.orEmpty() }
-    private val ticker = Timer(5_000) { if (component.isShowing) { stepList.repaint(); jobsList.repaint(); buildsList.repaint(); currentBuild()?.let { updateBuildMeta(it) } } }
+    private val ticker = Timer(5_000) { if (component.isShowing) { workloads.tick(); stepList.repaint(); jobsList.repaint(); buildsList.repaint(); currentBuild()?.let { updateBuildMeta(it) } } }
 
     init {
         buildHeader()

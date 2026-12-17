@@ -89,15 +89,46 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         }
     }
 
-    private fun paint(c: javax.swing.JComponent, width: Int, label: String) {
-        c.setSize(width, 900)
-        repeat(2) {
+    fun testWorkloadCardsRender() {
+        val now = java.time.Instant.now()
+        val b = dev.pipedeck.application.workload.WorkloadBinding("b", "g", "deploy-dev", "dev", "dev-eks", "team-a", "web", null, "uid", now)
+        val dep = dev.pipedeck.application.workload.DeploymentStatus("web", "uid", 4, 4, 3, 3, 3, 3, 0, "7", false,
+            mapOf("app" to "web"), false, mapOf("app" to "web"), mapOf("web" to "registry.example/web:1.4.2"), emptyList())
+        fun c(name: String = "web", ready: Boolean = true, reason: String? = null, restarts: Int = 0) =
+            dev.pipedeck.application.workload.ContainerInfo(name, "registry.example/web:1.4.2", "sha256:" + "ab12".repeat(16), ready, restarts,
+                if (reason == null) "running" else "waiting", reason, null, if (restarts > 0) "Error" else null, if (restarts > 0) 1 else null, null)
+        fun pod(n: String, current: Boolean = true, vararg cs: dev.pipedeck.application.workload.ContainerInfo) =
+            dev.pipedeck.application.workload.PodInfo(n, n, "rs", "web-7", mapOf("app" to "web"), "Running", cs.toList().ifEmpty { listOf(c()) },
+                now.minusSeconds(3600), false, "node-1", current)
+        val ready = dev.pipedeck.application.workload.WorkloadSnapshot(b, now, dep, emptyList(), listOf(pod("web-7-a"), pod("web-7-b"), pod("web-7-c")))
+        val rolling = ready.copy(deployment = dep.copy(updated = 1, conditions = listOf(dev.pipedeck.application.workload.DeploymentCondition("Progressing", "True", "ReplicaSetUpdated", null, now))),
+            pods = listOf(pod("web-8-a"), pod("web-7-b", false), pod("web-7-c", false)))
+        val degraded = ready.copy(deployment = dep.copy(ready = 2, available = 2, unavailable = 1),
+            pods = listOf(pod("web-7-a"), pod("web-7-b"), pod("web-7-c", true, c(ready = false, reason = "CrashLoopBackOff", restarts = 14), c("sidecar"))))
+        val forbidden = ready.copy(pods = null, unavailable = mapOf(dev.pipedeck.infrastructure.kube.KubeResource.PODS to
+            dev.pipedeck.infrastructure.kube.KubeFailure(dev.pipedeck.infrastructure.kube.KubeFailureKind.FORBIDDEN, "pods is forbidden")))
+        val gone = dev.pipedeck.application.workload.WorkloadSnapshot(b, now, failure =
+            dev.pipedeck.infrastructure.kube.KubeFailure(dev.pipedeck.infrastructure.kube.KubeFailureKind.AUTH, "Not signed in", "kubelogin get-token"))
+        val actions = dev.pipedeck.ui.details.WorkloadCard.Actions({}, {}, {}, {})
+        val panel = javax.swing.JPanel(com.intellij.ui.components.panels.VerticalLayout(0))
+        listOf(ready to dev.pipedeck.domain.model.BuildStatus.SUCCEEDED, rolling to dev.pipedeck.domain.model.BuildStatus.RUNNING,
+            degraded to dev.pipedeck.domain.model.BuildStatus.SUCCEEDED, forbidden to null, gone to null).forEach { (snap, ci) ->
+            panel.add(dev.pipedeck.ui.details.WorkloadCard.build(b, snap, false, ci, true, now.plusSeconds(20), actions))
+            panel.add(javax.swing.Box.createVerticalStrut(12))
+        }
+        for (width in listOf(320, 900)) paint(panel, width, "workloads", 1800)
+    }
+
+    private fun paint(c: javax.swing.JComponent, width: Int, label: String, height: Int = 900) {
+        c.setSize(width, height)
+        repeat(3) {
             com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
             // Lightweight peers for lists only (some are added on resize), so their renderers get laid out headlessly.
             com.intellij.util.ui.UIUtil.uiTraverser(c).filter(javax.swing.JList::class.java).forEach { if (!it.isDisplayable) it.addNotify() }
+            com.intellij.util.ui.UIUtil.uiTraverser(c).forEach { it.invalidate() }
             com.intellij.util.ui.UIUtil.uiTraverser(c).forEach { it.doLayout() }
         }
-        val img = java.awt.image.BufferedImage(width, 900, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val img = java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_ARGB)
         val g = img.createGraphics()
         try { c.paint(g) } finally { g.dispose() }
         System.getProperty("pipedeck.snapshotDir")?.let { dir ->
