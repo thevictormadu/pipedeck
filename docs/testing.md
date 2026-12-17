@@ -205,3 +205,16 @@ Manual (owner): Settings › Kubernetes › add namespaces as pills; open the `l
 173 unit tests.
 
 Manual (owner): with Kubernetes on, click the bell on a RUNTIME card. Scale the Deployment or break its image in the dev namespace, wait about 2 minutes, and expect one balloon. Restore it and expect "ready again".
+
+## PD-068 Safety audit and load (decision 70)
+`KubeSafetyAuditTest`:
+- Every Kubernetes feature runs through a recording kubectl. The test checks that:
+  - only `version`, `config get-contexts`, `get` and `logs` are used;
+  - exactly the 7 allowlisted resources are read;
+  - every command passes `KubeReadOnly.allows`;
+  - every command has an explicit context and namespace;
+  - every bounded call has a timeout;
+  - there is no watch, `-A`, `--raw`, `exec`, `auth` or secrets.
+- Polling budget over 10 virtual minutes (75 reads with the tab open, 30 with background watching, 75 with both).
+
+Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit tests.

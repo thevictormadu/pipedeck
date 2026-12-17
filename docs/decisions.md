@@ -184,3 +184,14 @@ The plan and events API would give exact per-step status and logs, but `fly curl
 - `WorkloadScenarioTest` steps a scripted fake kubectl through time. Each poll goes through the real monitor fetch, the status model and the alert rules.
 - Scenarios covered: rolling update, 2/3 ready, ImagePullBackOff, CrashLoopBackOff, a sidecar not ready (multiple containers), forbidden pods, forbidden Deployment, transient timeouts, a deleted pod replaced, a deleted Deployment, a recreated Deployment, notifications off, and light reads staying within the allowlist.
 - Logs with no previous container remain covered in `KubectlTest`.
+
+## 70. Phase 3 safety audit and cluster load (PD-068)
+- A whole-session audit test complements the per-command allowlist test. Every feature's actual argv is checked against the allowlist, explicit scope, timeouts and a list of forbidden flags.
+- Polling budget per link, asserted on a virtual clock:
+  - 7.5 reads/min with the detail tab open;
+  - 3 reads/min in the background with the bell on, with the cache shared with the tab;
+  - 16 reads/min with an Events tab open, only while it is visible.
+- Measured reads take about 1 s each, mostly kubectl start-up and sign-in. The largest response is ReplicaSets at 147 KB, because Deployments keep revision history.
+- Accepted as is for a single developer's dev namespace. Neither the events refresh nor the ReplicaSet size is reduced for now; to revisit if feedback shows load concerns.
+- The Settings text now lists Services among the read resources.
+- Packaging and publishing wait for the owner's approval. `buildPlugin` already produces the zip.

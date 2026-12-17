@@ -61,3 +61,47 @@ and Leases are optional, cached 2 minutes per context/namespace, and skipped for
 - `logs POD -c CONTAINER --tail=1000 --follow [--timestamps]` (no `--request-timeout`, which would cut the stream) and `logs POD -c CONTAINER --tail=1000 --previous` (with timeout). Cancelling the tab's stream kills the process; verified none remains.
 - kubectl 1.36 message for an unrestarted container: `previous terminated container "C" in pod "P" not found` → NO_PREVIOUS.
 - Events: one `get events -o json` per refresh in the namespace (0 events in the approved namespace at test time; 3.5 s including the Deployment/ReplicaSet/Pod reads used to collect UIDs). Matching uses `involvedObject.uid`; `series.count`/`count`, `lastTimestamp`/`series.lastObservedTime`/`eventTime` fallbacks.
+
+## PD-068 production safety and measured load (decision 70)
+**Allowlist audit.** `KubeSafetyAuditTest` runs every Kubernetes feature once through a recording kubectl:
+- Settings: version, contexts and Check Access.
+- Link dialog: list and verify Deployments.
+- Suggestions across two namespaces.
+- RUNTIME reads, full and light.
+- Events, at Deployment and at pod scope.
+- Logs, live and previous.
+
+Across the whole session:
+- Commands used: only `version`, `config get-contexts`, `get` and `logs`.
+- Resources read: exactly the 7 allowlisted ones (Deployments, ReplicaSets, Pods, Events, Services, HTTPRoutes, Leases). No secrets.
+- Every `get`/`logs` starts with `--context C --namespace N`.
+- Every non-streaming call has a request timeout.
+- Never used: `-w`, `-A`, `--raw`, `exec`, `auth`.
+
+kubectl is only started from `KubectlCli`, and both `call` and `logs` refuse argv that `KubeReadOnly.allows` rejects. The kubeconfig is never written: no `use-context` and no `set-*`. No cluster-wide or namespace-listing calls are made.
+
+**Measured reads.** Each read of `leas-ed-orchestrator` in `cp-olympus-leasedo-stable-it` was run once, sequentially, on 2026-12-17, with kubectl 1.36.1 and a cached kubelogin token:
+
+| Read | Time | Size |
+|---|---|---|
+| `get deployments leas-ed-orchestrator` | 0.9–1.0 s | 11 KB |
+| `get replicasets --selector=…` | 1.0–1.1 s | 147 KB (revision history) |
+| `get pods --selector=…` | 1.0 s (4.2 s once) | 55 KB |
+| `get httproutes…` / `services` / `leases…` | 0.8–1.1 s | 0.1 / 2.5 / 0.1 KB |
+| `get events` (namespace) | 0.9 s | 28 KB |
+| `get deployments` (listing for suggestions) | 0.8 s | 14 KB |
+
+Most of each second is kubectl start-up and sign-in, not API-server work.
+
+**Request budget per link.** These counts are asserted in `pollingStaysWithinTheMeasuredBudget`:
+
+| Situation | Reads per minute | Transfer |
+|---|---|---|
+| Detail tab open | 7.5 (3 core reads every 30 s, plus routes/services/leases every 2 min) | ≈ 430 KB/min |
+| Background watching (bell on) | 3 (core reads only) | ≈ 215 KB/min |
+| Tab open and bell on | 7.5 (the cache is shared, so watching adds nothing) | ≈ 430 KB/min |
+| Events tab open | 16 (Deployment, ReplicaSets, pods and events every 15 s, only while visible) | — |
+| Suggestions | 1 listing per configured namespace, cached 5 min | — |
+| Settings, Verify, Check Access, logs | Only when the user clicks | — |
+
+Nothing reads the cluster while Kubernetes is off, while no tab is visible and no bell is on, or while monitoring is paused (background watching only).
