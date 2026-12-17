@@ -33,8 +33,13 @@ class FakeCiProvider(
         val rawStatus: String? = null,
     )
 
-    private class FakeJob(val key: JobKey, val groups: List<String>, val builds: MutableList<FakeBuild>)
-    private class FakePipeline(val key: PipelineKey, val paused: Boolean, val jobs: List<FakeJob>)
+    private class FakeJob(val key: JobKey, val groups: List<String>, val builds: MutableList<FakeBuild>) {
+        var paused = false
+    }
+    private class FakePipeline(val key: PipelineKey, var paused: Boolean, val jobs: List<FakeJob>) {
+        /** Resource name to (type, check status, pinned version). */
+        val resources = linkedMapOf("source" to Triple("git", BuildStatus.SUCCEEDED, null as String?))
+    }
 
     private val lock = Any()
     private val pipelines = mutableListOf<FakePipeline>()
@@ -70,6 +75,7 @@ class FakeCiProvider(
                 build(139, BuildStatus.ABORTED, 900, 40), build(138, BuildStatus.SUCCEEDED, 1300), build(2, BuildStatus.SUCCEEDED, 5000)),
             job(pay, "deploy", "CD", build(57, BuildStatus.SUCCEEDED, 600)),
         ))
+        pipelines.last().resources["integration-db"] = Triple("docker-image", BuildStatus.ERRORED, null)
         val idn = key("identity-service")
         pipelines += FakePipeline(idn, false, listOf(
             job(idn, "build", "CI", build(412, BuildStatus.SUCCEEDED, 120)),
@@ -196,7 +202,8 @@ class FakeCiProvider(
         val jobs = p.jobs.map { j ->
             val latest = if (degrade && j.key.name == "deploy") null else j.builds.firstOrNull()
             val completed = if (degrade && j.key.name == "deploy") null else j.builds.firstOrNull { it.status.isCompleted }
-            JobSnapshot(j.key, j.groups, latest?.let { summary(j.key, it, now) }, completed?.let { summary(j.key, it, now) })
+            JobSnapshot(j.key, j.groups, latest?.let { summary(j.key, it, now) }, completed?.let { summary(j.key, it, now) },
+                paused = j.paused, inputs = inputsOf(p, j))
         }
         return PipelineSnapshot(p.key, p.paused, false, jobs, jobsComplete = !degrade, observedAt = now)
     }
@@ -234,9 +241,44 @@ class FakeCiProvider(
         return CiResult.Success(found.map { summary(job, it, now) }, now)
     }
 
-    /** Simulated: a trigger or rerun adds a pending build (demo numbering), an abort marks the build aborted. */
-    override suspend fun run(command: BuildCommand): CiResult<String> {
+    private fun inputsOf(p: FakePipeline, j: FakeJob) =
+        p.resources.keys.filter { it == "source" || j.key.name == "integration-tests" }.map { JobInput(it, it, true) }
+
+    override suspend fun resources(pipeline: PipelineKey): CiResult<List<ResourceSnapshot>> {
         gate()?.let { return it }
+        val now = clock()
+        val p = synchronized(lock) { pipelines.firstOrNull { it.key == pipeline } } ?: return CiResult.Failure(FailureReason.UNKNOWN, "Pipeline no longer exists")
+        return CiResult.Success(synchronized(lock) {
+            p.resources.entries.mapIndexed { i, (name, v) ->
+                ResourceSnapshot(pipeline, name, v.first, now.minusSeconds(60L * (i + 1)), ResourceSnapshot.CheckBuild("c-$name", v.second, now.minusSeconds(60L * (i + 1))),
+                    v.third?.let { mapOf("ref" to it) })
+            }
+        }, now)
+    }
+
+    override suspend fun versions(pipeline: PipelineKey, resource: String, limit: Int): CiResult<List<ResourceVersionInfo>> {
+        gate()?.let { return it }
+        return CiResult.Success((1..minOf(limit, 5)).map { n ->
+            val sha = "%040x".format(n * 0x1111111L)
+            ResourceVersionInfo("$n", mapOf("ref" to sha), mapOf("message" to "Demo commit $n", "author" to "Demo Author"), true)
+        }, clock())
+    }
+
+    /** Simulated: a trigger or rerun adds a pending build (demo numbering), an abort marks the build aborted. */
+    override suspend fun run(command: dev.pipedeck.domain.ports.CiCommand): CiResult<String> {
+        gate()?.let { return it }
+        if (command is PipelineCommand) return synchronized(lock) {
+            val p = pipelines.firstOrNull { it.key == command.pipeline } ?: return CiResult.Failure(FailureReason.UNKNOWN, "Pipeline no longer exists")
+            val text = when (command) {
+                is PipelineCommand.SetPipelinePaused -> { p.paused = command.paused; if (command.paused) "Demo: pipeline paused" else "Demo: pipeline unpaused" }
+                is PipelineCommand.SetJobPaused -> { p.jobs.first { it.key == command.job }.paused = command.paused; "Demo: job ${if (command.paused) "paused" else "unpaused"}" }
+                is PipelineCommand.CheckResource -> { p.resources[command.resource]?.let { p.resources[command.resource] = it.copy(second = BuildStatus.SUCCEEDED) }; "Demo: check succeeded" }
+                is PipelineCommand.Pin -> { p.resources[command.resource]?.let { p.resources[command.resource] = it.copy(third = command.versionValue) }; "Demo: pinned ${command.label}" }
+                is PipelineCommand.Unpin -> { p.resources[command.resource]?.let { p.resources[command.resource] = it.copy(third = null) }; "Demo: unpinned" }
+            }
+            CiResult.Success(text, clock())
+        }
+        if (command !is BuildCommand) return CiResult.Failure(FailureReason.UNKNOWN, "Not simulated")
         val now = clock()
         val text = synchronized(lock) {
             val j = (pipelines + (large ?: emptyList())).flatMap { it.jobs }.firstOrNull { it.key == command.job }

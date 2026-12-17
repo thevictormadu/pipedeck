@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Pipeline details: Resources tab (type, last check with status and log, pinned version) and a "why is this job stuck" notice above the builds (paused pipeline/job, failing or missing input checks, pinned inputs, pending causes) (decision 84).
+- Build actions (opt-in) now include Pause/Unpause Pipeline, Pause/Unpause Job, Check Resource Now, Pin Version and Unpin, each confirmed (decision 83).
 - Settings text always wraps to the window width; each settings tab scrolls on its own (decision 82).
 - Kubernetes context pickers (Settings › Kubernetes and the Link Workload dialog) and the Link Workload namespace picker open the native list with type-to-filter; typing a value in the field still works.
 

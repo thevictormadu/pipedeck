@@ -1,0 +1,8 @@
+[
+  {"name":"app-source","pipeline_id":11,"pipeline_name":"checkout-api","team_name":"payments","type":"git","last_checked":1765900800,
+   "build":{"id":9001,"name":"check","status":"errored","start_time":1765900790,"end_time":1765900800,"team_name":"payments","pipeline_id":11,"pipeline_name":"checkout-api","plan":{"id":"x","check":{"name":"app-source","source":{"private_key":"SECRET"}}}}},
+  {"name":"image","pipeline_id":11,"pipeline_name":"checkout-api","team_name":"payments","type":"registry-image","last_checked":1765900700,
+   "build":{"id":9002,"name":"check","status":"succeeded","start_time":1765900690,"end_time":1765900700},
+   "pinned_version":{"digest":"sha256:abc"},"pin_comment":"hold for incident","pinned_in_config":false},
+  {"name":"never","pipeline_id":11,"pipeline_name":"checkout-api","team_name":"payments","type":"time"}
+]

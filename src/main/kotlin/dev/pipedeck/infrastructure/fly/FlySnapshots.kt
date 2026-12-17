@@ -72,8 +72,16 @@ object FlySnapshots {
                 latest = latest?.let { summary(jk, it, now) },
                 lastCompleted = completed?.let { summary(jk, it, now) },
                 manualTriggerDisabled = exact?.disableManualTrigger == true,
+                paused = exact?.paused == true,
+                inputs = exact?.inputs.orEmpty(),
             )
         }
         return PipelineSnapshot(key, p.paused, p.archived, snapshots, jobsComplete = jobs != null, observedAt = now)
     }
+
+    fun resource(pipeline: PipelineKey, r: FlyResource) = ResourceSnapshot(
+        pipeline, r.name, r.type, r.lastChecked,
+        r.build?.let { ResourceSnapshot.CheckBuild(it.id.toString(), StatusNormalizer.build(it.status), it.end) },
+        r.pinnedVersion, r.pinComment, r.pinnedInConfig,
+    )
 }

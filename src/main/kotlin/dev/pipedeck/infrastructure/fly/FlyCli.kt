@@ -44,13 +44,13 @@ class FlyCli(private val runner: CommandRunner, private val pathOverride: () -> 
      * One of the owner-approved Concourse writes ([FlyWrite], decision 74). Never retried: the caller reports the
      * outcome and refreshes. Returns Fly's own output (e.g. `started p/j #12`).
      */
-    suspend fun write(args: List<String>, target: String): FlyCall<String> {
+    suspend fun write(args: List<String>, target: String, timeout: Duration = Duration.ofSeconds(60)): FlyCall<String> {
         if (!FlyWrite.allows(args)) return FlyCall.Failed(FlyFailure(FailureReason.UNKNOWN, FlyWrite.MESSAGE))
         val exe = when (val r = executable()) {
             is FlyExecutable.Resolution.Found -> r.path
             is FlyExecutable.Resolution.NotFound -> return FlyCall.Failed(FlyFailure(FailureReason.CLI_MISSING, r.message))
         }
-        val result = runner.run(CommandSpec(exe, args, timeout = Duration.ofSeconds(60), maxStdoutBytes = 64 * 1024))
+        val result = runner.run(CommandSpec(exe, args, timeout = timeout, maxStdoutBytes = 64 * 1024))
         FlyErrors.classify(result, target)?.let { return FlyCall.Failed(it) }
         return FlyCall.Ok((result as CommandResult.Exited).stdoutText.trim())
     }
@@ -106,26 +106,39 @@ internal object ReadOnly {
 }
 
 /**
- * The only Fly commands that change Concourse (owner decision 74), each in one exact shape:
- * `-t T trigger-job -j P/J [--team X]`, `-t T rerun-build -j P/J -b N`, `-t T abort-build -j P/J -b N [--team X]`.
- * No `--watch`, no `--force`, no build-id-only abort. Checked before any process starts; [ReadOnly] never allows them.
+ * The only Fly commands that change Concourse (owner decisions 74 and 83), each in one exact shape:
+ * - `-t T trigger-job -j P/J [--team X]`, `-t T rerun-build -j P/J -b N`, `-t T abort-build -j P/J -b N [--team X]`
+ * - `-t T pause-pipeline|unpause-pipeline -p P [--team X]`, `-t T pause-job|unpause-job -j P/J [--team X]`
+ * - `-t T check-resource -r P/R [--team X]`, `-t T pin-resource -r P/R -v KEY:VALUE`, `-t T unpin-resource -r P/R`
+ *
+ * No `--all`, `--watch`, `--force`, `--async`, `--from`, `--comment`, `--shallow` or build-id-only abort. Checked before any
+ * process starts; [ReadOnly] never allows them.
  */
 internal object FlyWrite {
-    const val MESSAGE = "PipeDeck only triggers, reruns or aborts one exact job or build."
+    const val MESSAGE = "PipeDeck only runs confirmed commands on one exact pipeline, job, build or resource."
     private val BUILD_NUMBER = Regex("""\d{1,9}(\.\d{1,9}){0,5}""")
+    private val VERSION_PAIR = Regex("""[A-Za-z0-9_.-]{1,64}:\S.*""")
 
     private fun value(v: String?) = v != null && v.isNotBlank() && !v.startsWith("-") && v.none { it.isISOControl() }
-    private fun jobRef(v: String?) = value(v) && v!!.contains('/') && !v.endsWith("/")
+    private fun ref(v: String?) = value(v) && v!!.contains('/') && !v.endsWith("/")
 
     fun allows(a: List<String>): Boolean {
-        if (a.size < 5 || a[0] != "-t" || !value(a[1]) || a[3] != "-j" || !jobRef(a[4])) return false
+        if (a.size < 5 || a[0] != "-t" || !value(a[1])) return false
+        val cmd = a[2]
+        val flag = a[3]
+        val target = a[4]
         val rest = a.drop(5)
         fun team(r: List<String>) = r.isEmpty() || (r.size == 2 && r[0] == "--team" && value(r[1]))
         fun build(r: List<String>) = r.size >= 2 && r[0] == "-b" && BUILD_NUMBER.matches(r[1])
-        return when (a[2]) {
-            "trigger-job" -> team(rest)
-            "rerun-build" -> build(rest) && rest.size == 2
-            "abort-build" -> build(rest) && team(rest.drop(2))
+        return when (cmd) {
+            "trigger-job" -> flag == "-j" && ref(target) && team(rest)
+            "rerun-build" -> flag == "-j" && ref(target) && build(rest) && rest.size == 2
+            "abort-build" -> flag == "-j" && ref(target) && build(rest) && team(rest.drop(2))
+            "pause-pipeline", "unpause-pipeline" -> flag == "-p" && value(target) && team(rest)
+            "pause-job", "unpause-job" -> flag == "-j" && ref(target) && team(rest)
+            "check-resource" -> flag == "-r" && ref(target) && team(rest)
+            "pin-resource" -> flag == "-r" && ref(target) && rest.size == 2 && rest[0] == "-v" && value(rest[1]) && VERSION_PAIR.matches(rest[1])
+            "unpin-resource" -> flag == "-r" && ref(target) && rest.isEmpty()
             else -> false
         }
     }

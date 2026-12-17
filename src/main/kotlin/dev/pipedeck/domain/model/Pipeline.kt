@@ -56,7 +56,50 @@ data class JobSnapshot(
     val lastCompleted: BuildSummary?,
     /** The job sets `disable_manual_trigger`: the server refuses manual builds. */
     val manualTriggerDisabled: Boolean = false,
+    /** The job itself is paused (separately from its pipeline). */
+    val paused: Boolean = false,
+    /** Configured inputs; empty when only the recent-builds feed is known. */
+    val inputs: List<JobInput> = emptyList(),
 )
+
+/** A job input: [name] as the job calls it, the pipeline [resource] it reads, and whether new versions trigger builds. */
+data class JobInput(val name: String, val resource: String, val trigger: Boolean)
+
+/**
+ * A pipeline resource as Concourse reports it: never its source/config. [check] is the latest check build
+ * (Concourse 7+ runs checks as builds, so its log is viewable); [pinnedVersion] is set when a version is pinned.
+ */
+data class ResourceSnapshot(
+    val pipeline: PipelineKey,
+    val name: String,
+    val type: String,
+    val lastChecked: Instant?,
+    val check: CheckBuild?,
+    val pinnedVersion: Map<String, String>? = null,
+    val pinComment: String? = null,
+    /** Pinned in the pipeline config: it cannot be unpinned from here. */
+    val pinnedInConfig: Boolean = false,
+) {
+    data class CheckBuild(val id: String, val status: BuildStatus, val endedAt: Instant?)
+
+    val checkBuildKey: BuildKey? get() = check?.let { BuildKey.resourceCheck(pipeline, name, it.id) }
+}
+
+/** One detected version of any resource type, newest first. [version] is what `fly pin-resource -v` matches. */
+data class ResourceVersionInfo(
+    val id: String,
+    val version: Map<String, String>,
+    val metadata: Map<String, String>,
+    val enabled: Boolean,
+) {
+    /** The single field to pin by: `ref` (Git) when present, else the only field. Null when ambiguous. */
+    val pinField: Pair<String, String>? get() = version["ref"]?.let { "ref" to it } ?: version.entries.singleOrNull()?.toPair()
+
+    val label: String get() {
+        val (k, v) = pinField ?: return version.entries.joinToString(", ") { "${it.key}: ${it.value}" }
+        return if (k == "ref" && v.length >= 40 && v.all { it.isLetterOrDigit() }) v.take(10) else v
+    }
+}
 
 data class PipelineSnapshot(
     val key: PipelineKey,

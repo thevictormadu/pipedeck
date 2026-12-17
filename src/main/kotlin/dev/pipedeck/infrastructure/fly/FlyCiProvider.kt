@@ -48,6 +48,8 @@ class FlyCiProvider(
     private val feed = java.util.concurrent.ConcurrentHashMap<Long, FlyBuild>()
     private var feedLoadedAt: Instant? = null
     private val jobsCache = java.util.concurrent.ConcurrentHashMap<Long, JobsEntry>()
+    /** Latest check builds seen in `fly resources`, so their logs open as finished when they are. */
+    private val checkBuilds = java.util.concurrent.ConcurrentHashMap<Long, FlyBuild>()
 
     override suspend fun pipelines(): CiResult<List<PipelineSnapshot>> = lock.withLock {
         val sc = when (val r = scope()) {
@@ -103,17 +105,39 @@ class FlyCiProvider(
     }
 
     override suspend fun gitResources(pipeline: PipelineKey): CiResult<List<GitResource>> {
-        val sc = scope ?: return CiResult.Failure(FailureReason.UNKNOWN, "Not connected yet.")
-        val args = listOf("-t", sc.target.name, "resources", "-p", FlyRefs.pipeline(pipeline), "--json") + sc.teamFlag(pipeline.team)
-        val names = when (val r = cli.call(args, sc.target.name) { FlyJson.resources(it) }) {
-            is FlyCall.Failed -> return r.failure.toResult()
-            is FlyCall.Ok -> r.value.items.filter { (_, type) -> type == "git" }.map { it.first }.sorted()
+        val names = when (val r = resources(pipeline)) {
+            is CiResult.Success -> r.data.filter { it.type == "git" }.map { it.name }.sorted()
+            is CiResult.Partial -> r.data.filter { it.type == "git" }.map { it.name }.sorted()
+            is CiResult.Failure -> return CiResult.Failure(r.reason, r.message, hint = r.hint)
         }
         // The newest version tells which repository and branch each resource tracks; a failure only loses that hint.
         val resources = coroutineScope {
             names.map { n -> async { (resourceVersions(pipeline, n, 1) as? CiResult.Success)?.data?.firstOrNull().let { GitResource(n, it?.repo, it?.branch) } } }.awaitAll()
         }
         return CiResult.Success(resources, clock())
+    }
+
+    override suspend fun resources(pipeline: PipelineKey): CiResult<List<ResourceSnapshot>> {
+        val sc = scope ?: return CiResult.Failure(FailureReason.UNKNOWN, "Not connected yet.")
+        val args = listOf("-t", sc.target.name, "resources", "-p", FlyRefs.pipeline(pipeline), "--json") + sc.teamFlag(pipeline.team)
+        return when (val r = cli.call(args, sc.target.name) { FlyJson.resources(it) }) {
+            is FlyCall.Failed -> r.failure.toResult()
+            is FlyCall.Ok -> {
+                if (checkBuilds.size > 5_000) checkBuilds.clear()
+                r.value.items.forEach { fr -> fr.build?.let { checkBuilds[it.id] = it } }
+                CiResult.Success(r.value.items.map { FlySnapshots.resource(pipeline, it) }, clock())
+            }
+        }
+    }
+
+    override suspend fun versions(pipeline: PipelineKey, resource: String, limit: Int): CiResult<List<ResourceVersionInfo>> {
+        val sc = scope ?: return CiResult.Failure(FailureReason.UNKNOWN, "Not connected yet.")
+        val args = listOf("-t", sc.target.name, "resource-versions", "-r", FlyRefs.pipeline(pipeline) + "/" + resource, "-c", limit.toString(), "--json") +
+            sc.teamFlag(pipeline.team)
+        return when (val r = cli.call(args, sc.target.name) { FlyJson.versions(it) }) {
+            is FlyCall.Failed -> r.failure.toResult()
+            is FlyCall.Ok -> CiResult.Success(r.value.items, clock())
+        }
     }
 
     override suspend fun resourceVersions(pipeline: PipelineKey, resource: String, limit: Int): CiResult<List<ResourceVersion>> {
@@ -143,25 +167,41 @@ class FlyCiProvider(
     }
 
     /**
-     * `trigger-job`, `rerun-build` or `abort-build` on the exact job/build, in the pipeline's team. Fly's `rerun-build`
-     * has no `--team`, so builds of other teams are refused rather than rerun in the wrong team.
+     * One confirmed command on the exact job, build, pipeline or resource, in its team. Fly's `rerun-build`,
+     * `pin-resource` and `unpin-resource` have no `--team`, so those are refused for other teams rather than run in
+     * the wrong one.
      */
-    override suspend fun run(command: BuildCommand): CiResult<String> {
+    override suspend fun run(command: CiCommand): CiResult<String> {
         val sc = scope ?: return CiResult.Failure(FailureReason.UNKNOWN, "Not connected yet.")
         val t = sc.target.name
-        val team = command.job.pipeline.team
+        val team = command.pipeline.team
+        fun ownTeamOnly(what: String): CiResult.Failure<String>? = if (sc.teamFlag(team).isEmpty()) null else CiResult.Failure(
+            FailureReason.UNKNOWN, "Fly can only $what in target $t's own team (${sc.target.team}); do it for team $team in the browser.",
+        )
+        val p = FlyRefs.pipeline(command.pipeline)
         val args = when (command) {
             is BuildCommand.Trigger -> listOf("-t", t, "trigger-job", "-j", FlyRefs.job(command.job)) + sc.teamFlag(team)
             is BuildCommand.Rerun -> {
-                if (sc.teamFlag(team).isNotEmpty()) return CiResult.Failure(
-                    FailureReason.UNKNOWN,
-                    "Fly can only rerun builds of target $t's own team (${sc.target.team}); rerun #${command.build.number} of team $team in the browser.",
-                )
+                ownTeamOnly("rerun builds")?.let { return it }
                 listOf("-t", t, "rerun-build", "-j", FlyRefs.job(command.job), "-b", command.build.number)
             }
             is BuildCommand.Abort -> listOf("-t", t, "abort-build", "-j", FlyRefs.job(command.job), "-b", command.build.number) + sc.teamFlag(team)
+            is PipelineCommand.SetPipelinePaused ->
+                listOf("-t", t, if (command.paused) "pause-pipeline" else "unpause-pipeline", "-p", p) + sc.teamFlag(team)
+            is PipelineCommand.SetJobPaused ->
+                listOf("-t", t, if (command.paused) "pause-job" else "unpause-job", "-j", FlyRefs.job(command.job)) + sc.teamFlag(team)
+            is PipelineCommand.CheckResource -> listOf("-t", t, "check-resource", "-r", "$p/${command.resource}") + sc.teamFlag(team)
+            is PipelineCommand.Pin -> {
+                ownTeamOnly("pin resources")?.let { return it }
+                listOf("-t", t, "pin-resource", "-r", "$p/${command.resource}", "-v", "${command.versionKey}:${command.versionValue}")
+            }
+            is PipelineCommand.Unpin -> {
+                ownTeamOnly("unpin resources")?.let { return it }
+                listOf("-t", t, "unpin-resource", "-r", "$p/${command.resource}")
+            }
         }
-        return when (val r = cli.write(args, t)) {
+        val timeout = if (command is PipelineCommand.CheckResource) java.time.Duration.ofSeconds(120) else java.time.Duration.ofSeconds(60)
+        return when (val r = cli.write(args, t, timeout)) {
             is FlyCall.Failed -> r.failure.toResult()
             is FlyCall.Ok -> CiResult.Success(outcome(command, r.value), clock())
         }
@@ -178,7 +218,7 @@ class FlyCiProvider(
         val sc = scope ?: return LogStreamInfo(LogMode.HISTORICAL, flowOf(LogEvent.Unavailable("Not connected yet. Refresh the pipeline list first.")))
         val id = build.id.toLongOrNull()
             ?: return LogStreamInfo(LogMode.HISTORICAL, flowOf(LogEvent.Unavailable("Unknown build id.")))
-        val known = feed[id] ?: jobsCache.values.asSequence().flatMap { it.jobs }.flatMap { listOfNotNull(it.next, it.finished) }.firstOrNull { it.id == id }
+        val known = feed[id] ?: checkBuilds[id] ?: jobsCache.values.asSequence().flatMap { it.jobs }.flatMap { listOfNotNull(it.next, it.finished) }.firstOrNull { it.id == id }
         val finished = known?.let { StatusNormalizer.build(it.status).isCompleted } == true
         val args = listOf("-t", sc.target.name, "watch", "-b", id.toString()) + sc.teamFlag(build.job.pipeline.team)
         return LogStreamInfo(if (finished) LogMode.HISTORICAL else LogMode.LIVE, FlyLogs.events(cli.stream(args), sc.target.name))
@@ -187,11 +227,19 @@ class FlyCiProvider(
     // ---- internals ------------------------------------------------------------------------------------------
 
     /** Fly prints `started PIPELINE/JOB #N` for trigger and rerun; abort prints a confirmation line. */
-    internal fun outcome(command: BuildCommand, output: String): String {
+    internal fun outcome(command: CiCommand, output: String): String {
         val started = Regex("""started \S+ #(\S+)""").find(output)?.groupValues?.get(1)
         return when (command) {
             is BuildCommand.Abort -> "Abort requested for #${command.build.number}"
-            else -> started?.let { "Started #$it" } ?: "Requested; the new build appears after the next refresh"
+            is BuildCommand -> started?.let { "Started #$it" } ?: "Requested; the new build appears after the next refresh"
+            is PipelineCommand.SetPipelinePaused -> if (command.paused) "Pipeline paused" else "Pipeline unpaused"
+            is PipelineCommand.SetJobPaused -> if (command.paused) "${command.job.name} paused" else "${command.job.name} unpaused"
+            // `check-resource` waits for the check and ends with its status word.
+            is PipelineCommand.CheckResource -> output.lines().lastOrNull { it.isNotBlank() }?.trim()
+                ?.takeIf { it in setOf("succeeded", "failed", "errored", "aborted") }
+                ?.let { "Check of ${command.resource} $it" } ?: "Check of ${command.resource} requested"
+            is PipelineCommand.Pin -> "Pinned ${command.resource} to ${command.label}"
+            is PipelineCommand.Unpin -> "Unpinned ${command.resource}"
         }
     }
 
@@ -200,7 +248,7 @@ class FlyCiProvider(
         val key = "${target()}|${parseTeams(teams())}"
         if (key != scopeKey) {
             scopeKey = key; scope = null
-            pipelines = emptyList(); feed.clear(); feedLoadedAt = null; jobsCache.clear()
+            pipelines = emptyList(); feed.clear(); feedLoadedAt = null; jobsCache.clear(); checkBuilds.clear()
         }
         val now = clock()
         scope?.takeIf { Duration.between(scopeCheckedAt, now) < SCOPE_RECHECK }?.let { return FlyCall.Ok(it) }

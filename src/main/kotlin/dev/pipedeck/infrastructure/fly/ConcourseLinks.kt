@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets
 
 /**
  * Concourse web URLs, using only the route Concourse 8 itself prints in build logs:
- * `/teams/T/pipelines/P[/jobs/J[/builds/N]]?vars.KEY=<url-encoded JSON value>`.
+ * `/teams/T/pipelines/P[/jobs/J[/builds/N] | /resources/R]?vars.KEY=<url-encoded JSON value>`.
  * Returns null instead of guessing when a link can't be built exactly (not Concourse, no http(s) server, a
  * variable name Concourse would read as a nested path, or a value that may be a flattened nested object).
  */
@@ -28,8 +28,10 @@ object ConcourseLinks {
 
     fun job(key: JobKey): String? = pipeline(key.pipeline)?.let { insert(it, "/jobs/${seg(key.name)}") }
 
-    fun build(key: BuildKey): String? =
-        key.number.takeIf { it.isNotBlank() }?.let { n -> job(key.job)?.let { insert(it, "/builds/${seg(n)}") } }
+    fun build(key: BuildKey): String? = key.checkedResource?.let { resource(key.job.pipeline, it) }
+        ?: key.number.takeIf { it.isNotBlank() }?.let { n -> job(key.job)?.let { insert(it, "/builds/${seg(n)}") } }
+
+    fun resource(pipeline: PipelineKey, name: String): String? = pipeline(pipeline)?.let { insert(it, "/resources/${seg(name)}") }
 
     private fun insert(url: String, path: String): String {
         val q = url.indexOf('?')

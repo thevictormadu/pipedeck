@@ -90,3 +90,17 @@ Findings:
 | `fly -t T resource-versions -r P/R -c N [--team T] --json` | ~0.6 s. `id, enabled, version{ref}` (full 40-char SHA for `git`), `metadata[{name,value}]`: `commit, author, author_date` (`yyyy-MM-dd HH:mm:ss Z`), `branch, message, tags, url` (commit web URL). **No detection timestamp.** |
 
 The repository is derived from the metadata `url`; only metadata names PipeDeck needs (branch, author_date, url) are read, never messages or authors.
+
+## Writes, resources and check builds (decisions 83–84, Fly 8.3.1 / server 8.3.4, runway read-only probes)
+| Command | Flags used | `--team` |
+|---|---|---|
+| `pause-pipeline` / `unpause-pipeline` | `-p REF` | yes |
+| `pause-job` / `unpause-job` | `-j P/J` | yes |
+| `check-resource` | `-r P/R` (waits; last line is the check status) | yes |
+| `pin-resource` | `-r P/R -v KEY:VALUE` (matches the given fields; latest if several match) | **no** |
+| `unpin-resource` | `-r P/R` | **no** |
+
+- `fly resources --json`: `name, type, icon, last_checked, pipeline_id, pipeline_name, team_name, build` (+ `pinned_version`, `pin_comment`, `pinned_in_config` when pinned). `build` is the last check build `{id, name:"check", status, start_time, end_time, plan}`; PipeDeck never reads `plan`.
+- `fly watch -b <check build id>` replays a check's log (`initializing check: …`, `selected worker: …`, then the status).
+- `fly resource-versions --json`: `{id, version{…}, metadata[{name,value}], enabled}`; Git versions have `version.ref`.
+- `fly jobs --json`: `inputs: [{name, resource, trigger}]`; `paused` is omitted when false.

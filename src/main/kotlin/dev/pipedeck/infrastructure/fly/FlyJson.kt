@@ -39,6 +39,18 @@ data class FlyJob(
     val next: FlyBuild?,
     val finished: FlyBuild?,
     val disableManualTrigger: Boolean = false,
+    val inputs: List<dev.pipedeck.domain.model.JobInput> = emptyList(),
+)
+
+/** `fly resources --json`. The check [build]'s `plan` is never read (it is pipeline config). */
+data class FlyResource(
+    val name: String,
+    val type: String,
+    val lastChecked: Instant?,
+    val build: FlyBuild?,
+    val pinnedVersion: Map<String, String>?,
+    val pinComment: String?,
+    val pinnedInConfig: Boolean,
 )
 
 /**
@@ -76,11 +88,41 @@ object FlyJson {
             finished = o.obj("finished_build")?.let(::build),
             // Omitted by the server when false.
             disableManualTrigger = o.bool("disable_manual_trigger"),
+            inputs = o.get("inputs")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { e ->
+                val io = e.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                val name = io.str("name") ?: return@mapNotNull null
+                dev.pipedeck.domain.model.JobInput(name, io.str("resource") ?: name, io.bool("trigger"))
+            }.orEmpty(),
         )
     }
 
-    /** `fly resources --json`: name and type only (the API does not include resource source/config). */
-    fun resources(json: String): Parsed<Pair<String, String>>? = array(json) { o -> o.str("name")!! to o.str("type").orEmpty() }
+    /** `fly resources --json` (the API does not include resource source/config). */
+    fun resources(json: String): Parsed<FlyResource>? = array(json) { o ->
+        FlyResource(
+            name = o.str("name")!!,
+            type = o.str("type").orEmpty(),
+            lastChecked = o.long("last_checked")?.takeIf { it > 0 }?.let(Instant::ofEpochSecond),
+            build = o.obj("build")?.let { runCatching { build(it) }.getOrNull() },
+            pinnedVersion = o.obj("pinned_version")?.let(::stringMap),
+            pinComment = o.str("pin_comment")?.takeIf { it.isNotBlank() },
+            pinnedInConfig = o.bool("pinned_in_config"),
+        )
+    }
+
+    /** `fly resource-versions --json` for any resource type. */
+    fun versions(json: String): Parsed<dev.pipedeck.domain.model.ResourceVersionInfo>? = array(json) { o ->
+        dev.pipedeck.domain.model.ResourceVersionInfo(
+            id = o.prim("id")!!.asString,
+            version = stringMap(o.obj("version")!!),
+            metadata = (o.get("metadata")?.takeIf { it.isJsonArray }?.asJsonArray ?: com.google.gson.JsonArray())
+                .mapNotNull { m -> m.takeIf { it.isJsonObject }?.asJsonObject?.let { mo -> mo.str("name")?.let { n -> n to mo.str("value").orEmpty() } } }
+                .toMap(),
+            enabled = o.prim("enabled")?.takeIf { it.isBoolean }?.asBoolean ?: true,
+        )
+    }
+
+    private fun stringMap(o: JsonObject): Map<String, String> =
+        o.entrySet().mapNotNull { (k, v) -> v.takeIf { it.isJsonPrimitive }?.let { k to it.asString } }.toMap()
 
     /** `fly resource-versions --json` for a Git resource: `version.ref` plus selected metadata (branch, author_date, url). */
     fun gitVersions(json: String): Parsed<dev.pipedeck.domain.model.ResourceVersion>? = array(json) { o ->

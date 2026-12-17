@@ -95,25 +95,26 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     fun webUrl(key: PipelineKey): String? = if (isSynthetic) null else dev.pipedeck.infrastructure.fly.ConcourseLinks.pipeline(key)
     fun webUrl(key: dev.pipedeck.domain.model.JobKey): String? = if (isSynthetic) null else dev.pipedeck.infrastructure.fly.ConcourseLinks.job(key)
     fun webUrl(key: dev.pipedeck.domain.model.BuildKey): String? = if (isSynthetic) null else dev.pipedeck.infrastructure.fly.ConcourseLinks.build(key)
+    fun resourceUrl(key: PipelineKey, resource: String): String? = if (isSynthetic) null else dev.pipedeck.infrastructure.fly.ConcourseLinks.resource(key, resource)
     val provider: CiProvider get() = testProvider ?: fly
 
-    /** Trigger/rerun/abort are offered only when turned on in settings and supported by the data source (decision 74). */
+    /** Trigger/rerun/abort, pause, check and pin are offered only when turned on in settings and supported by the data source (decision 74). */
     val buildCommandsEnabled: Boolean get() = settings.state.buildCommandsEnabled && provider.capabilities.buildCommands
 
     /** Where a build command goes, for the confirmation. */
     val commandTarget: String get() = "Fly target ${settings.state.flyTarget}"
 
     /** Runs one confirmed command, then refreshes the pipeline so the change shows. Never retried. */
-    suspend fun runBuildCommand(command: dev.pipedeck.domain.ports.BuildCommand): CiResult<String> {
+    suspend fun runCommand(command: dev.pipedeck.domain.ports.CiCommand): CiResult<String> {
         val r = try {
             provider.run(command)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            thisLogger().warn("Build command failed", e)
+            thisLogger().warn("Command failed", e)
             CiResult.Failure(FailureReason.UNKNOWN, "The command could not be run.")
         }
-        if (isSynthetic) scope.launch { refreshOnce() } else refreshPipeline(command.job.pipeline)
+        if (isSynthetic) scope.launch { refreshOnce() } else refreshPipeline(command.pipeline)
         return r
     }
 

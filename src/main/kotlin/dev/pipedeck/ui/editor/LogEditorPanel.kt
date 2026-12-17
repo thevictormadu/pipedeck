@@ -191,7 +191,8 @@ class LogEditorPanel(
         toolbar.component.border = JBUI.Borders.empty()
 
         val pipelineLink = ActionLink(build.job.pipeline.name) {
-            PipeDeckNavigator.getInstance(project).openPipeline(build.job.pipeline, build.job.name, build.id)
+            if (build.checkedResource != null) PipeDeckNavigator.getInstance(project).openPipeline(build.job.pipeline, null, null)
+            else PipeDeckNavigator.getInstance(project).openPipeline(build.job.pipeline, build.job.name, build.id)
         }.apply { toolTipText = "Open ${file.scopeText}" }
         tags.tags = instanceChips(build.job.pipeline.instanceVars)
         val titleRow = JPanel().apply {
@@ -241,6 +242,8 @@ class LogEditorPanel(
 
     /** The build's summary from the monitor snapshot when it is still a job's latest build, else from history. */
     private fun resolveSummary(): BuildSummary? {
+        // A resource check is not a job build; its status is the last line of its log.
+        if (build.checkedResource != null) return null
         val job = service.view(build.job.pipeline)?.snapshot?.jobs?.firstOrNull { it.key == build.job }
         listOfNotNull(job?.latest, job?.lastCompleted).firstOrNull { it.key.id == build.id }?.let { summary = it; return it }
         if (summary == null && !fetchingSummary) {

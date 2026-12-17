@@ -20,6 +20,8 @@ import dev.pipedeck.application.monitor.PipeDeckService
 import dev.pipedeck.application.monitor.PipelineView
 import dev.pipedeck.domain.model.*
 import dev.pipedeck.domain.ports.BuildCommand
+import dev.pipedeck.domain.ports.CiCommand
+import dev.pipedeck.domain.ports.PipelineCommand
 import dev.pipedeck.ui.common.*
 import dev.pipedeck.ui.toolwindow.PipeDeckNavigator
 import kotlinx.coroutines.*
@@ -32,7 +34,8 @@ import javax.swing.*
 
 /**
  * Detail tab for one pipeline, hosted inside the PipeDeck tool window.
- * Two columns: jobs and the selected job's recent builds, each build row carrying its own actions.
+ * Two columns: jobs (or resources) and the selected job's recent builds, each build row carrying its own actions.
+ * When the selected job is pending or cannot pick up new versions, the builds column says why (decision 84).
  * Selecting a build pins that exact build: later polls never replace it silently.
  */
 class PipelineDetailPanel(
@@ -51,6 +54,8 @@ class PipelineDetailPanel(
     private var history: List<BuildSummary> = emptyList()
     private var historyToken = 0
     private var syncing = false
+    private var stuckShown: List<StuckExplainer.Finding> = emptyList()
+    private val running = HashSet<CiCommand>()
 
     val component = JPanel(BorderLayout())
 
@@ -75,6 +80,13 @@ class PipelineDetailPanel(
     private val buildsList = RowList(CollectionListModel<BuildSummary>(), ::describeBuild, { "#${it.key.number}" }, { pickBuild(it) }, ::buildMenu,
         onTrailing = { openLogs(it) }, onAction = ::buildAction)
         .apply { accessibleContext.accessibleName = "Recent builds"; emptyText.text = "No builds" }
+    private val stuckNotice = JPanel().apply {
+        layout = BoxLayout(this, BoxLayout.Y_AXIS)
+        isOpaque = false
+        border = JBUI.Borders.empty(0, 12, 6, 12)
+        isVisible = false
+        accessibleContext.accessibleName = "Why this job is not progressing"
+    }
     private val buildsPane = JPanel(BorderLayout()).apply {
         val heading = JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
             isOpaque = false
@@ -82,8 +94,18 @@ class PipelineDetailPanel(
             add(JBLabel("RECENT BUILDS").apply { font = smallFont().deriveFont(java.awt.Font.BOLD); foreground = UIUtil.getContextHelpForeground() }, BorderLayout.WEST)
             add(jobTitle.apply { font = smallFont() }, BorderLayout.CENTER)
         }
-        add(JPanel(BorderLayout()).apply { isOpaque = false; add(heading, BorderLayout.NORTH); add(historyMessage, BorderLayout.CENTER) }, BorderLayout.NORTH)
+        add(JPanel(BorderLayout()).apply {
+            isOpaque = false
+            add(heading, BorderLayout.NORTH); add(stuckNotice, BorderLayout.CENTER); add(historyMessage, BorderLayout.SOUTH)
+        }, BorderLayout.NORTH)
         add(JBScrollPane(buildsList).apply { border = JBUI.Borders.empty() }, BorderLayout.CENTER)
+    }
+    private val resources = ResourcesSection(project, key, scope, ::confirmAndRun) { updateStuck(); jobsList.repaint() }
+    private val leftTabs = com.intellij.ui.components.JBTabbedPane().apply {
+        tabComponentInsets = JBUI.emptyInsets()
+        addTab("Jobs", JBScrollPane(jobsList).apply { border = JBUI.Borders.empty() })
+        addTab("Resources", resources.component)
+        addChangeListener { if (selectedIndex == 1) resources.load(maxAgeSeconds = 15) }
     }
     private val splitter = OnePixelSplitter(false, 0.45f)
     private var lastAutoProportion: Float? = null
@@ -109,6 +131,7 @@ class PipelineDetailPanel(
         })
         onServiceUpdate()
         service.refreshPipeline(key)
+        resources.load(force = true)
         ticker.start()
     }
 
@@ -137,7 +160,23 @@ class PipelineDetailPanel(
                     e.presentation.text = if (on) "Remove Pipeline from Favourites" else "Add Pipeline to Favourites"
                 }
             })
-            add(action("Refresh", "Refresh this pipeline now", AllIcons.Actions.Refresh) { service.refreshNow(); reloadHistory(keepSelection = true) })
+            add(object : AnAction() {
+                override fun getActionUpdateThread() = ActionUpdateThread.EDT
+                override fun update(e: AnActionEvent) {
+                    val paused = service.view(key)?.snapshot?.paused == true
+                    e.presentation.isVisible = service.buildCommandsEnabled && service.view(key) != null
+                    e.presentation.icon = if (paused) AllIcons.Actions.Resume else AllIcons.Actions.Pause
+                    e.presentation.text = if (paused) "Unpause Pipeline…" else "Pause Pipeline…"
+                    e.presentation.description = if (paused) "Let new builds of this pipeline start again" else "Stop new builds of this pipeline from starting"
+                }
+                override fun actionPerformed(e: AnActionEvent) {
+                    val paused = service.view(key)?.snapshot?.paused ?: return
+                    confirmAndRun(PipelineCommand.SetPipelinePaused(key, !paused))
+                }
+            })
+            add(action("Refresh", "Refresh this pipeline now", AllIcons.Actions.Refresh) {
+                service.refreshNow(); reloadHistory(keepSelection = true); resources.load(force = true)
+            })
             add(browserAction("Open Pipeline in Browser") { service.webUrl(key) })
             add(action("Copy Pipeline Name", null, AllIcons.Actions.Copy) { CopyPasteManager.getInstance().setContents(StringSelection(key.displayName)) })
         }
@@ -173,7 +212,7 @@ class PipelineDetailPanel(
             jobsList.selectedValue?.job?.let { userSelectJob(it) }
         }
 
-        splitter.firstComponent = JBScrollPane(jobsList).apply { border = JBUI.Borders.empty() }
+        splitter.firstComponent = leftTabs
         splitter.secondComponent = buildsPane
         // RUNTIME sits under the pipeline's jobs and builds; the split position is remembered.
         val vertical = OnePixelSplitter(true, "PipeDeck.detail.runtime", 0.62f).apply {
@@ -242,6 +281,8 @@ class PipelineDetailPanel(
         statusText.toolTipText = s.reason
         rebuildJobs(view)
         jobsList.repaint()
+        updateStuck()
+        if (component.isShowing) resources.load()
     }
 
     private fun summaryText(view: PipelineView): String {
@@ -333,9 +374,9 @@ class PipelineDetailPanel(
         }
         return RowContent(
             title = j.key.name,
-            accessibleName = "${j.key.name}, $text, ${latest?.let { StatusUi.relative(it.changedAt, now) } ?: ""}",
+            accessibleName = "${j.key.name}, ${if (j.paused) "paused, " else ""}$text, ${latest?.let { StatusUi.relative(it.changedAt, now) } ?: ""}",
             bold = status.isProblem,
-            tags = if (prevFailed) listOf(Tag("prev. failed")) else emptyList(),
+            tags = listOfNotNull(Tag("paused").takeIf { j.paused }, Tag("prev. failed").takeIf { prevFailed }),
             badge = statusBadge(status),
             accent = if (status.isProblem) RowColors.failure else null,
             tooltip = "<html><b>${StringUtil.escapeXmlEntities(j.key.name)}</b>: ${StringUtil.escapeXmlEntities(text)}" +
@@ -360,6 +401,11 @@ class PipelineDetailPanel(
                         if (j.manualTriggerDisabled) e.presentation.description = "This job disables manual triggers"
                     }
                     override fun actionPerformed(e: AnActionEvent) = confirmAndRun(BuildCommand.Trigger(j.key))
+                })
+                if (j.paused) add(action("Unpause Job…", "Let new builds of ${j.key.name} start again", AllIcons.Actions.Resume) {
+                    confirmAndRun(PipelineCommand.SetJobPaused(j.key, false))
+                }) else add(action("Pause Job…", "Stop new builds of ${j.key.name} from starting", AllIcons.Actions.Pause) {
+                    confirmAndRun(PipelineCommand.SetJobPaused(j.key, true))
                 })
                 addSeparator()
             }
@@ -392,6 +438,7 @@ class PipelineDetailPanel(
     private fun selectJob(job: JobSnapshot) {
         selectedJob = job.key
         jobTitle.text = job.key.name
+        updateStuck()
         history = emptyList()
         syncing = true; buildsList.replace(emptyList()) { it.key.id }; syncing = false
         buildsList.emptyText.text = "Loading builds…"
@@ -485,12 +532,70 @@ class PipelineDetailPanel(
         }
     }
 
-    // ---- build commands (decision 74) ----------------------------------------------------------------------
+    // ---- why is it stuck (decision 84) ---------------------------------------------------------------------
 
-    private val running = HashSet<BuildCommand>()
+    private fun updateStuck() {
+        val view = service.view(key)
+        val job = selectedJob?.let { k -> view?.snapshot?.jobs?.firstOrNull { it.key == k } }
+        val findings = if (view == null || job == null) emptyList() else StuckExplainer.explain(view.snapshot.paused, job, resources.resources)
+        if (findings == stuckShown) return
+        stuckShown = findings
+        stuckNotice.removeAll()
+        for (f in findings) {
+            val icon = when (f.level) {
+                StuckExplainer.Level.BLOCKING -> AllIcons.General.BalloonWarning
+                StuckExplainer.Level.WARNING -> AllIcons.General.BalloonWarning
+                StuckExplainer.Level.INFO -> AllIcons.General.BalloonInformation
+            }
+            val row = JPanel(BorderLayout(JBUI.scale(6), 0)).apply { isOpaque = false; alignmentX = 0f; border = JBUI.Borders.emptyBottom(4) }
+            row.add(JBLabel(icon).apply { verticalAlignment = SwingConstants.TOP }, BorderLayout.WEST)
+            val text = object : com.intellij.ui.components.JBTextArea(f.text) {
+                // Wrap at the width the notice actually gets, so the reason stays readable in the narrow layout.
+                override fun getPreferredSize(): java.awt.Dimension {
+                    val w = parent?.width?.takeIf { it > 0 } ?: return super.getPreferredSize()
+                    setSize(w, Short.MAX_VALUE.toInt())
+                    return super.getPreferredSize().also { it.width = minOf(it.width, w) }
+                }
+            }.apply {
+                isEditable = false; lineWrap = true; wrapStyleWord = true; isOpaque = false
+                font = smallFont(); border = JBUI.Borders.empty(); isFocusable = false
+            }
+            val links = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, JBUI.scale(10), 0)).apply { isOpaque = false }
+            stuckLinks(f, job!!).forEach { links.add(it) }
+            row.add(JPanel(BorderLayout()).apply {
+                isOpaque = false
+                add(text, BorderLayout.NORTH)
+                if (links.componentCount > 0) add(links.apply { border = JBUI.Borders.emptyLeft(-JBUI.scale(10)) }, BorderLayout.SOUTH)
+            }, BorderLayout.CENTER)
+            stuckNotice.add(row)
+        }
+        stuckNotice.isVisible = findings.isNotEmpty()
+        stuckNotice.revalidate(); stuckNotice.repaint()
+    }
 
-    /** Names the exact target, pipeline, job and build; nothing runs unless the user confirms. */
-    private fun confirmAndRun(command: BuildCommand) {
+    private fun stuckLinks(f: StuckExplainer.Finding, job: JobSnapshot): List<JComponent> = buildList {
+        val r = f.resource?.let { n -> resources.resources?.firstOrNull { it.name == n } }
+        if (r != null) {
+            r.checkBuildKey?.takeIf { r.check?.status?.isProblem == true }?.let { k ->
+                add(com.intellij.ui.components.ActionLink("View check log") { PipeDeckNavigator.getInstance(project).openLogs(k) })
+            }
+            add(com.intellij.ui.components.ActionLink("Show resource") { leftTabs.selectedIndex = 1; resources.select(r.name) })
+        }
+        if (!service.buildCommandsEnabled) return@buildList
+        when {
+            f.resource == null && f.text.startsWith("The pipeline is paused") ->
+                add(com.intellij.ui.components.ActionLink("Unpause pipeline…") { confirmAndRun(PipelineCommand.SetPipelinePaused(key, false)) })
+            f.resource == null && f.text.startsWith("This job is paused") ->
+                add(com.intellij.ui.components.ActionLink("Unpause job…") { confirmAndRun(PipelineCommand.SetJobPaused(job.key, false)) })
+            r != null && r.check?.status?.isProblem == true ->
+                add(com.intellij.ui.components.ActionLink("Check now…") { confirmAndRun(PipelineCommand.CheckResource(key, r.name)) })
+        }
+    }
+
+    // ---- commands (decisions 74 and 83) --------------------------------------------------------------------
+
+    /** Names the exact target, pipeline, job, build or resource; nothing runs unless the user confirms. */
+    private fun confirmAndRun(command: CiCommand) {
         if (!service.buildCommandsEnabled || command in running) return
         val pipeline = key.displayName
         val paused = service.view(key)?.summary?.paused == true
@@ -498,34 +603,63 @@ class PipelineDetailPanel(
             is BuildCommand.Trigger -> "Start a new build of ${command.job.name} with the latest inputs?" to "Trigger Build"
             is BuildCommand.Rerun -> "Rerun #${command.build.number} of ${command.job.name} with the same inputs?\nConcourse numbers the new build #${command.build.number}.1 (or the next free rerun number)." to "Rerun Build"
             is BuildCommand.Abort -> "Abort #${command.build.number} of ${command.job.name}? Its running steps are stopped." to "Abort Build"
+            is PipelineCommand.SetPipelinePaused -> if (command.paused)
+                "Pause ${key.name}? Running builds continue, but no new builds start until it is unpaused." to "Pause Pipeline"
+                else "Unpause ${key.name}? Waiting builds may start straight away." to "Unpause Pipeline"
+            is PipelineCommand.SetJobPaused -> if (command.paused)
+                "Pause ${command.job.name}? Running builds continue, but no new builds of it start until it is unpaused." to "Pause Job"
+                else "Unpause ${command.job.name}? A waiting build may start straight away." to "Unpause Job"
+            is PipelineCommand.CheckResource -> "Check ${command.resource} for new versions now?\nNew versions can trigger jobs that use it." to "Check Now"
+            is PipelineCommand.Pin -> "Pin ${command.resource} to ${command.label}?\nJobs use only this version until it is unpinned; this can trigger builds." to "Pin Version"
+            is PipelineCommand.Unpin -> "Unpin ${command.resource}?\nJobs go back to the newest versions; this can trigger builds." to "Unpin"
         }
         val details = buildString {
             append("\n\n").append(service.commandTarget).append(", team ").append(key.team)
             append("\nPipeline: ").append(pipeline)
-            append("\nJob: ").append(command.job.name)
-            if (command !is BuildCommand.Trigger) append("\nBuild: #").append((command as? BuildCommand.Rerun)?.build?.number ?: (command as BuildCommand.Abort).build.number)
-            if (paused && command !is BuildCommand.Abort) append("\n\nThe pipeline is paused: the build stays pending until it is unpaused.")
+            when (command) {
+                is BuildCommand -> {
+                    append("\nJob: ").append(command.job.name)
+                    (command as? BuildCommand.Rerun)?.let { append("\nBuild: #").append(it.build.number) }
+                    (command as? BuildCommand.Abort)?.let { append("\nBuild: #").append(it.build.number) }
+                }
+                is PipelineCommand.SetJobPaused -> append("\nJob: ").append(command.job.name)
+                is PipelineCommand.CheckResource -> append("\nResource: ").append(command.resource)
+                is PipelineCommand.Pin -> append("\nResource: ").append(command.resource).append("\nVersion: ").append(command.versionKey).append(": ").append(command.versionValue)
+                is PipelineCommand.Unpin -> append("\nResource: ").append(command.resource)
+                is PipelineCommand.SetPipelinePaused -> Unit
+            }
+            if (paused && (command is BuildCommand.Trigger || command is BuildCommand.Rerun)) append("\n\nThe pipeline is paused: the build stays pending until it is unpaused.")
         }
-        val icon = if (command is BuildCommand.Abort) com.intellij.openapi.ui.Messages.getWarningIcon() else com.intellij.openapi.ui.Messages.getQuestionIcon()
+        val warn = command is BuildCommand.Abort || (command is PipelineCommand.SetPipelinePaused && command.paused) || (command is PipelineCommand.SetJobPaused && command.paused)
+        val icon = if (warn) com.intellij.openapi.ui.Messages.getWarningIcon() else com.intellij.openapi.ui.Messages.getQuestionIcon()
         if (com.intellij.openapi.ui.Messages.showOkCancelDialog(project, question + details, command.title, ok, "Cancel", icon) !=
             com.intellij.openapi.ui.Messages.OK) return
         running += command
         buildsList.repaint(); jobsList.repaint()
+        val subject = when (command) {
+            is BuildCommand -> command.job.name
+            is PipelineCommand.SetJobPaused -> command.job.name
+            is PipelineCommand.CheckResource -> command.resource
+            is PipelineCommand.Pin -> command.resource
+            is PipelineCommand.Unpin -> command.resource
+            is PipelineCommand.SetPipelinePaused -> key.name
+        }
         scope.launch {
-            val r = service.runBuildCommand(command)
+            val r = service.runCommand(command)
             withContext(Dispatchers.EDT) {
                 running -= command
                 val group = com.intellij.notification.NotificationGroupManager.getInstance().getNotificationGroup("PipeDeck")
                 when (r) {
-                    is CiResult.Success -> group.createNotification("${command.job.name}: ${StringUtil.escapeXmlEntities(r.data)}", com.intellij.notification.NotificationType.INFORMATION).notify(project)
-                    is CiResult.Partial -> group.createNotification("${command.job.name}: ${StringUtil.escapeXmlEntities(r.data)}", com.intellij.notification.NotificationType.INFORMATION).notify(project)
+                    is CiResult.Success -> group.createNotification("$subject: ${StringUtil.escapeXmlEntities(r.data)}", com.intellij.notification.NotificationType.INFORMATION).notify(project)
+                    is CiResult.Partial -> group.createNotification("$subject: ${StringUtil.escapeXmlEntities(r.data)}", com.intellij.notification.NotificationType.INFORMATION).notify(project)
                     is CiResult.Failure -> group.createNotification(
                         "${command.title} failed",
                         StringUtil.escapeXmlEntities("${r.reason.title}: ${r.message}"),
                         com.intellij.notification.NotificationType.WARNING,
                     ).notify(project)
                 }
-                if (command.job == selectedJob) reloadHistory(keepSelection = true)
+                if (command is BuildCommand && command.job == selectedJob) reloadHistory(keepSelection = true)
+                if (command is PipelineCommand) resources.load(force = true)
                 buildsList.repaint(); jobsList.repaint()
             }
         }
@@ -583,6 +717,9 @@ class PipelineDetailPanel(
 
     /** For tests and diagnostics. */
     fun selectedBuildId(): String? = pinnedBuildId
+    internal fun stuckFindings(): List<StuckExplainer.Finding> = stuckShown
+    internal fun resourceNames(): List<String>? = resources.resources?.map { it.name }
+    internal fun showResources() { leftTabs.selectedIndex = 1 }
 
     override fun dispose() {
         ticker.stop()

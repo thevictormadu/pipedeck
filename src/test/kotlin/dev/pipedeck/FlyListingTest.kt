@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.toList
 import dev.pipedeck.domain.ports.LogEvent
 import dev.pipedeck.domain.ports.LogMode
 import dev.pipedeck.domain.ports.BuildCommand
+import dev.pipedeck.domain.ports.PipelineCommand
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -245,19 +246,30 @@ class FlyListingTest {
 
     // ---- build commands (decision 74) ---------------------------------------------------------------------------
 
-    @Test fun writeAllowlistAcceptsOnlyExactTriggerRerunAndAbort() {
+    @Test fun writeAllowlistAcceptsOnlyExactCommandShapes() {
         val j = listOf("-t", "ci-main")
         for (a in listOf(
             j + listOf("trigger-job", "-j", "p/build"), j + listOf("trigger-job", "-j", "p/build", "--team", "other"),
             j + listOf("rerun-build", "-j", "p/build", "-b", "12"), j + listOf("rerun-build", "-j", "p/build", "-b", "12.1"),
             j + listOf("abort-build", "-j", "p/build", "-b", "12"), j + listOf("abort-build", "-j", "p/build", "-b", "12", "--team", "other"),
+            j + listOf("pause-pipeline", "-p", "p"), j + listOf("unpause-pipeline", "-p", "p/phase:\"ci\"", "--team", "other"),
+            j + listOf("pause-job", "-j", "p/build"), j + listOf("unpause-job", "-j", "p/build", "--team", "other"),
+            j + listOf("check-resource", "-r", "p/src"), j + listOf("check-resource", "-r", "p/src", "--team", "other"),
+            j + listOf("pin-resource", "-r", "p/src", "-v", "ref:0123abcd"), j + listOf("unpin-resource", "-r", "p/src"),
         )) assertTrue("$a", FlyWrite.allows(a))
         for (a in listOf(
             j + listOf("trigger-job", "-j", "p/build", "--watch"), j + listOf("abort-build", "-j", "p/build", "-b", "12", "--force"),
             j + listOf("abort-build", "-b", "4711"), j + listOf("rerun-build", "-j", "p/build", "-b", "12", "--team", "x"),
             j + listOf("rerun-build", "-j", "p/build", "-b", "--all"), j + listOf("trigger-job", "-j", "--team"),
-            j + listOf("trigger-job", "-j", "build"), j + listOf("pause-pipeline", "-p", "p"), j + listOf("set-pipeline", "-p", "p"),
+            j + listOf("trigger-job", "-j", "build"), j + listOf("set-pipeline", "-p", "p"),
             listOf("trigger-job", "-j", "p/build"), j + listOf("destroy-pipeline", "-p", "p", "-n"),
+            j + listOf("pause-pipeline", "-a"), j + listOf("pause-pipeline", "--all", "x"), j + listOf("unpause-pipeline", "-p", "--all"),
+            j + listOf("pause-job", "-j", "build"), j + listOf("check-resource", "-r", "p/src", "--async"),
+            j + listOf("check-resource", "-r", "p/src", "-f", "ref:1"), j + listOf("check-resource", "-r", "p/src", "--shallow"),
+            j + listOf("pin-resource", "-r", "p/src"), j + listOf("pin-resource", "-r", "p/src", "-c", "why"),
+            j + listOf("pin-resource", "-r", "p/src", "-v", "ref:1", "--team", "x"), j + listOf("pin-resource", "-r", "p/src", "-v", "-x:1"),
+            j + listOf("unpin-resource", "-r", "p/src", "--team", "x"), j + listOf("clear-versions", "-r", "p/src"),
+            j + listOf("check-resource", "-r", "p/"), j + listOf("pause-component", "-n", "x", "y"),
         )) assertFalse("$a", FlyWrite.allows(a))
         assertFalse("read path never runs writes", ReadOnly.allows(j + listOf("trigger-job", "-j", "p/build")))
         assertFalse(ReadOnly.allows(j + listOf("abort-build", "-j", "p/build", "-b", "1")))
@@ -290,6 +302,83 @@ class FlyListingTest {
         val rerun = p.run(BuildCommand.Rerun(BuildKey(other, "1", "2"))) as CiResult.Failure
         assertTrue(rerun.message, "own team" in rerun.message)
         assertEquals(1, r.sub("rerun-build").size)
+    }
+
+    @Test fun pipelineCommandsTargetTheExactPipelineJobAndResource() = runBlocking {
+        val r = Runner { args ->
+            when {
+                "check-resource" in args -> ok("checking checkout-api/app-source in build 99\ninitializing check: app-source\nsucceeded\n")
+                listOf("pause-pipeline", "unpause-pipeline", "pause-job", "unpause-job", "pin-resource", "unpin-resource").any { it in args } -> ok("done\n")
+                else -> standard().answer(args)
+            }
+        }
+        val p = provider(r)
+        val key = (p.pipelines() as CiResult.Success).data[0].key
+        val ref = """checkout-api/phase:"ci""""
+        assertEquals("Pipeline paused", (p.run(PipelineCommand.SetPipelinePaused(key, true)) as CiResult.Success).data)
+        assertEquals(listOf("-t", "ci-main", "pause-pipeline", "-p", ref), r.sub("pause-pipeline").single())
+        p.run(PipelineCommand.SetJobPaused(JobKey(key, "tests"), false))
+        assertEquals(listOf("-t", "ci-main", "unpause-job", "-j", "$ref/tests"), r.sub("unpause-job").single())
+        assertEquals("Check of app-source succeeded", (p.run(PipelineCommand.CheckResource(key, "app-source")) as CiResult.Success).data)
+        assertEquals(listOf("-t", "ci-main", "check-resource", "-r", "$ref/app-source"), r.sub("check-resource").single())
+        p.run(PipelineCommand.Pin(key, "app-source", "ref", "0123abcd", "0123abc"))
+        assertEquals(listOf("-t", "ci-main", "pin-resource", "-r", "$ref/app-source", "-v", "ref:0123abcd"), r.sub("pin-resource").single())
+        p.run(PipelineCommand.Unpin(key, "app-source"))
+        assertEquals(listOf("-t", "ci-main", "unpin-resource", "-r", "$ref/app-source"), r.sub("unpin-resource").single())
+
+        // Another team: pause/check pass --team; pin/unpin have no --team in Fly and are refused.
+        val other = key.copy(team = "other")
+        p.run(PipelineCommand.CheckResource(other, "app-source"))
+        assertEquals(listOf("--team", "other"), r.sub("check-resource").last().takeLast(2))
+        assertTrue(p.run(PipelineCommand.Pin(other, "app-source", "ref", "1", "1")) is CiResult.Failure)
+        assertTrue(p.run(PipelineCommand.Unpin(other, "app-source")) is CiResult.Failure)
+        assertEquals(1, r.sub("pin-resource").size)
+        assertEquals(1, r.sub("unpin-resource").size)
+    }
+
+    @Test fun resourcesCarryCheckBuildAndPinButNeverThePlan() = runBlocking {
+        val parsed = FlyJson.resources(fixture("resources-checks.json"))!!
+        assertEquals(0, parsed.skipped)
+        val (src, image, never) = parsed.items
+        assertEquals(9001L, src.build!!.id)
+        assertEquals("errored", src.build!!.status)
+        assertEquals(mapOf("digest" to "sha256:abc"), image.pinnedVersion)
+        assertEquals("hold for incident", image.pinComment)
+        assertNull(never.build); assertNull(never.lastChecked)
+        val r = Runner { args -> if ("resources" in args) ok(fixture("resources-checks.json")) else standard().answer(args) }
+        val p = provider(r)
+        val key = (p.pipelines() as CiResult.Success).data[0].key
+        val snaps = (p.resources(key) as CiResult.Success).data
+        assertFalse("check plan (pipeline config) never reaches the domain", snaps.toString().contains("SECRET"))
+        assertEquals(BuildStatus.ERRORED, snaps[0].check!!.status)
+        val log = snaps[0].checkBuildKey!!
+        assertEquals("app-source", log.checkedResource)
+        assertEquals("Check of app-source", log.title)
+        val info = p.logs(log)
+        assertEquals("a finished check opens as history", LogMode.HISTORICAL, info.mode)
+        assertEquals(listOf("-t", "ci-main", "watch", "-b", "9001"), r.sub("watch").single())
+        assertNull("job builds are not checks", BuildKey(JobKey(key, "check"), "1", "check").checkedResource)
+    }
+
+    @Test fun jobsCarryInputsAndPausedState() {
+        val build = jobs().first { it.name == "build" }
+        assertEquals(listOf(JobInput("source", "source", true)), build.inputs)
+        val paused = FlyJson.jobs("""[{"name":"deploy","paused":true,"inputs":[{"name":"app","resource":"app-source"}]}]""")!!.items.single()
+        assertTrue(paused.paused)
+        assertEquals(listOf(JobInput("app", "app-source", false)), paused.inputs)
+    }
+
+    @Test fun versionsOfAnyResourceTypePinByRefOrTheOnlyField() {
+        val v = FlyJson.versions("""[
+            {"id":7,"version":{"ref":"0123456789abcdef0123456789abcdef01234567"},"metadata":[{"name":"author","value":"Ada"}],"enabled":true},
+            {"id":8,"version":{"digest":"sha256:abc"},"enabled":false},
+            {"id":9,"version":{"a":"1","b":"2"}}
+        ]""")!!.items
+        assertEquals("ref" to "0123456789abcdef0123456789abcdef01234567", v[0].pinField)
+        assertEquals("0123456789", v[0].label)
+        assertEquals("Ada", v[0].metadata["author"])
+        assertEquals("digest" to "sha256:abc", v[1].pinField); assertFalse(v[1].enabled)
+        assertNull("several fields: ambiguous, not offered", v[2].pinField)
     }
 
     @Test fun failedCommandIsReportedNotRetried() = runBlocking {

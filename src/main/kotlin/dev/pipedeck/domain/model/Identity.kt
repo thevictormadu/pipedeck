@@ -70,5 +70,16 @@ data class JobKey(val pipeline: PipelineKey, val name: String) {
 /** Build numbers are only unique per job; [id] is the server identity. */
 data class BuildKey(val job: JobKey, val id: String, val number: String) {
     val stableId: String get() = job.stableId + "|build:" + id
-    val title: String get() = "${job.name} #$number"
+    val title: String get() = checkedResource?.let { "Check of $it" } ?: "${job.name} #$number"
+
+    /** The resource whose check this build is, or null for a job build. */
+    val checkedResource: String? get() = if (number == CHECK_NUMBER && job.name.startsWith(CHECK_PREFIX)) job.name.removePrefix(CHECK_PREFIX) else null
+
+    companion object {
+        private const val CHECK_PREFIX = "check:"
+        private const val CHECK_NUMBER = "check"
+
+        /** A resource check build; its job part names the resource (job names cannot contain ':' in Concourse). */
+        fun resourceCheck(pipeline: PipelineKey, resource: String, id: String) = BuildKey(JobKey(pipeline, CHECK_PREFIX + resource), id, CHECK_NUMBER)
+    }
 }

@@ -114,6 +114,35 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         }
     }
 
+    fun testDetailExplainsStuckJobAndListsResources() {
+        val service = dev.pipedeck.application.monitor.PipeDeckService.getInstance(project)
+        service.refreshNow()
+        com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("pipelines", { service.state.pipelines.isNotEmpty() }, 20)
+        val key = service.state.pipelines.first { it.key.name == "payment-service" }.key
+        val appState = dev.pipedeck.application.settings.AppSettings.getInstance().state
+        appState.buildCommandsEnabled = true
+        val panel = dev.pipedeck.ui.details.PipelineDetailPanel(project, key, "integration-tests", null)
+        try {
+            com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("resources", { panel.resourceNames() != null && panel.stuckFindings().isNotEmpty() }, 20)
+            assertEquals("failing checks sort first", listOf("integration-db", "source"), panel.resourceNames())
+            val f = panel.stuckFindings().single()
+            assertEquals("integration-db", f.resource)
+            assertEquals(dev.pipedeck.domain.model.StuckExplainer.Level.WARNING, f.level)
+            paint(panel.component, 900, "detail-stuck")
+            panel.showResources()
+            for (w in listOf(420, 900)) paint(panel.component, w, "detail-resources")
+
+            // Pausing (as the confirmed command would) shows up as the first reason after the refresh.
+            kotlinx.coroutines.runBlocking { service.runCommand(dev.pipedeck.domain.ports.PipelineCommand.SetPipelinePaused(key, true)) }
+            com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("paused", {
+                panel.stuckFindings().firstOrNull()?.text?.startsWith("The pipeline is paused") == true
+            }, 20)
+        } finally {
+            com.intellij.openapi.util.Disposer.dispose(panel)
+            appState.buildCommandsEnabled = false
+        }
+    }
+
     fun testWorkloadCardsRender() {
         val now = java.time.Instant.now()
         val b = dev.pipedeck.application.workload.WorkloadBinding("b", "g", "deploy-dev", "dev", "dev-eks", "team-a", "web", null, "uid", now)

@@ -52,7 +52,8 @@ object LogEditorOpener {
             return
         }
         val p = build.job.pipeline
-        val scope = "${p.team} › ${p.displayName} › ${build.job.name} › build #${build.number} (id ${build.id})"
+        val scope = build.checkedResource?.let { "${p.team} › ${p.displayName} › resource $it › check build (id ${build.id})" }
+            ?: "${p.team} › ${p.displayName} › ${build.job.name} › build #${build.number} (id ${build.id})"
         val file = LogVirtualFile(key, title, scope)
         registry.put(file)
         FileEditorManager.getInstance(project).openFile(file, true)
