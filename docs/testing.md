@@ -11,7 +11,7 @@
 
 ## Automated (last run: all green)
 - Unit (96): several teams (argv, one failing team, membership check), team filter, searchable facets, performance (PD-036, synthetic large team), log reconnect (replay de-duplication, mismatch reload, no retry on auth, bounded retries, progress resets budget), real-process watcher killed on close and on project scope cancel, resumed stream through fake fly; Concourse link builder (verified route, encoding, no guessed links), notification coalescing; favourites match every instance of a pipeline; end-to-end fake `fly` script through real processes (healthy, auth, offline, malformed, oversized, missing; read-only argv), idle-pipeline background loading; Fly log stream mapping (exit 201 is a complete log, auth/offline diagnostics, launch failure), `watch` argv and mode; refresh policy (visibility, subscriptions, backoff bounds, jitter), last-known cache (round trip incl. typed/null vars, scope isolation, corrupt file, no secrets); Fly JSON parsing (typed vars, nulls, unknown shapes, skipped entries), instance-ref quoting and server identity, snapshot building (exact vs feed-only jobs, completed status wins, check builds ignored, No recent activity), Fly provider (read-only argv, first load vs incremental page, gap catch-up, jobs re-use, auth failure vs enrichment warning, job history, exact pipeline); Fly command runner with fake executables (literal argv, separate streams, timeout/cancel kill the process tree, output limit, stream decode and cancel), Fly error classification and redaction, executable resolution, `fly targets`/`userinfo` parsing, connection preflight (missing/expired target, rejected session, team access; no login/sync ever run); row presentation (job states, running/failed build, grouping, middle ellipsis), identity/instance vars, status normalisation, pipeline aggregation, inbox reducer (baseline, dedupe, unread transitions, retention, scope), filters, log buffer (ANSI, partial chunks, CRLF, caps, UTF-8, epoch), log search (case, regex, invalid, time-bounded), fake provider (scenarios, determinism, large).
-- Platform smoke (3): opening the same log twice yields one main-editor tab; a failed build's log tab writes its lines into the viewer and paints at 420/900px (`log-*`); the detail panel loads a build and steps and the detail panels (plain and instanced pipeline) paint at 320 and 900px and the list at 320/600px (one chip row, "More" when narrow) without exceptions; snapshots: `detail-*`, `instanced-*`, `list-320/600` (add `-Ppipedeck.snapshotDir=/tmp/shots` to save PNGs). Passes on IDEA 2026.3 only; **cannot run on Rider** (backend needs a Solution), so it is excluded from default runs.
+- Platform smoke (3): opening the same log twice yields one main-editor tab; a failed build's log tab writes its lines into the viewer and paints at 420/900px (`log-*`); the detail panel loads a job's builds and the detail panels (plain and instanced pipeline) paint at 320 and 900px and the list at 320/600px (one chip row, "More" when narrow) without exceptions; snapshots: `detail-*`, `instanced-*`, `list-320/600` (add `-Ppipedeck.snapshotDir=/tmp/shots` to save PNGs). Passes on IDEA 2026.3 only; **cannot run on Rider** (backend needs a Solution), so it is excluded from default runs.
 - `runIde` on Rider: IDE started, plugin loaded, no ERROR lines in idea.log. This does not exercise the UI.
 
 ## NOT automated (manual checklist for Rider sandbox)
@@ -32,17 +32,18 @@
 - Settings › Appearance › Compact list switches to one-line rows immediately.
 
 ### Detail view checklist (manual, Rider)
-- Open a failing pipeline: failed job and its failed step are preselected; header shows pill + summary.
+- Open a failing pipeline: failed job and its latest build are preselected; header shows pill + summary.
 - Close the tab with its ✕; reopen it from the list (one tab per pipeline).
-- Narrow the tool window (<520px): jobs stack above the build pane and fit their rows; dragging the divider sticks.
-- Build picker lists history; a newer build shows a banner; "Jump to failed step" selects it; Enter on a step opens logs.
-- Running build: elapsed time and the timeline update every ~5s.
+- Two columns: Jobs | RECENT BUILDS (job name beside the heading). No third build/steps pane.
+- Each build row shows, on its second line right-aligned under the age: logs (notes icon), copy build ID, open in browser (Fly only). Each icon has a hover highlight and tooltip; right-click offers the same; Space opens logs.
+- Narrow the tool window (<520px): jobs stack above the builds and fit their rows; dragging the divider sticks.
+- Running build: elapsed time updates every ~5s.
 
 ### Instance groups checklist
 - checkout-api shows a header "6 · 1 running · 2 failing"; click/Enter/Left/Right collapse and expand it.
 - Collapse it, make a member fail → the group auto-expands.
 - Phase / Env / PR facet chips filter members; "Reset filters" clears them.
-- Detail at ≥900px shows a Recent builds column with a logs icon on hover; chips appear under the title.
+- Detail shows the Recent builds column at every width; chips appear under the title.
 
 ### Log tab checklist
 - Header: status pill, pipeline link (opens the detail tab), build title, chips; meta "took … · age · state · N lines".
@@ -94,7 +95,7 @@
 
 ## Phase 1C checklist (links, notifications)
 
-- Fly mode: row menu "Open in Browser", detail toolbar "Open Pipeline in Browser", job menu "Open Job in Browser", globe next to Copy build ID, and log toolbar "Open Build in Browser" open the matching Concourse page (instance vars preserved). Demo mode: none of these appear.
+- Fly mode: row menu "Open in Browser", detail toolbar "Open Pipeline in Browser", job menu "Open Job in Browser", globe on each build row, and log toolbar "Open Build in Browser" open the matching Concourse page (instance vars preserved). Demo mode: none of these appear.
 - Subscribe to a pipeline; when several of its jobs fail in one refresh, one balloon lists them; with more than 3 pipelines changing at once, one summary balloon with "Show pipelines". Restarting the IDE does not re-notify old failures.
 - Logs: open a running build's log, turn the VPN off for a few seconds and back on: the meta line shows "Reconnecting…", then continues with no duplicated lines. With an expired login it stops with the login command and no retries. Closing the tab or the project leaves no `fly watch` process (`ps aux | grep "fly.*watch"`). Demo: notification-service's running build drops once and resumes.
 

@@ -42,7 +42,7 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         }
     }
 
-    fun testDetailPanelLoadsBuildAndSteps() {
+    fun testDetailPanelLoadsBuilds() {
         val service = dev.pipedeck.application.monitor.PipeDeckService.getInstance(project)
         service.refreshNow()
         com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("pipelines", { service.state.pipelines.isNotEmpty() }, 20)

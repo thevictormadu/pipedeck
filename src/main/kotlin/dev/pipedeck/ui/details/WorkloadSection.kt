@@ -183,7 +183,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         val group = DefaultActionGroup().apply {
             for (ct in containers) {
                 val suffix = if (containers.size > 1) " · ${ct.name}" else ""
-                add(action("Logs$suffix", "Last ${KubeLogFile.TAIL} lines, then live, in the editor", AllIcons.Debugger.Console) {
+                add(action("Logs$suffix", "Last ${KubeLogFile.TAIL} lines, then live, in the editor", dev.pipedeck.ui.details.PipelineDetailPanel.LOGS_ICON) {
                     KubeEditorOpener.openLogs(project, b, key, p, ct.name, previous = false)
                 })
                 add(action("Previous Logs$suffix", "The container instance before its last restart" +

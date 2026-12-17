@@ -327,6 +327,10 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
     }
     private val headerLabel = SimpleColoredComponent().apply { isOpaque = false; ipad = JBUI.emptyInsets() }
     private val headerTrailing = JLabel()
+    private val actionStrip = ActionStrip()
+    // Right padding lines the last icon's edge up with the trailing time on the title line.
+    private val actionBox = JPanel(GridBagLayout()).apply { isOpaque = false; border = JBUI.Borders.emptyRight(ACTION_EDGE); add(actionStrip) }
+    private val detailEast = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 0)).apply { isOpaque = false }
     private var layoutCompact: Boolean? = null
 
     init {
@@ -334,7 +338,8 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
         titleRow.add(title, BorderLayout.CENTER)
         titleRow.add(trailingBox, BorderLayout.EAST)
         detailRow.add(line2, BorderLayout.CENTER)
-        detailRow.add(dotsBox, BorderLayout.EAST)
+        detailEast.add(dotsBox); detailEast.add(actionBox)
+        detailRow.add(detailEast, BorderLayout.EAST)
         line2.isOpaque = false; line2.ipad = JBUI.emptyInsets()
         titleRow.alignmentX = 0f; detailRow.alignmentX = 0f
         panel.add(text, BorderLayout.CENTER)
@@ -426,6 +431,9 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
             showPin -> c.trailingIcon
             else -> EmptyIcon.create(c.trailingIcon)
         }
+        actionStrip.actions = c.actions
+        actionStrip.hovered = if (hovered) rowList?.hoverAction ?: -1 else -1
+        actionBox.isVisible = c.actions.isNotEmpty()
 
         val v = JBUI.scale(if (compact) 5 else 9)
         panel.border = javax.swing.BorderFactory.createEmptyBorder(v, JBUI.scale(12) + c.indent, v, JBUI.scale(6))
@@ -478,7 +486,40 @@ data class RowContent(
     val indent: Int = 0,
     /** Non-null for members of an expanded group: draws the tree guide (and the accent on it). */
     val guide: GroupGuide? = null,
+    /** Inline icon buttons at the row's right edge, spanning both lines (always visible). */
+    val actions: List<RowAction> = emptyList(),
 )
+
+data class RowAction(val id: String, val icon: Icon, val tooltip: String)
+
+/** Paints [RowAction] icons in fixed-width slots so [RowList] can hit-test them by x. */
+private class ActionStrip : javax.swing.JComponent() {
+    var actions: List<RowAction> = emptyList()
+    var hovered = -1
+
+    override fun getPreferredSize() = Dimension(JBUI.scale(ACTION_SLOT) * actions.size, JBUI.scale(ACTION_SLOT))
+
+    override fun paintComponent(g: Graphics) {
+        val slot = JBUI.scale(ACTION_SLOT)
+        actions.forEachIndexed { i, a ->
+            val x = i * slot
+            if (i == hovered) {
+                val g2 = g.create() as java.awt.Graphics2D
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+                g2.color = JBUI.CurrentTheme.ActionButton.hoverBackground()
+                g2.fillRoundRect(x + 1, 1, slot - 2, slot - 2, JBUI.scale(6), JBUI.scale(6))
+                g2.dispose()
+            }
+            a.icon.paintIcon(this, g, x + (slot - a.icon.iconWidth) / 2, (slot - a.icon.iconHeight) / 2)
+        }
+    }
+}
+
+internal const val ACTION_SLOT = 22
+/** Inset that, with the slot padding, puts the last icon's right edge under the trailing time's. */
+internal const val ACTION_EDGE = 9
+/** Matches the row panel's right border in [RowRenderer]. */
+internal const val ROW_RIGHT_INSET = 6
 
 /**
  * A list where a single click (or Enter) opens the row and right-click shows a context menu.
@@ -491,10 +532,14 @@ class RowList<T>(
     private val onOpen: (T) -> Unit,
     private val menu: (T) -> DefaultActionGroup?,
     private val onTrailing: ((T) -> Unit)? = null,
+    private val onAction: ((T, String) -> Unit)? = null,
 ) : JBList<T>(model) {
     var compact = false
         set(v) { if (field != v) { field = v; updateUI(); cellRenderer = RowRenderer(describe) } }
     var hoverIndex = -1
+        private set
+    /** Index of the row action under the mouse in [hoverIndex]'s row, or -1. */
+    var hoverAction = -1
         private set
 
     /** Non-interactive headers only; collapsible headers behave like rows. */
@@ -506,7 +551,8 @@ class RowList<T>(
         addMouseMotionListener(object : java.awt.event.MouseMotionAdapter() {
             override fun mouseMoved(e: MouseEvent) {
                 val i = locationToIndex(e.point).takeIf { it >= 0 && getCellBounds(it, it).contains(e.point) && !isHeader(it) } ?: -1
-                if (i != hoverIndex) { val old = hoverIndex; hoverIndex = i; repaintRow(old); repaintRow(i) }
+                val a = if (i >= 0) actionIndexAt(i, e) else -1
+                if (i != hoverIndex || a != hoverAction) { val old = hoverIndex; hoverIndex = i; hoverAction = a; repaintRow(old); repaintRow(i) }
             }
         })
         selectionMode = ListSelectionModel.SINGLE_SELECTION
@@ -533,6 +579,10 @@ class RowList<T>(
                 if (e.button == MouseEvent.BUTTON1 && e.clickCount == 1) {
                     selectedIndex = i
                     val item = model.getElementAt(i)
+                    val a = actionIndexAt(i, e)
+                    if (a >= 0 && onAction != null) {
+                        onAction.invoke(item, describe(item).actions[a].id); return
+                    }
                     if (onTrailing != null && describe(item).trailingIcon != null &&
                         inPinZone(i, e)) {
                         onTrailing.invoke(item); return
@@ -542,7 +592,7 @@ class RowList<T>(
             }
 
             override fun mouseExited(e: MouseEvent) {
-                val old = hoverIndex; hoverIndex = -1; repaintRow(old)
+                val old = hoverIndex; hoverIndex = -1; hoverAction = -1; repaintRow(old)
             }
 
             override fun mousePressed(e: MouseEvent) = popup(e)
@@ -582,6 +632,18 @@ class RowList<T>(
         if (i in 0 until model.size) getCellBounds(i, i)?.let { repaint(it) }
     }
 
+    /** Row actions sit at the right end of the detail (second) line, one [ACTION_SLOT] each. */
+    private fun actionIndexAt(i: Int, e: MouseEvent): Int {
+        val n = describe(model.getElementAt(i)).actions.size
+        if (n == 0) return -1
+        val b = getCellBounds(i, i)
+        val slot = JBUI.scale(ACTION_SLOT)
+        val right = b.maxX.toInt() - JBUI.scale(ROW_RIGHT_INSET + ACTION_EDGE)
+        val top = b.y + b.height / 2 - JBUI.scale(2)
+        if (e.x >= right || e.x < right - n * slot || e.y < top) return -1
+        return (e.x - (right - n * slot)) / slot
+    }
+
     /** The pin sits at the right end of the title line. */
     private fun inPinZone(i: Int, e: MouseEvent): Boolean {
         val b = getCellBounds(i, i)
@@ -592,6 +654,7 @@ class RowList<T>(
         val i = locationToIndex(event.point)
         if (i < 0 || !getCellBounds(i, i).contains(event.point)) return null
         val c = describe(model.getElementAt(i))
+        actionIndexAt(i, event).takeIf { it >= 0 }?.let { return c.actions[it].tooltip }
         if (c.trailingIcon != null && inPinZone(i, event)) return c.trailingTooltip
         if (c.header != null) return null
         return c.tooltip
