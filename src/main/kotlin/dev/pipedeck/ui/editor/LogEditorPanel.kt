@@ -1,40 +1,56 @@
 package dev.pipedeck.ui.editor
 
+import com.intellij.execution.impl.ConsoleViewUtil
+import com.intellij.execution.ui.ConsoleViewContentType
+import com.intellij.find.EditorSearchSession
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
-import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionGroup
-import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.DefaultActionGroup
+import com.intellij.openapi.actionSystem.IdeActions
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.EDT
 import com.intellij.openapi.editor.*
-import com.intellij.openapi.editor.colors.EditorColors
 import com.intellij.openapi.editor.ex.EditorEx
+import com.intellij.openapi.editor.ex.EditorMarkupModel
 import com.intellij.openapi.editor.markup.HighlighterLayer
 import com.intellij.openapi.editor.markup.HighlighterTargetArea
+import com.intellij.openapi.editor.markup.LineMarkerRenderer
 import com.intellij.openapi.editor.markup.RangeHighlighter
-import com.intellij.openapi.editor.markup.TextAttributes
 import com.intellij.openapi.fileChooser.FileChooserFactory
 import com.intellij.openapi.fileChooser.FileSaverDescriptor
-import com.intellij.openapi.project.DumbAwareToggleAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
-import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.ui.components.ActionLink
-import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
-import com.intellij.util.ui.WrapLayout
-import com.intellij.execution.ui.ConsoleViewContentType
 import dev.pipedeck.application.logs.*
-import dev.pipedeck.ui.common.DebouncedSearchField
+import dev.pipedeck.application.monitor.PipeDeckService
+import dev.pipedeck.application.monitor.StepHint
+import dev.pipedeck.domain.model.BuildSummary
+import dev.pipedeck.domain.model.CiResult
+import dev.pipedeck.ui.common.BadgeComponent
+import dev.pipedeck.ui.common.RowColors
+import dev.pipedeck.ui.common.StatusUi
+import dev.pipedeck.ui.common.TagStrip
 import dev.pipedeck.ui.common.action
+import dev.pipedeck.ui.common.instanceChips
+import dev.pipedeck.ui.common.smallFont
+import dev.pipedeck.ui.common.statusBadge
 import dev.pipedeck.ui.common.toggle
+import dev.pipedeck.ui.toolwindow.PipeDeckNavigator
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.awt.BorderLayout
-import java.awt.FlowLayout
+import java.awt.Font
 import java.nio.file.Files
+import java.time.Instant
+import javax.swing.Box
 import javax.swing.BoxLayout
 import javax.swing.JComponent
 import javax.swing.JPanel
@@ -50,38 +66,59 @@ class LogEditorPanel(
 ) : Disposable {
     private val document = EditorFactory.getInstance().createDocument("")
     private val editor: EditorEx = EditorFactory.getInstance().createViewer(document, project, EditorKind.CONSOLE) as EditorEx
+    private val service = PipeDeckService.getInstance(project)
+    private val build = file.key.build
 
+    private var disposed = false
     private var follow = true
     private var programmatic = false
     private var newLines = 0
     private var epoch = -1
-    private var query = ""
-    private var caseSensitive = false
-    private var regex = false
-    private var matches: List<IntRange> = emptyList()
-    private var searchHighlighters = ArrayList<RangeHighlighter>()
     private val errorHighlighters = ArrayList<RangeHighlighter>()
+    private var summary: BuildSummary? = null
+    private var fetchingSummary = false
 
-    private val statusLabel = JBLabel()
+    private val badge = BadgeComponent()
+    private val buildLabel = JBLabel(build.title).apply { font = font.deriveFont(Font.BOLD) }
+    private val tags = TagStrip()
+    private val metaLabel = JBLabel().apply { foreground = UIUtil.getContextHelpForeground(); font = smallFont() }
+    private val hintLabel = JBLabel().apply { foreground = UIUtil.getContextHelpForeground(); font = smallFont() }
     private val messageLabel = JBLabel().apply { foreground = UIUtil.getErrorForeground() }
-    private val truncationLabel = JBLabel("Older lines were dropped to stay within the memory limit.").apply { foreground = UIUtil.getContextHelpForeground() }
+    private val truncationLabel = JBLabel("Older lines were dropped to stay within the memory limit.").apply {
+        foreground = UIUtil.getContextHelpForeground(); font = smallFont()
+    }
+    private val bannerText = JBLabel(AllIcons.General.Error).apply { iconTextGap = JBUI.scale(6) }
+    private val firstErrorLink = ActionLink("First error") { jumpToError(0) }
+    private val nextErrorLink = ActionLink("Next error") { jumpError(true) }
+    private val banner = JPanel(BorderLayout(JBUI.scale(12), 0)).apply {
+        background = JBUI.CurrentTheme.Banner.ERROR_BACKGROUND
+        border = JBUI.Borders.compound(
+            JBUI.Borders.customLineBottom(JBUI.CurrentTheme.Banner.ERROR_BORDER_COLOR), JBUI.Borders.empty(6, 12),
+        )
+        add(bannerText, BorderLayout.CENTER)
+        add(JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.X_AXIS); isOpaque = false
+            add(firstErrorLink); add(Box.createHorizontalStrut(JBUI.scale(12))); add(nextErrorLink)
+        }, BorderLayout.EAST)
+        bannerText.minimumSize = java.awt.Dimension(0, 0)
+    }
     private val newLinesLink = ActionLink("") { jumpToEnd() }
-    private val matchLabel = JBLabel().apply { foreground = UIUtil.getContextHelpForeground() }
-    private val search = DebouncedSearchField("Search log (Enter: next)") { query = it; runSearch(moveCaret = false) }
 
     val component = JPanel(BorderLayout())
     val preferredFocus: JComponent get() = editor.contentComponent
 
     init {
+        ConsoleViewUtil.setupConsoleEditor(editor, false, true)
         editor.settings.apply {
-            isLineNumbersShown = false
+            isLineNumbersShown = true
             isFoldingOutlineShown = false
-            isLineMarkerAreaShown = false
             isAdditionalPageAtBottom = false
             isCaretRowShown = false
             isUseSoftWraps = true
         }
         editor.isViewer = true
+        (editor.markupModel as? EditorMarkupModel)?.isErrorStripeVisible = true
+        editor.setBorder(JBUI.Borders.emptyTop(4))
         editor.setPlaceholder("Waiting for log output…")
         (ActionManager.getInstance().getAction("ConsoleEditorPopupMenu") as? ActionGroup)?.let { g ->
             editor.installPopupHandler(com.intellij.openapi.editor.impl.ContextMenuPopupHandler.Simple(g))
@@ -93,45 +130,144 @@ class LogEditorPanel(
             if (atBottom != follow) { follow = atBottom; if (atBottom) clearNewLines() }
         }
 
+        val find = action("Find in Log", "Search this log with the editor find bar", AllIcons.Actions.Find) { openFind() }
+        find.registerCustomShortcutSet(ActionManager.getInstance().getAction(IdeActions.ACTION_FIND).shortcutSet, component)
         val toolbarGroup = DefaultActionGroup().apply {
+            add(find)
+            add(action("Previous Error Line", "Jump to the previous line that looks like an error", AllIcons.Actions.PreviousOccurence) { jumpError(false) })
+            add(action("Next Error Line", "Jump to the next line that looks like an error", AllIcons.Actions.NextOccurence) { jumpError(true) })
+            addSeparator()
             add(toggle("Follow Output", "Keep the view at the newest line (scrolling up pauses following)", { follow }) { setFollow(it) }
                 .also { it.templatePresentation.icon = AllIcons.RunConfigurations.Scroll_down })
+            add(toggle("Soft-wrap", "Wrap long lines", { editor.settings.isUseSoftWraps }) { editor.settings.isUseSoftWraps = it }
+                .also { it.templatePresentation.icon = AllIcons.Actions.ToggleSoftWrap })
+            addSeparator()
             add(action("Stop Stream", "Stops observing this log locally. The build itself keeps running.", AllIcons.Actions.Suspend,
                 enabled = { session.state.active }) { session.stop() })
             add(action("Reconnect", "Reload this log from the start", AllIcons.Actions.Refresh,
                 enabled = { session.state == LogState.STOPPED || session.state == LogState.DISCONNECTED }) { session.reconnect() })
             add(action("Clear Displayed Log", "Clears only what is shown here; remote logs are unaffected", AllIcons.Actions.GC) { session.clearDisplay() })
             add(action("Save Displayed Log…", "Save the retained lines to a local file", AllIcons.Actions.MenuSaveall) { save() })
-            add(toggle("Soft-wrap", "Wrap long lines", { editor.settings.isUseSoftWraps }) { editor.settings.isUseSoftWraps = it }
-                .also { it.templatePresentation.icon = AllIcons.Actions.ToggleSoftWrap })
-            add(action("Previous Error Line", "Jump to the previous line that looks like an error", AllIcons.Actions.PreviousOccurence) { jumpError(false) })
-            add(action("Next Error Line", "Jump to the next line that looks like an error", AllIcons.Actions.NextOccurence) { jumpError(true) })
         }
         val toolbar = ActionManager.getInstance().createActionToolbar("PipeDeckLog", toolbarGroup, true)
         toolbar.targetComponent = editor.contentComponent
+        toolbar.component.isOpaque = false
+        toolbar.component.border = JBUI.Borders.empty()
 
-        val caseBox = JBCheckBox("Aa").apply { toolTipText = "Match case"; addActionListener { caseSensitive = isSelected; runSearch(false) } }
-        val regexBox = JBCheckBox(".*").apply { toolTipText = "Regular expression (time-limited)"; addActionListener { regex = isSelected; runSearch(false) } }
-        search.textEditor.addActionListener { step(true) }
-        val searchRow = JPanel(WrapLayout(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(2))).apply {
-            isOpaque = false
-            add(search); add(caseBox); add(regexBox)
-            add(ActionLink("Previous") { step(false) }); add(ActionLink("Next") { step(true) }); add(matchLabel)
+        val pipelineLink = ActionLink(build.job.pipeline.name) {
+            PipeDeckNavigator.getInstance(project).openPipeline(build.job.pipeline, build.job.name, build.id)
+        }.apply { toolTipText = "Open ${file.scopeText}" }
+        tags.tags = instanceChips(build.job.pipeline.instanceVars)
+        val titleRow = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.X_AXIS); isOpaque = false
+            add(badge); add(Box.createHorizontalStrut(JBUI.scale(8)))
+            add(pipelineLink)
+            add(JBLabel(" › ").apply { foreground = UIUtil.getContextHelpForeground() })
+            add(buildLabel); add(Box.createHorizontalStrut(JBUI.scale(8)))
+            add(tags); add(Box.createHorizontalGlue())
+            toolTipText = file.scopeText
         }
-
-        val header = JPanel().apply {
-            layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            border = JBUI.Borders.empty(2, 8)
-            val scopeLabel = JBLabel(file.scopeText).apply { toolTipText = file.scopeText }
-            for (c in listOf<JComponent>(scopeLabel, statusLabel, messageLabel, truncationLabel, toolbar.component, searchRow, newLinesLink)) {
+        val metaRow = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.X_AXIS); isOpaque = false
+            add(metaLabel); add(Box.createHorizontalStrut(JBUI.scale(8))); add(hintLabel); add(Box.createHorizontalGlue())
+        }
+        val info = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS); isOpaque = false
+            for (c in listOf<JComponent>(titleRow, Box.createVerticalStrut(JBUI.scale(4)) as JComponent, metaRow, messageLabel, truncationLabel)) {
                 c.alignmentX = 0f; add(c)
             }
         }
-        component.add(header, BorderLayout.NORTH)
+        val headerBar = JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
+            border = JBUI.Borders.compound(JBUI.Borders.customLineBottom(RowColors.separator), JBUI.Borders.empty(8, 12, 8, 6))
+            add(info, BorderLayout.CENTER)
+            add(toolbar.component, BorderLayout.EAST)
+        }
+        val north = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            for (c in listOf<JComponent>(headerBar, banner, newLinesLink)) { c.alignmentX = 0f; add(c) }
+        }
+        banner.isVisible = false
+        newLinesLink.border = JBUI.Borders.empty(4, 12)
+        component.add(north, BorderLayout.NORTH)
         component.add(editor.component, BorderLayout.CENTER)
 
         session.addListener(this) { onSessionChanged() }
+        service.addListener(this) { updateHeader() }
         onSessionChanged()
+    }
+
+    private fun openFind() {
+        val s = EditorSearchSession.get(editor) ?: EditorSearchSession.start(editor, project)
+        s.component.searchTextComponent.requestFocusInWindow()
+    }
+
+    // ---- header ------------------------------------------------------------------------------------------
+
+    /** The build's summary from the monitor snapshot when it is still a job's latest build, else from history. */
+    private fun resolveSummary(): BuildSummary? {
+        val job = service.view(build.job.pipeline)?.snapshot?.jobs?.firstOrNull { it.key == build.job }
+        listOfNotNull(job?.latest, job?.lastCompleted).firstOrNull { it.key.id == build.id }?.let { summary = it; return it }
+        if (summary == null && !fetchingSummary) {
+            fetchingSummary = true
+            service.scope.launch {
+                val found = try {
+                    when (val r = service.provider.builds(build.job, SUMMARY_LOOKUP_LIMIT)) {
+                        is CiResult.Success -> r.data
+                        is CiResult.Partial -> r.data
+                        is CiResult.Failure -> r.lastKnown.orEmpty()
+                    }.firstOrNull { it.key.id == build.id }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                withContext(Dispatchers.EDT) { if (!disposed && found != null) { summary = found; updateHeader() } }
+            }
+        }
+        return summary
+    }
+
+    private fun updateHeader() {
+        if (disposed) return
+        val s = resolveSummary()
+        val now = Instant.now()
+        badge.isVisible = s != null
+        s?.let { badge.update(statusBadge(it.status), false, false); badge.maximumSize = badge.preferredSize }
+        metaLabel.text = listOfNotNull(
+            s?.let { b ->
+                b.duration(now)?.let { (if (b.status.isActive) "running " else "took ") + StatusUi.duration(it) }
+            },
+            s?.let { StatusUi.relative(it.changedAt, now) },
+            session.state.label,
+            "${session.buffer.lineCount} lines",
+        ).joinToString("  ·  ")
+        metaLabel.icon = when (session.state) {
+            LogState.DISCONNECTED, LogState.UNAVAILABLE -> AllIcons.General.Warning
+            else -> null
+        }
+        updateBanner(s)
+        component.revalidate(); component.repaint()
+    }
+
+    private fun updateBanner(s: BuildSummary?) {
+        val errors = errorHighlighters.size
+        if (s == null || !s.status.isProblem) {
+            banner.isVisible = false; return
+        }
+        val step = (service.stepHint(s) as? StepHint.Failed)?.stepName
+        val text = buildString {
+            append(s.status.label)
+            step?.let { append(" at ").append(it) }
+            if (errors > 0) {
+                append("  ·  ").append(if (errors >= MAX_ERROR_MARKS) "$errors+" else "$errors")
+                append(if (errors == 1) " error line" else " error lines")
+            }
+        }
+        bannerText.text = text
+        bannerText.toolTipText = "$text (lines matched by text, e.g. \"error\" or \"exception\")"
+        firstErrorLink.isVisible = errors > 0
+        nextErrorLink.isVisible = errors > 0
+        banner.isVisible = true
     }
 
     private fun setFollow(on: Boolean) {
@@ -165,16 +301,7 @@ class LogEditorPanel(
     private fun onSessionChanged() {
         if (editor.isDisposed) return
         applyDrain()
-        val s = session.state
-        statusLabel.text = buildString {
-            append(s.label)
-            session.mode?.let { append(" · ${it.label}") }
-            append(" · ${session.buffer.lineCount} lines")
-        }
-        statusLabel.icon = when (s) {
-            LogState.DISCONNECTED, LogState.UNAVAILABLE -> AllIcons.General.Warning
-            else -> null
-        }
+        metaLabel.toolTipText = session.mode?.let { "${session.state.label} · ${it.label}" }
         messageLabel.text = session.message ?: ""
         messageLabel.isVisible = session.message != null
         truncationLabel.isVisible = session.buffer.truncated
@@ -182,7 +309,7 @@ class LogEditorPanel(
         else if (session.state == LogState.DISCONNECTED && document.textLength == 0) editor.setPlaceholder(session.message ?: "Disconnected")
         newLinesLink.isVisible = newLines > 0 && !follow
         newLinesLink.text = "↓ $newLines new lines. Jump to end and follow"
-        component.revalidate()
+        updateHeader()
     }
 
     private fun applyDrain() {
@@ -191,7 +318,7 @@ class LogEditorPanel(
         if (d.epoch != epoch) {
             epoch = d.epoch
             runWrite { document.setText("") }
-            errorHighlighters.clear(); clearSearchHighlights(); matches = emptyList(); clearNewLines()
+            errorHighlighters.clear(); clearNewLines()
         }
         if (d.added.isEmpty() && d.droppedFromHead == 0) return
         val startOffset = document.textLength
@@ -203,8 +330,12 @@ class LogEditorPanel(
                     if (LogSearch.ERROR_LINE.containsMatchIn(line) && errorHighlighters.size < MAX_ERROR_MARKS) {
                         errorHighlighters += editor.markupModel.addRangeHighlighter(
                             off, off + line.length, HighlighterLayer.SYNTAX + 1,
-                            ConsoleViewContentType.ERROR_OUTPUT.attributes, HighlighterTargetArea.EXACT_RANGE,
-                        )
+                            errorAttributes(), HighlighterTargetArea.EXACT_RANGE,
+                        ).apply {
+                            errorStripeTooltip = "Looks like an error (text match only)"
+                            isThinErrorStripeMark = true
+                            lineMarkerRenderer = ERROR_GUTTER
+                        }
                     }
                     off += line.length + 1
                 }
@@ -215,63 +346,42 @@ class LogEditorPanel(
             }
         }
         errorHighlighters.removeAll { !it.isValid }
-        if (query.isNotEmpty()) runSearch(moveCaret = false)
         if (follow) scrollToEnd() else newLines += d.added.size
     }
 
     private fun runWrite(block: () -> Unit) = com.intellij.openapi.command.CommandProcessor.getInstance()
         .runUndoTransparentAction { ApplicationManager.getApplication().runWriteAction(block) }
 
-    // ---- search --------------------------------------------------------------------------------------------
+    /** Console error colours plus a scrollbar mark. */
+    private fun errorAttributes() = ConsoleViewContentType.ERROR_OUTPUT.attributes.clone().apply { errorStripeColor = RowColors.failure }
 
-    private fun clearSearchHighlights() {
-        searchHighlighters.forEach { editor.markupModel.removeHighlighter(it) }
-        searchHighlighters = ArrayList()
-    }
+    // ---- error navigation ------------------------------------------------------------------------------
 
-    private fun runSearch(moveCaret: Boolean) {
-        clearSearchHighlights()
-        val r = LogSearch.find(document.charsSequence, query, caseSensitive, regex)
-        matches = r.matches
-        val attrs: TextAttributes = editor.colorsScheme.getAttributes(EditorColors.TEXT_SEARCH_RESULT_ATTRIBUTES)
-        for (m in matches) {
-            searchHighlighters += editor.markupModel.addRangeHighlighter(
-                m.first, m.last + 1, HighlighterLayer.SELECTION - 1, attrs, HighlighterTargetArea.EXACT_RANGE,
-            )
-        }
-        matchLabel.text = when {
-            query.isEmpty() -> ""
-            r.error != null -> r.error
-            matches.isEmpty() -> "No matches"
-            r.truncated -> "${matches.size}+ matches (limited)"
-            else -> "${matches.size} matches"
-        }
-        if (moveCaret && matches.isNotEmpty()) step(true)
-    }
+    private fun errorLineNumbers(): List<Int> =
+        errorHighlighters.filter { it.isValid }.map { document.getLineNumber(it.startOffset) }.distinct().sorted()
 
-    private fun step(forward: Boolean) {
-        if (matches.isEmpty()) return
-        val caret = editor.caretModel.offset
-        val target = if (forward) matches.firstOrNull { it.first >= maxOf(caret, editor.selectionModel.selectionEnd) } ?: matches.first()
-        else matches.lastOrNull { it.last + 1 <= minOf(caret, editor.selectionModel.selectionStart.takeIf { s -> editor.selectionModel.hasSelection() } ?: caret) } ?: matches.last()
-        follow = false
-        editor.selectionModel.setSelection(target.first, target.last + 1)
-        editor.caretModel.moveToOffset(target.last + 1)
-        editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
+    private fun jumpToError(index: Int) {
+        val errs = errorLineNumbers()
+        if (errs.isEmpty()) return
+        goToLine(errs[index.coerceIn(0, errs.lastIndex)], errs)
     }
 
     private fun jumpError(forward: Boolean) {
-        val lines = (0 until document.lineCount).map { document.getText(TextRange(document.getLineStartOffset(it), document.getLineEndOffset(it))) }
-        val errs = LogSearch.errorLines(lines)
+        val errs = errorLineNumbers()
         if (errs.isEmpty()) {
-            matchLabel.text = "No error-looking lines"; return
+            hintLabel.text = "No error-looking lines"; return
         }
         val cur = document.getLineNumber(editor.caretModel.offset)
         val target = if (forward) errs.firstOrNull { it > cur } ?: errs.first() else errs.lastOrNull { it < cur } ?: errs.last()
+        goToLine(target, errs)
+    }
+
+    private fun goToLine(line: Int, errs: List<Int>) {
         follow = false
-        editor.caretModel.moveToOffset(document.getLineStartOffset(target))
+        editor.caretModel.moveToOffset(document.getLineStartOffset(line))
         editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
-        matchLabel.text = "Line ${target + 1} looks like an error (text match only)"
+        hintLabel.text = "Error ${errs.indexOf(line) + 1} of ${errs.size} · line ${line + 1}"
+        editor.contentComponent.requestFocusInWindow()
     }
 
     private fun save() {
@@ -286,11 +396,16 @@ class LogEditorPanel(
     }
 
     override fun dispose() {
-        search.dispose()
+        disposed = true
         EditorFactory.getInstance().releaseEditor(editor)
     }
 
     companion object {
         const val MAX_ERROR_MARKS = 2_000
+        private const val SUMMARY_LOOKUP_LIMIT = 50
+        private val ERROR_GUTTER = LineMarkerRenderer { _, g, r ->
+            g.color = RowColors.failure
+            g.fillRect(r.x, r.y, JBUI.scale(3), r.height)
+        }
     }
 }

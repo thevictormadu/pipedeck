@@ -2,7 +2,7 @@
 
 ## Commands (run from `pipedeck/`)
 ```
-./gradlew test                 # 44 unit tests (pure logic), against local Rider
+./gradlew test                 # 45 unit tests (pure logic), against local Rider
 ./gradlew test -Ppipedeck.ideDir="/Applications/IntelliJ IDEA.app"   # also runs the platform smoke test
 ./gradlew buildPlugin          # build/distributions/pipedeck-0.1.0-SNAPSHOT.zip
 ./gradlew verifyPlugin         # plugin verifier vs. Rider 262
@@ -11,7 +11,7 @@
 
 ## Automated (last run: all green)
 - Unit (40): row presentation (job states, running/failed build, grouping, middle ellipsis), identity/instance vars, status normalisation, pipeline aggregation, inbox reducer (baseline, dedupe, unread transitions, retention, scope), filters, log buffer (ANSI, partial chunks, CRLF, caps, UTF-8, epoch), log search (case, regex, invalid, time-bounded), fake provider (scenarios, determinism, large).
-- Platform smoke (2): opening the same log twice yields one main-editor tab; the detail panel loads a build and steps and the detail panels (plain and instanced pipeline) paint at 320 and 900px and the list at 320px without exceptions; snapshots: `detail-*`, `instanced-*`, `list-320` (add `-Ppipedeck.snapshotDir=/tmp/shots` to save PNGs). Passes on IDEA 2026.3 only; **cannot run on Rider** (backend needs a Solution), so it is excluded from default runs.
+- Platform smoke (3): opening the same log twice yields one main-editor tab; a failed build's log tab writes its lines into the viewer and paints at 420/900px (`log-*`); the detail panel loads a build and steps and the detail panels (plain and instanced pipeline) paint at 320 and 900px and the list at 320px without exceptions; snapshots: `detail-*`, `instanced-*`, `list-320` (add `-Ppipedeck.snapshotDir=/tmp/shots` to save PNGs). Passes on IDEA 2026.3 only; **cannot run on Rider** (backend needs a Solution), so it is excluded from default runs.
 - `runIde` on Rider: IDE started, plugin loaded, no ERROR lines in idea.log. This does not exercise the UI.
 
 ## NOT automated (manual checklist for Rider sandbox)
@@ -42,3 +42,9 @@
 - Collapse it, make a member fail → the group auto-expands.
 - Phase / Env / PR facet chips filter members; "Reset filters" clears them.
 - Detail at ≥900px shows a Recent builds column with a logs icon on hover; chips appear under the title.
+
+### Log tab checklist
+- Header: status pill, pipeline link (opens the detail tab), build title, chips; meta "took … · age · state · N lines".
+- Failed builds show a red banner "Failed at <step> · N error lines" with First/Next error links.
+- Error lines are red, with a gutter bar and scrollbar marks; line numbers shown.
+- ⌘F / the Find toolbar button opens the platform find bar (case, regex, match count).

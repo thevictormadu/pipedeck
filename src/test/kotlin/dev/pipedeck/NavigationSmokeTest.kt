@@ -18,6 +18,30 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         assertTrue(open.single().title.contains("#7"))
     }
 
+    fun testLogTabShowsLinesHeaderAndBanner() {
+        val service = dev.pipedeck.application.monitor.PipeDeckService.getInstance(project)
+        service.refreshNow()
+        com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("pipelines", { service.state.pipelines.isNotEmpty() }, 20)
+        val failed = service.state.pipelines.flatMap { it.snapshot.jobs }.mapNotNull { it.latest }.first { it.status.isProblem }
+        LogEditorOpener.open(project, failed.key)
+        val file = FileEditorManager.getInstance(project).openFiles.filterIsInstance<LogVirtualFile>().single()
+        val session = dev.pipedeck.application.logs.LogSessionManager.getInstance(project).session(file.key)!!
+        com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("log lines", { !session.state.active && session.buffer.lineCount > 0 }, 20)
+        // The light test editor manager does not use custom providers, so build the log editor directly.
+        val editor = dev.pipedeck.ui.editor.LogFileEditor(project, file)
+        try {
+            val until = System.currentTimeMillis() + 1500
+            while (System.currentTimeMillis() < until) com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+            val viewer = com.intellij.util.ui.UIUtil.uiTraverser(editor.component)
+                .filter(com.intellij.openapi.editor.impl.EditorComponentImpl::class.java).first()!!.editor
+            assertTrue("log text was written to the viewer", viewer.document.textLength > 0)
+            for (w in listOf(420, 900)) paint(editor.component, w, "log")
+        } finally {
+            com.intellij.openapi.util.Disposer.dispose(editor)
+            FileEditorManager.getInstance(project).closeFile(file)
+        }
+    }
+
     fun testDetailPanelLoadsBuildAndSteps() {
         val service = dev.pipedeck.application.monitor.PipeDeckService.getInstance(project)
         service.refreshNow()
