@@ -22,7 +22,7 @@ import javax.swing.JPanel
 
 /** Explains connection health: loading, failed, stale, partial, paused. Never shows cached data as fresh. */
 class ConnectionBanner(private val project: Project, private val service: PipeDeckService) : Disposable {
-    val component = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); border = JBUI.Borders.empty(2, 6) }
+    val component = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); border = JBUI.Borders.empty(2, 8) }
 
     init {
         service.addListener(this) { render(service.state) }

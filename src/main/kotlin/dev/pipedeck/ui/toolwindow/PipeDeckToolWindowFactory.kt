@@ -16,11 +16,13 @@ class PipeDeckToolWindowFactory : ToolWindowFactory, DumbAware {
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
         val service = PipeDeckService.getInstance(project)
         val home = HomePanel(project)
-        val content = toolWindow.contentManager.factory.createContent(home.component, "Home", false)
+        val content = toolWindow.contentManager.factory.createContent(home.component, "Pipelines", false)
         content.isCloseable = false
         content.putUserData(PipeDeckNavigator.HOME_KEY, true)
         content.setDisposer(home)
         toolWindow.contentManager.addContent(content)
+        // The tab strip alone is enough; the "PipeDeck" id label is redundant.
+        toolWindow.component.putClientProperty("HideIdLabel", "true")
         service.start()
 
         val titleActions: List<AnAction> = listOf(

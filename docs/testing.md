@@ -2,7 +2,7 @@
 
 ## Commands (run from `pipedeck/`)
 ```
-./gradlew test                 # 35 unit tests (pure logic), against local Rider
+./gradlew test                 # 36 unit tests (pure logic), against local Rider
 ./gradlew test -Ppipedeck.ideDir="/Applications/IntelliJ IDEA.app"   # also runs the platform smoke test
 ./gradlew buildPlugin          # build/distributions/pipedeck-0.1.0-SNAPSHOT.zip
 ./gradlew verifyPlugin         # plugin verifier vs. Rider 262
@@ -10,13 +10,13 @@
 ```
 
 ## Automated (last run: all green)
-- Unit (35): identity/instance vars, status normalisation, pipeline aggregation, inbox reducer (baseline, dedupe, unread transitions, retention, scope), filters, log buffer (ANSI, partial chunks, CRLF, caps, UTF-8, epoch), log search (case, regex, invalid, time-bounded), fake provider (scenarios, determinism, large).
+- Unit (36): identity/instance vars, status normalisation, pipeline aggregation, inbox reducer (baseline, dedupe, unread transitions, retention, scope), filters, log buffer (ANSI, partial chunks, CRLF, caps, UTF-8, epoch), log search (case, regex, invalid, time-bounded), fake provider (scenarios, determinism, large).
 - Platform smoke (1): opening the same log twice yields one main-editor tab. Passes on IDEA 2026.3 only; **cannot run on Rider** (backend needs a Solution), so it is excluded from default runs.
 - `runIde` on Rider: IDE started, plugin loaded, no ERROR lines in idea.log. This does not exercise the UI.
 
 ## NOT automated (manual checklist for Rider sandbox)
-1. Open the PipeDeck tool window (right stripe): Home with Inbox / Pipelines / Favourites tabs and a "Demo" banner.
-2. Click an Inbox item: a pipeline tab opens **inside the tool window**, not the editor; click the same pipeline again: same tab is focused. Open a second pipeline: two tabs.
+1. Open the PipeDeck tool window (right stripe): a single "Pipelines" tab (no separate Inbox/Favourites) with search and filter chips: All▾ (All/Favourites/Subscribed/Unread), Status▾, Updated▾, Sort▾ (default Recently updated, which makes it behave like an inbox: unread pipelines are bold with a dot).
+2. Click a pipeline row (it is marked read): a pipeline tab opens **inside the tool window**, not the editor; click the same pipeline again: same tab is focused. Open a second pipeline: two tabs. Each detail tab has a close "x" on the tab and a "Close" link in its header.
 3. In a failed build, use "Jump to first failed step", then "View logs": a read-only tab opens in the **main editor**; repeating focuses it.
 4. In the log: Follow toggle, scroll up (stops following, "N new lines" link), search (Aa/regex), next/prev error, Stop stream, Save (confirmation), notification-service log simulates a disconnect.
 5. Resize tool window to ~300px: no horizontal scrolling; Light and Dark themes; keyboard (Tab, Enter, Space on pin).

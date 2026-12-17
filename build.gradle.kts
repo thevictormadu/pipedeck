@@ -42,3 +42,8 @@ tasks.test {
     val ide = providers.gradleProperty("pipedeck.ideDir").orElse("/Applications/Rider.app").get()
     if (ide.contains("Rider")) exclude("**/NavigationSmokeTest*")
 }
+
+// Open the bundled sample folder in the sandbox IDE (override with -Ppipedeck.project=/path).
+tasks.runIde {
+    args = listOf(providers.gradleProperty("pipedeck.project").orElse(layout.projectDirectory.dir("sample-project").asFile.absolutePath).get())
+}

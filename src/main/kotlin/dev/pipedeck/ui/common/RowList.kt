@@ -17,36 +17,72 @@ import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.*
 
-/** Two-line row: a status icon, a title line and a detail line. Status is always icon plus text. */
+/** Small filled circle marking unread rows (shape, not just colour, plus bold title and accessible text). */
+private class DotIcon(private val color: java.awt.Color, private val d: Int) : Icon {
+    override fun paintIcon(c: Component?, g: java.awt.Graphics, x: Int, y: Int) {
+        val g2 = g.create() as java.awt.Graphics2D
+        try {
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+            g2.color = color
+            g2.fillOval(x, y, d, d)
+        } finally { g2.dispose() }
+    }
+    override fun getIconWidth() = d
+    override fun getIconHeight() = d
+}
+
+/**
+ * Two-line row. Left to right: unread dot slot, status icon, [title / detail], then a time stamp and the pin.
+ * The title line is a fixed height so icons, time and pin stay aligned across rows.
+ */
 class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer<T> {
-    private val panel = JPanel(BorderLayout(JBUI.scale(6), 0))
+    private val dotSize = JBUI.scale(8)
+    private val dot = DotIcon(com.intellij.ui.JBColor.namedColor("Component.focusColor", com.intellij.ui.JBColor(0x3574F0, 0x548AF7)), dotSize)
+    private val panel = JPanel(BorderLayout(JBUI.scale(8), 0))
+    private val unreadSlot = JLabel().apply { preferredSize = java.awt.Dimension(dotSize + JBUI.scale(2), dotSize) }
     private val icon = JLabel()
     private val line1 = SimpleColoredComponent()
     private val line2 = SimpleColoredComponent()
+    private val time = SimpleColoredComponent()
     private val trailing = JLabel()
 
     init {
+        val left = JPanel(BorderLayout(JBUI.scale(4), 0)).apply { isOpaque = false }
+        val dotBox = JPanel(java.awt.GridBagLayout()).apply { isOpaque = false; add(unreadSlot) }
+        left.add(dotBox, BorderLayout.WEST)
+        val iconBox = JPanel(java.awt.GridBagLayout()).apply { isOpaque = false; add(icon) }
+        left.add(iconBox, BorderLayout.CENTER)
+
+        val titleRow = JPanel(BorderLayout(JBUI.scale(8), 0)).apply { isOpaque = false }
+        titleRow.add(line1, BorderLayout.CENTER)
+        titleRow.add(time, BorderLayout.EAST)
         val text = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); isOpaque = false }
-        line1.isOpaque = false; line2.isOpaque = false
-        text.add(line1); text.add(line2)
-        icon.verticalAlignment = SwingConstants.TOP
-        panel.add(icon, BorderLayout.WEST)
+        titleRow.alignmentX = 0f; line2.alignmentX = 0f
+        text.add(titleRow); text.add(Box.createVerticalStrut(JBUI.scale(2))); text.add(line2)
+        for (c in listOf(line1, line2, time)) { c.isOpaque = false; c.ipad = JBUI.emptyInsets() }
+
+        val right = JPanel(java.awt.GridBagLayout()).apply { isOpaque = false; add(trailing) }
+        panel.add(left, BorderLayout.WEST)
         panel.add(text, BorderLayout.CENTER)
-        panel.add(trailing, BorderLayout.EAST)
-        panel.border = JBUI.Borders.empty(3, 6)
+        panel.add(right, BorderLayout.EAST)
+        panel.border = JBUI.Borders.empty(8, 10, 8, 10)
     }
 
     override fun getListCellRendererComponent(list: JList<out T>, value: T, index: Int, selected: Boolean, focused: Boolean): Component {
         val c = describe(value)
         icon.icon = c.icon
+        unreadSlot.icon = if (c.unread) dot else null
         trailing.icon = c.trailingIcon
-        line1.clear(); line2.clear()
+        line1.clear(); line2.clear(); time.clear()
         line1.append(c.title, c.titleAttributes)
         c.titleExtra?.let { line1.append("  $it", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES) }
+        c.detailLead?.let { line2.append(it, c.detailLeadAttributes); if (c.detail.isNotEmpty()) line2.append("  ·  ", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES) }
         line2.append(c.detail, com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
+        c.trailingText?.let { time.append(it, com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES) }
         panel.background = if (selected) list.selectionBackground else list.background
         line1.setForegroundOverride(selected, list)
         line2.setForegroundOverride(selected, list)
+        time.setForegroundOverride(selected, list)
         panel.accessibleContext.accessibleName = c.accessibleName
         return panel
     }
@@ -67,6 +103,12 @@ data class RowContent(
     val tooltip: String? = null,
     val trailingIcon: Icon? = null,
     val trailingTooltip: String? = null,
+    val unread: Boolean = false,
+    /** Right-aligned on the title line, e.g. relative time. */
+    val trailingText: String? = null,
+    /** Emphasised first segment of the detail line, e.g. the status word. */
+    val detailLead: String? = null,
+    val detailLeadAttributes: com.intellij.ui.SimpleTextAttributes = com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES,
 )
 
 /**

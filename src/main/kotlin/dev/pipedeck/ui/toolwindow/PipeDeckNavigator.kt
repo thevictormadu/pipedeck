@@ -5,6 +5,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowManager
+import dev.pipedeck.application.monitor.PipeDeckService
 import dev.pipedeck.domain.model.BuildKey
 import dev.pipedeck.domain.model.PipelineKey
 import dev.pipedeck.ui.details.PipelineDetailPanel
@@ -23,6 +24,7 @@ class PipeDeckNavigator(private val project: Project) {
 
     /** Opens, or focuses the existing, detail tab for this pipeline and optionally selects an exact job/build. */
     fun openPipeline(key: PipelineKey, jobName: String? = null, buildId: String? = null) = withToolWindow { tw ->
+        PipeDeckService.getInstance(project).markPipelinesRead(setOf(key.stableId))
         val cm = tw.contentManager
         val existing = cm.contents.firstOrNull { it.getUserData(PIPELINE_KEY) == key.stableId }
         if (existing != null) {
@@ -39,6 +41,12 @@ class PipeDeckNavigator(private val project: Project) {
         content.setDisposer(panel)
         cm.addContent(content)
         cm.setSelectedContent(content, true)
+    }
+
+    fun closePipeline(key: PipelineKey) {
+        val tw = ToolWindowManager.getInstance(project).getToolWindow(TOOL_WINDOW_ID) ?: return
+        val cm = tw.contentManager
+        cm.contents.firstOrNull { it.getUserData(PIPELINE_KEY) == key.stableId }?.let { cm.removeContent(it, true) }
     }
 
     fun openLogs(build: BuildKey) = LogEditorOpener.open(project, build)

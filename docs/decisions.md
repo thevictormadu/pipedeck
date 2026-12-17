@@ -14,3 +14,5 @@
 12. **Deferred**: repeated-failure grouping, team grouping headers, "My Project"/environment filters (need Git/K8s mapping), multi-select status filters in the UI (model supports sets).
 13. **Platform smoke test** runs only when an IDEA install is supplied; Rider excluded (see testing.md).
 14. Repository: `git init` inside `pipedeck/` (its parent folder holds only the spec).
+15. **Single list instead of Inbox + Pipelines + Favourites tabs.** Sorted by "Recently updated" the Pipelines list is the inbox; unread (from the inbox reducer) is shown per pipeline and opening a pipeline marks it read. Scope chip: All / Favourites / Subscribed / Unread. The tool window "PipeDeck" id label is hidden (client property `HideIdLabel`).
+16. Filter chips are custom (`FilterChip`): dimmed "Label ▾" when unset; value with ✕ when set.

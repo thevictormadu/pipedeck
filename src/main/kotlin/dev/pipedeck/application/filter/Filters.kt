@@ -1,8 +1,7 @@
 package dev.pipedeck.application.filter
 
-import dev.pipedeck.application.inbox.InboxItem
+import dev.pipedeck.application.monitor.PipelineView
 import dev.pipedeck.domain.model.BuildStatus
-import dev.pipedeck.domain.model.PipelineKey
 import dev.pipedeck.domain.model.PipelineSummary
 import java.time.Duration
 import java.time.Instant
@@ -16,29 +15,6 @@ enum class TimeRange(val label: String, val window: Duration?) {
 
 /** What the user has favourited/subscribed to, by pipeline stable id. */
 data class Attention(val favourites: Set<String>, val subscribed: Set<String>)
-
-data class InboxFilter(
-    val search: String = "",
-    val statuses: Set<BuildStatus> = emptySet(),
-    val favouritesOnly: Boolean = false,
-    val subscribedOnly: Boolean = false,
-    val unreadOnly: Boolean = false,
-    val range: TimeRange = TimeRange.ANY,
-) {
-    val isActive: Boolean get() = this != InboxFilter()
-
-    fun matches(item: InboxItem, attention: Attention, now: Instant): Boolean {
-        val id = item.pipeline.stableId
-        return matchesText(search, item.pipeline.displayName, item.jobName) &&
-            (statuses.isEmpty() || item.status in statuses) &&
-            (!favouritesOnly || id in attention.favourites) &&
-            (!subscribedOnly || id in attention.subscribed) &&
-            (!unreadOnly || item.unread) &&
-            (range.window == null || !item.changedAt.isBefore(now.minus(range.window)))
-    }
-
-    fun apply(items: List<InboxItem>, attention: Attention, now: Instant) = items.filter { matches(it, attention, now) }
-}
 
 enum class PipelineStatusChoice(val label: String) {
     RUNNING("Running"), SUCCEEDED("Succeeded"), FAILED("Failed"), ERRORED("Errored"),
@@ -55,20 +31,50 @@ enum class PipelineStatusChoice(val label: String) {
     }
 }
 
+enum class PipelineSort(val label: String) {
+    RECENT("Recently updated"), NAME("Name"), STATUS("Status (problems first)");
+
+    fun comparator(): Comparator<PipelineView> = when (this) {
+        RECENT -> compareByDescending<PipelineView, Instant?>(nullsFirst()) { it.summary.lastActivityAt }.thenBy { it.key.displayName.lowercase() }
+        NAME -> compareBy { it.key.displayName.lowercase() }
+        STATUS -> compareBy<PipelineView> { severity(it.summary.primary) }.thenBy { it.key.displayName.lowercase() }
+    }
+
+    private fun severity(s: BuildStatus) = when (s) {
+        BuildStatus.FAILED -> 0
+        BuildStatus.ERRORED -> 1
+        BuildStatus.RUNNING, BuildStatus.PENDING -> 2
+        BuildStatus.ABORTED -> 3
+        BuildStatus.UNKNOWN -> 4
+        BuildStatus.SUCCEEDED -> 5
+    }
+}
+
+/** Which pipelines are in scope; one choice at a time. */
+enum class PipelineScope(val label: String) { ALL("All"), FAVOURITES("Favourites"), SUBSCRIBED("Subscribed"), UNREAD("Unread") }
+
 data class PipelineFilter(
     val search: String = "",
     val statuses: Set<PipelineStatusChoice> = emptySet(),
-    val favouritesOnly: Boolean = false,
-    val subscribedOnly: Boolean = false,
+    val scope: PipelineScope = PipelineScope.ALL,
+    val range: TimeRange = TimeRange.ANY,
+    val sort: PipelineSort = PipelineSort.RECENT,
 ) {
-    val isActive: Boolean get() = this != PipelineFilter()
+    /** True when something narrows the list (sorting does not). */
+    val isNarrowing: Boolean get() = copy(sort = PipelineSort.RECENT) != PipelineFilter()
 
-    fun matches(key: PipelineKey, jobNames: List<String>, summary: PipelineSummary, attention: Attention): Boolean {
-        val id = key.stableId
-        return matchesText(search, listOf(key.displayName) + jobNames) &&
-            (statuses.isEmpty() || statuses.any { it.matches(summary) }) &&
-            (!favouritesOnly || id in attention.favourites) &&
-            (!subscribedOnly || id in attention.subscribed)
+    fun matches(view: PipelineView, attention: Attention, unread: Boolean, now: Instant): Boolean {
+        val id = view.key.stableId
+        val last = view.summary.lastActivityAt
+        return matchesText(search, listOf(view.key.displayName) + view.jobNames) &&
+            (statuses.isEmpty() || statuses.any { it.matches(view.summary) }) &&
+            when (scope) {
+                PipelineScope.ALL -> true
+                PipelineScope.FAVOURITES -> id in attention.favourites
+                PipelineScope.SUBSCRIBED -> id in attention.subscribed
+                PipelineScope.UNREAD -> unread
+            } &&
+            (range.window == null || (last != null && last.isAfter(now.minus(range.window))))
     }
 }
 

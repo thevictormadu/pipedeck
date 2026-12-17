@@ -107,6 +107,10 @@ class PipelineDetailPanel(
             add(pinLink); add(subLink)
             add(ActionLink("Refresh") { service.refreshNow(); reloadHistory(keepSelection = true) })
             add(ActionLink("Copy pipeline name") { CopyPasteManager.getInstance().setContents(StringSelection(key.displayName)) })
+            add(ActionLink("Close") { PipeDeckNavigator.getInstance(project).closePipeline(key) }.also {
+                it.icon = com.intellij.icons.AllIcons.Actions.Close
+                it.toolTipText = "Close this pipeline tab and return to the list"
+            })
         }
         val header = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)

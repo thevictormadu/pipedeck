@@ -22,4 +22,5 @@ interaction cannot be driven from the terminal, the gate is **not yet confirmed*
 testing.md is run on Rider.
 
 ## Deferred / known gaps
+UI revision: Inbox/Favourites tabs merged into one Pipelines list with chip filters (see decisions 15-16); unverified visually.
 Grouping of repeated failures, team headers, project/environment filters, ANSI colour, stack-trace links, persisted inbox, live Fly (Phase 1B).

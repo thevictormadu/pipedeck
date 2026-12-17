@@ -14,8 +14,7 @@ import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.WrapLayout
-import dev.pipedeck.application.filter.PipelineFilter
-import dev.pipedeck.application.filter.PipelineStatusChoice
+import dev.pipedeck.application.filter.*
 import dev.pipedeck.application.monitor.PipeDeckService
 import dev.pipedeck.application.monitor.PipelineView
 import dev.pipedeck.domain.model.BuildStatus
@@ -28,11 +27,15 @@ import javax.swing.BoxLayout
 import javax.swing.DefaultComboBoxModel
 import javax.swing.JPanel
 
-/** Directory of pipelines; also serves the Favourites view (a pre-filtered list that keeps vanished pins visible). */
-class PipelinesPanel(private val project: Project, private val favouritesView: Boolean) : Disposable {
+/**
+ * The single home list. Sorted by "Recently updated" it doubles as the activity inbox: pipelines with unread
+ * activity are bold, and opening one marks it read.
+ */
+class PipelinesPanel(private val project: Project) : Disposable {
     private val service = PipeDeckService.getInstance(project)
     private val nav = PipeDeckNavigator.getInstance(project)
-    private var filter = PipelineFilter(favouritesOnly = favouritesView)
+    private var filter = PipelineFilter()
+    private var unread: Set<String> = emptySet()
 
     /** Either a visible pipeline or a favourite that is no longer visible. */
     private data class Row(val view: PipelineView?, val missingId: String?) {
@@ -43,36 +46,27 @@ class PipelinesPanel(private val project: Project, private val favouritesView: B
         CollectionListModel<Row>(), ::describe, { it.view?.key?.displayName ?: it.missingId.orEmpty() },
         { open(it) }, ::menu, { togglePin(it) },
     )
-    private val count = JBLabel()
+    private val count = JBLabel().apply { foreground = com.intellij.util.ui.UIUtil.getContextHelpForeground() }
+    private val markAll = com.intellij.ui.components.ActionLink("Mark all as read") { markShownRead() }.apply { isVisible = false; border = JBUI.Borders.emptyLeft(10) }
     private val search = DebouncedSearchField("Search pipelines and jobs") { filter = filter.copy(search = it.trim()); refresh() }
-    private val chips = ChipsPanel { reset() }
-    private val statusBox = ComboBox<PipelineStatusChoice?>(DefaultComboBoxModel<PipelineStatusChoice?>((listOf<PipelineStatusChoice?>(null) + PipelineStatusChoice.values().toList()).toTypedArray()))
-    private val subs = JBCheckBox("Subscribed")
-    private val favs = JBCheckBox("Favourites")
-    private var syncing = false
+    private val scopeChip = FilterChip("All", PipelineScope.values().toList(), { it.label }, PipelineScope.ALL, { filter = filter.copy(scope = it ?: PipelineScope.ALL); refresh() })
+    private val statusChip = FilterChip("Status", PipelineStatusChoice.values().toList(), { it.label }, null, { filter = filter.copy(statuses = it?.let(::setOf) ?: emptySet()); refresh() })
+    private val rangeChip = FilterChip("Updated", TimeRange.values().toList(), { it.label }, TimeRange.ANY, { filter = filter.copy(range = it ?: TimeRange.ANY); refresh() })
+    private val sortChip = FilterChip("Sort", PipelineSort.values().toList(), { it.label }, PipelineSort.RECENT, { filter = filter.copy(sort = it ?: PipelineSort.RECENT); refresh() }, showDefaultText = true)
+    private var shown: List<Row> = emptyList()
     val component = JPanel(BorderLayout())
 
     init {
-        statusBox.renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer { it?.label ?: "Any status" }
-        statusBox.accessibleContext.accessibleName = "Status filter"
-        statusBox.addActionListener {
-            if (!syncing) {
-                val c = statusBox.selectedItem as PipelineStatusChoice?
-                filter = filter.copy(statuses = if (c == null) emptySet() else setOf(c)); refresh()
-            }
-        }
-        subs.addActionListener { if (!syncing) { filter = filter.copy(subscribedOnly = subs.isSelected); refresh() } }
-        favs.addActionListener { if (!syncing) { filter = filter.copy(favouritesOnly = favs.isSelected); refresh() } }
-
-        val controls = JPanel(WrapLayout(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(2))).apply {
+        val chips = JPanel(WrapLayout(FlowLayout.LEFT, 0, JBUI.scale(2))).apply {
             isOpaque = false
-            add(statusBox); add(subs); if (!favouritesView) add(favs)
+            add(scopeChip); add(statusChip); add(rangeChip); add(sortChip)
         }
+        val countRow = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply { isOpaque = false; add(count); add(markAll) }
         val top = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            border = JBUI.Borders.empty(4, 6)
-            search.alignmentX = 0f; controls.alignmentX = 0f; chips.alignmentX = 0f; count.alignmentX = 0f
-            add(search); add(controls); add(chips); add(count)
+            border = JBUI.Borders.empty(4, 8, 6, 8)
+            search.alignmentX = 0f; chips.alignmentX = 0f; countRow.alignmentX = 0f
+            add(search); add(chips); add(countRow)
         }
         component.add(top, BorderLayout.NORTH)
         component.add(JBScrollPane(list), BorderLayout.CENTER)
@@ -80,48 +74,42 @@ class PipelinesPanel(private val project: Project, private val favouritesView: B
         refresh()
     }
 
-    private fun base() = PipelineFilter(favouritesOnly = favouritesView)
-
     private fun reset() {
-        filter = base(); search.setTextSilently(""); refresh()
+        filter = PipelineFilter(sort = filter.sort)
+        search.setTextSilently(""); scopeChip.set(PipelineScope.ALL); statusChip.set(null); rangeChip.set(TimeRange.ANY)
+        refresh()
     }
+
+    private fun markShownRead() = service.markPipelinesRead(shown.map { it.id }.toSet())
 
     private fun refresh() {
         val state = service.state
         val attention = service.attention
+        unread = service.unreadPipelineIds()
+        val now = java.time.Instant.now()
         val rows = state.pipelines
-            .filter { filter.matches(it.key, it.jobNames, it.summary, attention) }
-            .sortedBy { it.key.displayName.lowercase() }
+            .filter { filter.matches(it, attention, it.key.stableId in unread, now) }
+            .sortedWith(filter.sort.comparator())
             .map { Row(it, null) }
             .toMutableList()
-        if (favouritesView && filter.search.isEmpty() && filter.statuses.isEmpty() && !filter.subscribedOnly) {
+        if (filter.scope == PipelineScope.FAVOURITES && !filter.copy(scope = PipelineScope.ALL, sort = PipelineSort.RECENT).isNarrowing) {
             service.missingFavourites().forEach { rows += Row(null, it) }
         }
+        shown = rows
         list.replace(rows) { it.id }
 
-        syncing = true
-        statusBox.selectedItem = filter.statuses.firstOrNull()
-        subs.isSelected = filter.subscribedOnly
-        favs.isSelected = filter.favouritesOnly
-        syncing = false
-
-        val chipList = ArrayList<Pair<String, () -> Unit>>()
-        if (filter.search.isNotEmpty()) chipList += "Search: ${filter.search}" to { filter = filter.copy(search = ""); search.setTextSilently(""); refresh() }
-        filter.statuses.forEach { s -> chipList += "Status: ${s.label}" to { filter = filter.copy(statuses = emptySet()); refresh() } }
-        if (filter.subscribedOnly) chipList += "Subscribed" to { filter = filter.copy(subscribedOnly = false); refresh() }
-        if (!favouritesView && filter.favouritesOnly) chipList += "Favourites" to { filter = filter.copy(favouritesOnly = false); refresh() }
-        chips.setChips(chipList)
-
-        val total = if (favouritesView) attention.favourites.size else state.pipelines.size
-        count.text = "Showing ${rows.size} of $total"
+        val unreadShown = rows.count { it.id in unread }
+        markAll.isVisible = unreadShown > 0
+        markAll.text = "Mark $unreadShown as read"
+        count.text = "Showing ${rows.size} of ${state.pipelines.size}" + if (unread.isNotEmpty()) " · ${unread.size} unread" else ""
         list.emptyText.text = when {
             state.lastSuccess == null && state.failure == null -> "Loading…"
             state.lastSuccess == null -> "No data: see the message above"
-            favouritesView && attention.favourites.isEmpty() -> "No favourites yet. Click the star on a pipeline to pin it"
+            filter.scope == PipelineScope.FAVOURITES && attention.favourites.isEmpty() -> "No favourites yet. Click the star on a pipeline to pin it"
             state.pipelines.isEmpty() -> "No pipelines are visible to this team (this is a valid empty result)"
             else -> "No pipelines match the active filters"
         }
-        if (state.pipelines.isNotEmpty() && rows.isEmpty() && chipList.isNotEmpty()) {
+        if (state.pipelines.isNotEmpty() && rows.isEmpty() && filter.isNarrowing) {
             list.emptyText.appendLine("Reset filters", SimpleTextAttributes.LINK_ATTRIBUTES) { reset() }
         }
     }
@@ -138,21 +126,30 @@ class PipelinesPanel(private val project: Project, private val favouritesView: B
             )
         }
         val s = v.summary
+        val jobs = v.snapshot.jobs.size
         val extras = buildList {
-            add(s.primary.label)
             if (s.failureWhileRunning) add("previous failure")
             if (s.paused) add("paused")
             if (s.activeBuilds > 0) add("${s.activeBuilds} active")
-            add("${v.snapshot.jobs.size} jobs")
-            s.lastActivityAt?.let { add(StatusUi.relative(it)) }
+            add(if (jobs == 1) "1 job" else "$jobs jobs")
             if (s.partial) add("partial: ${s.reason ?: "incomplete data"}")
-            if (s.primary == BuildStatus.UNKNOWN && !s.partial) add(s.reason ?: "")
-        }.filter { it.isNotEmpty() }
-        val detail = extras.joinToString(" · ")
+            else if (s.primary == BuildStatus.UNKNOWN) s.reason?.let { add(it) }
+        }
+        val detail = extras.joinToString("  ·  ")
         val fav = service.isFavourite(v.key)
+        val isUnread = v.key.stableId in unread
+        val lead = when (s.primary) {
+            BuildStatus.FAILED, BuildStatus.ERRORED -> SimpleTextAttributes.ERROR_ATTRIBUTES
+            BuildStatus.RUNNING, BuildStatus.PENDING -> SimpleTextAttributes.REGULAR_ATTRIBUTES
+            else -> SimpleTextAttributes.GRAYED_ATTRIBUTES
+        }
+        val time = s.lastActivityAt?.let { StatusUi.relative(it) }
         return RowContent(
-            StatusUi.icon(s.primary), v.key.displayName, detail = detail,
-            accessibleName = "${v.key.displayName}, $detail" + if (fav) ", favourite" else "",
+            StatusUi.icon(s.primary), v.key.displayName,
+            if (isUnread) SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES else SimpleTextAttributes.REGULAR_ATTRIBUTES,
+            detail = detail, detailLead = s.primary.label, detailLeadAttributes = lead,
+            unread = isUnread, trailingText = time,
+            accessibleName = (if (isUnread) "Unread. " else "") + "${v.key.displayName}, ${s.primary.label}, $detail" + (time?.let { ", $it" } ?: "") + if (fav) ", favourite" else "",
             tooltip = "<html>${StringUtil.escapeXmlEntities(v.key.team)} / ${StringUtil.escapeXmlEntities(v.key.displayName)}<br>Observed ${StatusUi.absolute(s.observedAt)}</html>",
             trailingIcon = if (fav) AllIcons.Nodes.Favorite else AllIcons.Nodes.NotFavoriteOnHover,
             trailingTooltip = if (fav) "Unpin (Space)" else "Pin (Space)",
@@ -173,6 +170,9 @@ class PipelinesPanel(private val project: Project, private val favouritesView: B
             add(action("Remove from Favourites") { togglePin(r) }); return@apply
         }
         add(action("Open Details") { open(r) })
+        add(action(if (v.key.stableId in unread) "Mark as Read" else "Mark as Unread") {
+            if (v.key.stableId in unread) service.markPipelinesRead(setOf(v.key.stableId)) else service.markPipelineUnread(v.key.stableId)
+        })
         add(action(if (service.isFavourite(v.key)) "Remove from Favourites" else "Add to Favourites") { togglePin(r) })
         add(action(if (service.isSubscribed(v.key)) "Unsubscribe" else "Subscribe") { service.toggleSubscribed(v.key) })
         add(action("Copy Pipeline Name") { CopyPasteManager.getInstance().setContents(StringSelection(v.key.displayName)) })

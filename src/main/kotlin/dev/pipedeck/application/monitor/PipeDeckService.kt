@@ -251,6 +251,19 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         update { it.copy(inbox = InboxState()) }
     }
 
+    /** Pipelines with at least one unread activity item. */
+    fun unreadPipelineIds(): Set<String> = state.inbox.items.values.filter { it.unread }.mapTo(HashSet()) { it.pipeline.stableId }
+
+    fun markPipelinesRead(pipelineIds: Set<String>) {
+        val keys = state.inbox.items.values.filter { it.unread && it.pipeline.stableId in pipelineIds }.map { it.eventKey }
+        if (keys.isNotEmpty()) markRead(keys, true)
+    }
+
+    /** Re-flags the most recent activity of a pipeline as unread. */
+    fun markPipelineUnread(pipelineId: String) {
+        state.inbox.ordered.firstOrNull { it.pipeline.stableId == pipelineId }?.let { markRead(listOf(it.eventKey), false) }
+    }
+
     fun markRead(keys: Collection<String>, read: Boolean) = update { it.copy(inbox = InboxReducer.markRead(it.inbox, keys, read)) }
 
     private val stepHints = java.util.concurrent.ConcurrentHashMap<String, StepHint>()

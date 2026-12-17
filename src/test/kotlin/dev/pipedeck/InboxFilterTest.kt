@@ -5,6 +5,7 @@ import dev.pipedeck.TestData.job
 import dev.pipedeck.TestData.pipeline
 import dev.pipedeck.TestData.snapshot
 import dev.pipedeck.application.filter.*
+import dev.pipedeck.application.monitor.PipelineView
 import dev.pipedeck.application.inbox.*
 import dev.pipedeck.domain.model.*
 import org.junit.Assert.*
@@ -68,23 +69,36 @@ class InboxFilterTest {
         assertTrue(InboxReducer.reduce(s, emptyList(), later).state.items.isEmpty())
     }
 
-    private fun items(): List<InboxItem> {
-        var s = InboxReducer.reduce(InboxState(), observed(1 to BuildStatus.SUCCEEDED), T0).state
-        s = InboxReducer.reduce(s, observed(2 to BuildStatus.FAILED, 1 to BuildStatus.SUCCEEDED), T0.plusSeconds(30)).state
-        return s.ordered
+    private fun view(name: String, vararg builds: Pair<Int, BuildStatus>): PipelineView {
+        val k = pipeline(name)
+        val snap = snapshot(k, job(k, "build", *builds))
+        return PipelineView(snap, PipelineSummary.of(snap))
     }
 
-    @Test fun filtersCombine() {
-        val all = items()
+    @Test fun pipelineFiltersCombine() {
+        val a = view("alpha", 1 to BuildStatus.FAILED)
+        val b = view("beta", 1 to BuildStatus.SUCCEEDED)
         val none = Attention(emptySet(), emptySet())
         val now = T0.plusSeconds(60)
-        assertEquals(all.size, InboxFilter().apply(all, none, now).size)
-        val failed = InboxFilter(statuses = setOf(BuildStatus.FAILED)).apply(all, none, now)
-        assertTrue(failed.isNotEmpty() && failed.all { it.status == BuildStatus.FAILED })
-        assertTrue(InboxFilter(favouritesOnly = true).apply(all, none, now).isEmpty())
-        assertEquals(all.size, InboxFilter(favouritesOnly = true).apply(all, Attention(setOf(p.stableId), emptySet()), now).size)
-        assertTrue(InboxFilter(search = "no-such").apply(all, none, now).isEmpty())
-        assertTrue(InboxFilter(search = "ALPHA").apply(all, none, now).isNotEmpty())
-        assertTrue(InboxFilter(unreadOnly = true).apply(all, none, now).all { it.unread })
+        fun f(flt: PipelineFilter, att: Attention = none, unread: Set<String> = emptySet()) =
+            listOf(a, b).filter { flt.matches(it, att, it.key.stableId in unread, now) }
+        assertEquals(2, f(PipelineFilter()).size)
+        assertEquals(listOf(a), f(PipelineFilter(statuses = setOf(PipelineStatusChoice.FAILED))))
+        assertEquals(listOf(b), f(PipelineFilter(search = "BET")))
+        assertTrue(f(PipelineFilter(scope = PipelineScope.FAVOURITES)).isEmpty())
+        assertEquals(listOf(b), f(PipelineFilter(scope = PipelineScope.FAVOURITES), Attention(setOf(b.key.stableId), emptySet())))
+        assertEquals(listOf(a), f(PipelineFilter(scope = PipelineScope.UNREAD), unread = setOf(a.key.stableId)))
+        assertEquals(2, f(PipelineFilter(range = TimeRange.HOUR)).size)
+    }
+
+    @Test fun recentlyUpdatedSortPutsNewestFirstAndNoActivityLast() {
+        val old = view("old", 1 to BuildStatus.SUCCEEDED)
+        val empty = view("empty")
+        val k = pipeline("fresh")
+        val fresh = PipelineView(snapshot(k), old.summary.copy(lastActivityAt = T0.plusSeconds(500)))
+        val sorted = listOf(empty, old, fresh).sortedWith(PipelineSort.RECENT.comparator())
+        assertEquals(listOf("fresh", "old", "empty"), sorted.map { it.key.name })
+        val byStatus = listOf(view("ok", 1 to BuildStatus.SUCCEEDED), view("bad", 1 to BuildStatus.FAILED)).sortedWith(PipelineSort.STATUS.comparator())
+        assertEquals("bad", byStatus.first().key.name)
     }
 }
