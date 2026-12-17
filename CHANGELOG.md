@@ -2,7 +2,7 @@
 
 ## Unreleased
 - Settings text always wraps to the window width; each settings tab scrolls on its own (decision 82).
-- Kubernetes context pickers (Settings › Kubernetes and the Link Workload dialog) open a searchable list; typing a context still works.
+- Kubernetes context pickers (Settings › Kubernetes and the Link Workload dialog) and the Link Workload namespace picker open a searchable list; typing a context still works.
 
 ## 1.0.1
 - Marketplace compatibility fix for 2025.1–2025.2: the reworked Terminal API (2025.3+) is now called through reflection, so the plugin no longer references `com.intellij.terminal.frontend.*` packages that older IDEs lack (decision 81). No functional changes.

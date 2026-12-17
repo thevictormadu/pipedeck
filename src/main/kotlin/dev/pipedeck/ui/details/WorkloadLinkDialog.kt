@@ -50,7 +50,7 @@ class WorkloadLinkDialog(
     private val initialNamespace = existing?.namespace ?: suggestion?.namespace ?: defaultNamespace
     /** Configured namespaces to pick from; still editable so a namespace not in Settings can be typed. */
     private val namespaceModel = CollectionComboBoxModel(namespaceChoices(initialNamespace).toMutableList())
-    private val namespaceBox = ComboBox(namespaceModel).apply { isEditable = true; selectedItem = initialNamespace.ifEmpty { null } }
+    private val namespaceBox = dev.pipedeck.ui.common.SearchableComboBox(namespaceModel, "Namespace").apply { isEditable = true; selectedItem = initialNamespace.ifEmpty { null } }
     private val deploymentModel = CollectionComboBoxModel(listOfNotNull(existing?.name ?: suggestion?.deployment).toMutableList<String>())
     private val deploymentBox = ComboBox(deploymentModel).apply { isEditable = true; selectedItem = existing?.name ?: suggestion?.deployment }
     private val containerModel = CollectionComboBoxModel(listOf<String?>(null) + listOfNotNull(existing?.container), existing?.container)
