@@ -153,3 +153,7 @@ The plan and events API would give exact per-step status and logs, but `fly curl
 ## 64. Save project settings right after user changes
 - Workload links, dismissed suggestions, favourites, subscriptions and repository links were only written when the IDE saved the project (clean exit or periodic save). A forced quit or a stopped sandbox lost them, so links had to be redone after a restart.
 - Each of these user changes now asks the IDE to save the project soon (`SaveAndSyncHandler.scheduleProjectSave`). It is skipped in unit-test mode, and the storage is still the per-machine `workspace.xml`.
+
+## 65. Namespace picker in the link dialog (owner request)
+- Namespace is an editable dropdown of the namespaces configured in Settings (plus the suggested or current one). Typing another namespace still works, and Save adds it to Settings as before.
+- An "Add in Settings…" link opens PipeDeck settings over the dialog. When it closes, the list reloads, and if the field was empty the first newly added namespace is selected. PipeDeck still never lists namespaces from the cluster.

@@ -30,7 +30,7 @@ import javax.swing.event.DocumentEvent
  * successful read-only preview of exactly the chosen workload. A name-based suggestion only prefills the fields.
  */
 class WorkloadLinkDialog(
-    project: Project,
+    private val project: Project,
     private val pipelineGroup: String,
     private val pipelineName: String,
     jobs: List<String>,
@@ -47,7 +47,10 @@ class WorkloadLinkDialog(
     private val initialContext = (existing?.context ?: suggestion?.context ?: settings.kubeContext).ifEmpty { null }
     private val contextModel = CollectionComboBoxModel(listOfNotNull(initialContext).toMutableList<String>())
     private val contextBox = ComboBox(contextModel).apply { isEditable = true; selectedItem = initialContext }
-    private val namespaceField = JBTextField(existing?.namespace ?: suggestion?.namespace ?: defaultNamespace)
+    private val initialNamespace = existing?.namespace ?: suggestion?.namespace ?: defaultNamespace
+    /** Configured namespaces to pick from; still editable so a namespace not in Settings can be typed. */
+    private val namespaceModel = CollectionComboBoxModel(namespaceChoices(initialNamespace).toMutableList())
+    private val namespaceBox = ComboBox(namespaceModel).apply { isEditable = true; selectedItem = initialNamespace.ifEmpty { null } }
     private val deploymentModel = CollectionComboBoxModel(listOfNotNull(existing?.name ?: suggestion?.deployment).toMutableList<String>())
     private val deploymentBox = ComboBox(deploymentModel).apply { isEditable = true; selectedItem = existing?.name ?: suggestion?.deployment }
     private val containerModel = CollectionComboBoxModel(listOf<String?>(null) + listOfNotNull(existing?.container), existing?.container)
@@ -67,11 +70,12 @@ class WorkloadLinkDialog(
         containerBox.renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer<String?> { it ?: "All containers" }
         contextBox.renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer<String?> { it ?: "Choose a context" }
         init()
-        for (f in listOf(namespaceField, editor(contextBox), editor(deploymentBox))) f.document.addDocumentListener(object : DocumentAdapter() {
+        for (f in listOf(editor(namespaceBox), editor(contextBox), editor(deploymentBox))) f.document.addDocumentListener(object : DocumentAdapter() {
             override fun textChanged(e: DocumentEvent) = invalidate()
         })
         envField.document.addDocumentListener(object : DocumentAdapter() { override fun textChanged(e: DocumentEvent) = enableSaveWhenValid() })
         contextBox.addActionListener { invalidate() }
+        namespaceBox.addActionListener { invalidate() }
         deploymentBox.addActionListener { invalidate() }
         loadContexts()
         if (existing != null || suggestion != null) verify()
@@ -81,9 +85,24 @@ class WorkloadLinkDialog(
 
     private fun text(c: ComboBox<*>) = editor(c).text.trim()
 
-    private fun scope() = KubeScope.of(text(contextBox), namespaceField.text)
+    private fun scope() = KubeScope.of(text(contextBox), text(namespaceBox))
 
-    private fun target() = "${text(contextBox)}|${namespaceField.text.trim()}|${text(deploymentBox)}"
+    private fun target() = "${text(contextBox)}|${text(namespaceBox)}|${text(deploymentBox)}"
+
+    private fun namespaceChoices(current: String) =
+        (KubeNamespaces.parse(settings.kubeNamespace) + listOfNotNull(current.trim().ifEmpty { null })).distinct()
+
+    /** Opens PipeDeck settings over this dialog and offers any namespaces added there. */
+    private fun openNamespaceSettings() {
+        val current = text(namespaceBox)
+        com.intellij.openapi.options.ShowSettingsUtil.getInstance()
+            .showSettingsDialog(project, dev.pipedeck.ui.settings.PipeDeckConfigurable::class.java)
+        val before = KubeNamespaces.parse(namespaceModel.items.joinToString(","))
+        val choices = namespaceChoices(current)
+        namespaceModel.replaceAll(choices)
+        val added = choices - before.toSet()
+        namespaceBox.selectedItem = if (current.isEmpty()) added.firstOrNull() ?: choices.firstOrNull() else current
+    }
 
     override fun createCenterPanel(): JComponent = panel {
         row { comment("Pipeline <b>${esc(pipelineName)}</b>. PipeDeck will only read this workload: status, pods, logs and events.") }
@@ -92,7 +111,10 @@ class WorkloadLinkDialog(
         row("Deploy job:") { cell(jobBox).comment("Optional: the job that deploys this workload.") }
         separator()
         row("Context:") { cell(contextBox).columns(COLUMNS_LARGE) }
-        row("Namespace:") { cell(namespaceField).columns(COLUMNS_MEDIUM) }
+        row("Namespace:") {
+            cell(namespaceBox).columns(COLUMNS_MEDIUM)
+            link("Add in Settings…") { openNamespaceSettings() }
+        }
         row("Deployment:") {
             cell(deploymentBox).columns(COLUMNS_MEDIUM)
             link("List Deployments") { loadDeployments() }

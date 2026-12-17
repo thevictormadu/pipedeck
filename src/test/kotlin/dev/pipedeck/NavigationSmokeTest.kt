@@ -189,8 +189,16 @@ class NavigationSmokeTest : BasePlatformTestCase() {
     }
 
     fun testLinkDialogSaveReenabledAfterEarlySave() {
+        val appState = dev.pipedeck.application.settings.AppSettings.getInstance().state
+        val savedNamespaces = appState.kubeNamespace
+        appState.kubeNamespace = "team-x, ns-a"
         val d = dev.pipedeck.ui.details.WorkloadLinkDialog(project, "g", "p", listOf("deploy"), null,
             dev.pipedeck.application.workload.WorkloadSuggestion("ctx", "ns-a", "web", "stable-it", listOf("r"), 130))
+        appState.kubeNamespace = savedNamespaces
+        @Suppress("UNCHECKED_CAST")
+        val nsModel = d.javaClass.getDeclaredField("namespaceModel").apply { isAccessible = true }.get(d) as com.intellij.ui.CollectionComboBoxModel<String>
+        assertEquals("configured namespaces are offered", listOf("team-x", "ns-a"), nsModel.items)
+        assertEquals("ns-a", nsModel.selectedItem)
         val ok = d.javaClass.superclass.getDeclaredMethod("getOKAction").apply { isAccessible = true }.invoke(d) as javax.swing.Action
         ok.actionPerformed(java.awt.event.ActionEvent(this, 0, ""))
         com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
