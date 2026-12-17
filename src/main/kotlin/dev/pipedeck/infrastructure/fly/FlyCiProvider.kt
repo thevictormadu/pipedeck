@@ -19,7 +19,8 @@ import java.time.format.DateTimeFormatter
  * List refresh = `fly pipelines --json` + `fly builds --json` (the team's recent builds; the first load covers
  * [INITIAL_WINDOW], later refreshes one page). Status per job is the newest build seen. Pipelines with recent
  * activity are then inspected with `fly jobs -p REF --json` (at most [ENRICH_PER_REFRESH] per refresh, newest
- * first) so their snapshot is complete; the rest show "No recent activity" rather than a guessed state.
+ * first) so their snapshot is complete. Idle pipelines are inspected once in the background ([IDLE_PER_REFRESH]
+ * per refresh) and show "No recent activity" until then rather than a guessed state.
  * Opening a pipeline fetches its jobs exactly. Logs arrive in PD-027.
  */
 class FlyCiProvider(
@@ -201,7 +202,13 @@ class FlyCiProvider(
             val cached = jobsCache[p.id] ?: return@filter true
             cached.pipelineUpdated != p.lastUpdated || builds.any { b -> b.id > cached.seenBuildId && cached.jobs.none { it.name == b.jobName } }
         }.sortedByDescending { p -> activity[p.id]!!.maxOf { it.id } }
-        val batch = stale.take(ENRICH_PER_REFRESH)
+        // Pipelines without recent builds: their last status is loaded once in the background (and again only when
+        // the pipeline changes), lower priority than active ones and without a "partial" banner.
+        val idle = pipelines.filter { p ->
+            p.id !in activity && jobsCache[p.id].let { it == null || it.pipelineUpdated != p.lastUpdated }
+        }.sortedByDescending { it.lastUpdated }
+        val active = stale.take(ENRICH_PER_REFRESH)
+        val batch = active + idle.take(minOf(IDLE_PER_REFRESH, ENRICH_PER_REFRESH - active.size))
         val results = coroutineScope { batch.map { p -> async { p to fetchJobs(sc, p) } }.awaitAll() }
         var failures = 0
         for ((p, r) in results) when (r) {
@@ -211,7 +218,7 @@ class FlyCiProvider(
         jobsCache.keys.retainAll(pipelines.mapTo(HashSet()) { it.id })
         return buildList {
             if (failures > 0) add("Job details of $failures pipeline(s) could not be loaded.")
-            if (stale.size > batch.size) add("Loading job details: ${stale.size - batch.size} more pipeline(s) on the next refresh.")
+            if (stale.size > active.size) add("Loading job details: ${stale.size - active.size} more pipeline(s) on the next refresh.")
         }
     }
 
@@ -221,6 +228,7 @@ class FlyCiProvider(
         const val PAGE = 300
         const val MAX_FEED = 20_000
         const val ENRICH_PER_REFRESH = 24
+        const val IDLE_PER_REFRESH = 12
         val SCOPE_RECHECK: Duration = Duration.ofMinutes(10)
         private val SINCE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
         private val BLOCKING = setOf(FailureReason.AUTH_EXPIRED, FailureReason.UNAUTHORIZED, FailureReason.TARGET_MISSING, FailureReason.CLI_MISSING)

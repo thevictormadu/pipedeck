@@ -150,6 +150,16 @@ class FlyListingTest {
         assertEquals("connection is checked once", 1, r.sub("userinfo").size)
     }
 
+    @Test fun idlePipelinesAreLoadedOnceInTheBackground() = runBlocking {
+        val r = standard { ok("[]") }
+        val p = provider(r)
+        val first = p.pipelines() as CiResult.Success
+        assertEquals("no banner for background loading", 4, r.sub("jobs").size)
+        assertEquals(BuildStatus.RUNNING, PipelineSummary.of(first.data[0]).primary)
+        p.pipelines()
+        assertEquals("not fetched again while unchanged", 4, r.sub("jobs").size)
+    }
+
     @Test fun pageGapTriggersCatchUpWindow() = runBlocking {
         var calls = 0
         val full = (1..FlyCiProvider.PAGE).joinToString(",", "[", "]") { """{"id":${80000 + it},"name":"$it","status":"succeeded","job_name":"tests","pipeline_id":101,"start_time":1765900900,"end_time":1765900950}""" }

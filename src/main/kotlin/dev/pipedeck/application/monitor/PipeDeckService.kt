@@ -321,7 +321,9 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         val s = state
         if (s.lastSuccess == null || s.failure != null || s.restored) return emptyList()
         val known = s.pipelines.map { it.key.stableId }.toSet()
-        return prefs.state.favourites.filter { it !in known }
+        // Only favourites of the server/team being shown can be "missing"; others belong to another scope.
+        val scopes = s.pipelines.map { with(it.key) { "$provider|$serverIdentity|$team|" } }.toSet()
+        return prefs.state.favourites.filter { id -> id !in known && scopes.any { id.startsWith(it) } }
     }
 
     /** Clears the locally kept activity history; the next refresh forms a fresh read baseline. */
