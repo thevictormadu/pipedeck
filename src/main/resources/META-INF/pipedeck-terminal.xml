@@ -1,0 +1,2 @@
+<!-- Present only so PipeDeck can open kubectl commands in a Terminal tab when the bundled Terminal plugin is enabled. -->
+<idea-plugin/>

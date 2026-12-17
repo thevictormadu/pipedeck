@@ -190,4 +190,14 @@ class KubectlTest {
         assertFalse(d.retryable)
         Unit
     }
+
+    @Test fun terminalCommandsAreScopedAndQuotedForTheShell() {
+        val b = dev.pipedeck.application.workload.WorkloadBinding("b1", "fly|s|t|web", null, "dev",
+            "arn:aws:eks:eu-west-1:1:cluster/x", "team-a", "web", null, "uid", java.time.Instant.EPOCH)
+        val t = dev.pipedeck.application.workload.KubeTerminalCommands
+        assertEquals("kubectl --context arn:aws:eks:eu-west-1:1:cluster/x -n team-a get deployment web -o wide", t.deployment("", b))
+        assertEquals("'/opt/my tools/kubectl' --context arn:aws:eks:eu-west-1:1:cluster/x -n team-a exec -it web-7-a -c app -- sh",
+            t.exec("/opt/my tools/kubectl", b, "web-7-a", "app"))
+        assertEquals("'it'\\''s; rm -rf ~'", t.quote("it's; rm -rf ~"))
+    }
 }

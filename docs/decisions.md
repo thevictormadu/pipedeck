@@ -241,3 +241,10 @@ The plan and events API would give exact per-step status and logs, but `fly curl
   - Clicking one runs `get secrets NAME -o json`, by name only; listing Secrets or using a selector stays refused.
   - The values open decoded in a read-only `NAME.secret.yaml` tab with the type and a sensitivity warning. Values that are not UTF-8 text show only their size.
   - Nothing is cached, stored or logged. Background polling and notifications never read Secrets (asserted in `KubeSafetyAuditTest`).
+75. **Terminal from RUNTIME cards and pods** (owner).
+  - A terminal icon on the card header (and "Open in Terminal" in the ⋮ menu) opens a new IDE Terminal tab, "kubectl · NAME", with `kubectl --context C -n N get deployment NAME -o wide` typed in.
+  - A terminal icon on each pod row (and "Shell in Terminal" per container in the pod menu) types `kubectl --context C -n N exec -it POD -c CONTAINER -- sh`. The icon uses the linked container, else the first app container.
+  - Commands are typed, never run: the user presses Enter (owner choice). PipeDeck itself still runs no `exec` or writes; `KubeReadOnly` is unchanged.
+  - Every command names its context and namespace, so the kubeconfig current context does not matter. A custom kubectl path from Settings is used. Values outside a safe character set are POSIX single-quoted.
+  - Uses the Reworked Terminal API (`TerminalToolWindowTabsManager`, `TerminalView.sendText`; experimental, available since 2025.3), through an optional dependency on the bundled Terminal plugin. Without that plugin the icons and menu entries are hidden.
+  - The text is sent once shell integration is ready, or after 5 s for shells without it.

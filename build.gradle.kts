@@ -17,6 +17,8 @@ dependencies {
         local(providers.gradleProperty("pipedeck.ideDir").orElse("/Applications/Rider.app"))
         // Optional at runtime (see plugin.xml): current Git roots and branches for "My branch".
         bundledPlugin("Git4Idea")
+        // Optional at runtime: kubectl commands typed into a Terminal tab (decision 75).
+        bundledPlugin("org.jetbrains.plugins.terminal")
         testFramework(TestFrameworkType.Platform)
         pluginVerifier()
     }

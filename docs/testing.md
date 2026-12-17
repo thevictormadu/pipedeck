@@ -254,3 +254,10 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 - Manual: enable Build Actions; in demo data Trigger/Rerun/Abort ask first and update the list; clicking a Secret opens decoded values.
 
 185 unit tests.
+
+## Terminal (decision 75)
+- `KubectlTest`: typed commands carry `--context`/`-n`, use a custom kubectl path, and shell-quote unsafe values.
+- verifyPlugin: Terminal frontend classes resolve on RD 262 and IU 263 (experimental API, no internal API).
+- Manual: the terminal icon on a card opens "kubectl · NAME" with `get deployment … -o wide` at the prompt, not run; the pod icon or menu types `exec -it … -- sh`; with the Terminal plugin disabled the icons are hidden.
+
+186 unit tests.

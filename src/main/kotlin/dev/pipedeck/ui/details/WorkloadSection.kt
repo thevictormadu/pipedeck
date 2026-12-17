@@ -1,5 +1,7 @@
 package dev.pipedeck.ui.details
 
+import dev.pipedeck.ui.terminal.KubeTerminal
+import dev.pipedeck.application.workload.KubeTerminalCommands
 import dev.pipedeck.application.workload.EventScope
 import dev.pipedeck.application.workload.PodInfo
 import dev.pipedeck.ui.editor.KubeEditorOpener
@@ -112,6 +114,8 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
                 expanded = b.id in expandedCards,
                 toggleExpanded = { if (!expandedCards.remove(b.id)) expandedCards += b.id; refresh() },
                 allLogs = { allLogs(b) },
+                terminal = if (KubeTerminal.available()) ({ deploymentTerminal(b) }) else null,
+                podTerminal = if (KubeTerminal.available()) ({ p -> podTerminal(b, p, mainContainer(b, p)) }) else null,
             )))
         }
         rows.revalidate(); rows.repaint()
@@ -164,9 +168,22 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
     private fun allLogs(b: WorkloadBinding) =
         KubeEditorOpener.openDeploymentLogs(project, b, key, service.workloads.snapshot(b.id)?.takeIf { it.binding == b })
 
+    private val kubectlPath get() = dev.pipedeck.application.settings.AppSettings.getInstance().state.kubectlPath
+
+    private fun deploymentTerminal(b: WorkloadBinding) =
+        KubeTerminal.open(project, "kubectl · ${b.name}", KubeTerminalCommands.deployment(kubectlPath, b))
+
+    private fun podTerminal(b: WorkloadBinding, p: PodInfo, container: String) =
+        KubeTerminal.open(project, "${p.name} · $container", KubeTerminalCommands.exec(kubectlPath, b, p.name, container))
+
+    /** The linked container if the pod has it, else the first app container. */
+    private fun mainContainer(b: WorkloadBinding, p: PodInfo) =
+        p.app.firstOrNull { it.name == b.container }?.name ?: p.app.firstOrNull()?.name ?: b.container ?: b.name
+
     private fun menu(b: WorkloadBinding, c: java.awt.Component) {
         val menu = DefaultActionGroup().apply {
             add(action("Logs of All Pods", "Main container of every pod, merged and prefixed by pod, live", dev.pipedeck.ui.details.PipelineDetailPanel.LOGS_ICON) { allLogs(b) })
+            if (KubeTerminal.available()) add(action("Open in Terminal", "A Terminal tab with kubectl get for this Deployment typed in; you press Enter", WorkloadCard.TERMINAL_ICON) { deploymentTerminal(b) })
             add(action("Deployment Events", "Recent events for the Deployment, its ReplicaSets and pods", AllIcons.General.Information) {
                 KubeEditorOpener.openEvents(project, EventScope.Deployment(b), key)
             })
@@ -204,6 +221,13 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
             add(action("Pod Events", "Recent events for this pod only", AllIcons.General.Information) {
                 KubeEditorOpener.openEvents(project, EventScope.Pod(b, p.name, p.uid), key)
             })
+            if (KubeTerminal.available()) {
+                addSeparator()
+                for (ct in containers) {
+                    val suffix = if (containers.size > 1) " · ${ct.name}" else ""
+                    add(action("Shell in Terminal$suffix", "A Terminal tab with kubectl exec … -- sh typed in; you press Enter", WorkloadCard.TERMINAL_ICON) { podTerminal(b, p, ct.name) })
+                }
+            }
             add(action("Copy Pod Name", null, AllIcons.Actions.Copy) { CopyPasteManager.getInstance().setContents(StringSelection(p.name)) })
         }
         ActionManager.getInstance().createActionPopupMenu("PipeDeckWorkload", group).component.show(c, 0, c.height)

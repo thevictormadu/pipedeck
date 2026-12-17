@@ -51,7 +51,12 @@ internal object WorkloadCard {
         val toggleExpanded: () -> Unit = {},
         /** Merged live logs of every pod's main container. */
         val allLogs: () -> Unit = {},
+        /** Terminal tab with a kubectl command typed in (decision 75); null when the Terminal plugin is unavailable. */
+        val terminal: (() -> Unit)? = null,
+        val podTerminal: ((PodInfo) -> Unit)? = null,
     )
+
+    val TERMINAL_ICON: Icon get() = AllIcons.Nodes.Console
 
     fun build(
         binding: WorkloadBinding,
@@ -125,6 +130,7 @@ internal object WorkloadCard {
             icon(if (actions.watched) StatusUi.bellFilled else StatusUi.bell,
                 if (actions.watched) "Health notifications on: click to stop" else "Notify me when this workload's health changes (reads it every minute)") { actions.toggleWatched() },
             icon(PipelineDetailPanel.LOGS_ICON, "Logs of all pods (main container, live, prefixed by pod)") { actions.allLogs() },
+            actions.terminal?.let { t -> icon(TERMINAL_ICON, "Open a Terminal tab with kubectl for this Deployment typed in (you press Enter)") { t() } },
             icon(AllIcons.Actions.Refresh, "Refresh now (read-only)") { actions.refresh() },
             icon(AllIcons.Actions.More, "More actions") { actions.more(it) },
         ).toTypedArray())
@@ -215,6 +221,7 @@ internal object WorkloadCard {
             border = JBUI.Borders.empty(1, 14, 1, 4)
             cursor = hand
             add(label); add(more)
+            actions.podTerminal?.let { t -> add(icon(TERMINAL_ICON, "Open a Terminal tab with a shell command for ${p.name} typed in (kubectl exec; you press Enter)") { t(p) }) }
         }
         val hover = JBUI.CurrentTheme.List.Hover.background(true)
         val mouse = object : java.awt.event.MouseAdapter() {
