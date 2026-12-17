@@ -151,7 +151,7 @@ class NavigationSmokeTest : BasePlatformTestCase() {
     fun testAiSummaryTabStreamsRenderedMarkdown() {
         val dir = java.nio.file.Files.createTempDirectory("pipedeck-ai-smoke")
         val script = dir.resolve("fake-ai").also {
-            java.nio.file.Files.writeString(it, "#!/bin/sh\ncat > /dev/null\nprintf '## What failed\\nThe unit test **Refund_Should_Reject_Negative** failed.\\n\\n## Key error lines\\n```\\nExpected: InvalidOperationException  But was: no exception\\n```\\n- Check `PaymentsTests.cs:42`\\n- <img src=x> stays text\\n'\n")
+            java.nio.file.Files.writeString(it, "#!/bin/sh\ncat > /dev/null\nprintf '## What failed\\nThe unit test **Refund_Should_Reject_Negative** failed.\\n\\n## Key error lines\\n```\\nExpected: InvalidOperationException  But was: no exception\\nERRO[0000] download failed: fetch descriptor: GET https://registry.example.test/v2/cp-shared/release/cp-shared-tooling/alpine-dotnet8-java17-buildpack/manifests/sha256-0123456789abcdef: NOT_FOUND\\n```\\n- Check `PaymentsTests.cs:42`\\n- <img src=x> stays text\\n'\n")
             it.toFile().setExecutable(true)
         }
         val request = dev.pipedeck.application.ai.AiRequest.prepare(

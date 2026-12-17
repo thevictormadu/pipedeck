@@ -265,5 +265,5 @@ The plan and events API would give exact per-step status and logs, but `fly curl
     - Copilot runs with `-s --no-custom-instructions --no-ask-user --available-tools= --disable-builtin-mcps --sync-session=off --no-auto-update`;
     - 2-minute limit, Stop kills the process tree, no retry, its own runner (it never takes a log-stream slot).
   - Consent: the first request in each project shows the exact masked text, its size, the CLI and the model. Presets whose tools cannot be switched off (Gemini, Codex, Custom) ask every time.
-  - The answer streams into a read-only "AI: …" editor tab with Stop, Regenerate, Copy Summary and Show Sent Text. It is rendered by `AiMarkdown`, which escapes all HTML and renders no links or images, so nothing can be fetched.
+  - The answer streams into a read-only "AI: …" editor tab with Stop, Regenerate, Copy Summary and Show Sent Text. It is rendered by `AiMarkdown`, which escapes all HTML and renders no links or images, so nothing can be fetched. Code blocks are wrapping monospaced blocks rather than `<pre>` (Swing never wraps `<pre>`), so long lines such as registry URLs wrap instead of scrolling sideways.
   - PipeDeck stores neither the excerpt nor the answer. The Capability Report shows only the preset and whether a model is set.
