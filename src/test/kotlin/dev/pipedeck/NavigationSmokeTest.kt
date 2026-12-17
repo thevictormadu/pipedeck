@@ -300,6 +300,10 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         val buttons = box.components.filterIsInstance<javax.swing.JButton>()
         assertTrue("combo has an arrow button", buttons.isNotEmpty())
         assertTrue(buttons.all { b -> b.mouseListeners.count { it.javaClass.name.endsWith("OpenOnPress") } == 1 })
+        val rows = com.intellij.ui.components.JBList(listOf("dev.cosmic.sky", "docker-desktop", "prod.example.eks")).apply {
+            cellRenderer = dev.pipedeck.ui.common.SearchableComboBox.Row("docker-desktop"); selectedIndex = 0
+        }
+        paint(rows, 360, "context-popup-rows", 90)
     }
 
     fun testNamespacePillsAcceptOneValueAtATime() {

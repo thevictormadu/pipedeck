@@ -2,6 +2,7 @@ package dev.pipedeck.ui.settings
 
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.ui.JBUI
+import com.intellij.util.ui.UIUtil
 import java.awt.BorderLayout
 import java.awt.Dimension
 import java.awt.Rectangle
@@ -24,10 +25,14 @@ internal object WidthTrackingScroll {
             override fun getScrollableBlockIncrement(r: Rectangle, o: Int, d: Int) = r.height
             override fun getScrollableTracksViewportWidth() = true
             override fun getScrollableTracksViewportHeight() = false
-        }.apply { isOpaque = false; add(content, BorderLayout.CENTER) }
+        }.apply { background = UIUtil.getPanelBackground(); add(content, BorderLayout.CENTER) }
         return object : JBScrollPane(view, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER) {
             override fun getPreferredSize(): Dimension = super.getPreferredSize().let { Dimension(JBUI.scale(PREFERRED_WIDTH), it.height) }
             override fun getMinimumSize(): Dimension = Dimension(JBUI.scale(PREFERRED_WIDTH) / 2, super.getMinimumSize().height)
-        }.apply { border = JBUI.Borders.empty(); viewportBorder = null; isOpaque = false; viewport.isOpaque = false }
+        }.apply {
+            // Same background as the page; the scroll pane's own (lighter) background showed as a grey frame.
+            border = JBUI.Borders.empty(); viewportBorder = null
+            background = UIUtil.getPanelBackground(); viewport.background = UIUtil.getPanelBackground()
+        }
     }
 }

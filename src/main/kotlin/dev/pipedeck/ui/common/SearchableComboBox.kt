@@ -1,6 +1,12 @@
 package dev.pipedeck.ui.common
 
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.ui.ComboBox
+import com.intellij.ui.ColoredListCellRenderer
+import com.intellij.ui.speedSearch.SpeedSearchUtil
+import com.intellij.util.ui.EmptyIcon
+import com.intellij.util.ui.JBUI
+import javax.swing.JList
 import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.ui.popup.JBPopupListener
@@ -73,7 +79,8 @@ class SearchableComboBox(private val items: CollectionComboBoxModel<String>, pri
         if (!isShowing) return
         val current = (editor.item as? String)?.trim().orEmpty()
         val builder = JBPopupFactory.getInstance().createPopupChooserBuilder(items.items.toList())
-            .setTitle(title)
+            .setAccessibleName(title)
+            .setRenderer(Row(current))
             .setNamerForFiltering { it }
             .setFilterAlwaysVisible(true)
             .setVisibleRowCount(12)
@@ -85,6 +92,17 @@ class SearchableComboBox(private val items: CollectionComboBoxModel<String>, pri
             })
         if (current in items.items) builder.setSelectedValue(current, true)
         popup = builder.createPopup().also { it.showUnderneathOf(this) }
+    }
+
+    /** Padded row with the matched search text highlighted and a check mark on the current value. */
+    internal class Row(private val current: String) : ColoredListCellRenderer<String>() {
+        override fun customizeCellRenderer(list: JList<out String>, value: String?, index: Int, selected: Boolean, hasFocus: Boolean) {
+            ipad = JBUI.insets(2, 8, 2, 12)
+            icon = if (value == current) AllIcons.Actions.Checked else EmptyIcon.ICON_16
+            iconTextGap = JBUI.scale(6)
+            append(value.orEmpty())
+            SpeedSearchUtil.applySpeedSearchHighlighting(list, this, true, selected)
+        }
     }
 
     /** For tests: whether the look-and-feel list can still be opened by the mouse. */
