@@ -58,6 +58,21 @@ object RelatedNotifications {
 object PipeDeckNotifier {
     private const val GROUP = "PipeDeck"
 
+    /** One balloon per workload alert (PD-066), with the runtime section and the Deployment's events one click away. */
+    fun notifyWorkload(project: Project, alert: dev.pipedeck.application.workload.WorkloadAlert, pipeline: dev.pipedeck.domain.model.PipelineKey?) {
+        val group = NotificationGroupManager.getInstance().getNotificationGroup(GROUP)
+        val b = alert.binding
+        val esc = com.intellij.openapi.util.text.StringUtil::escapeXmlEntities
+        // Cluster messages are untrusted text: escaped, never rendered as markup.
+        val n = group.createNotification(esc(alert.title), esc(alert.content) + "<br>" + esc("${b.namespace} · ${b.context}"),
+            if (alert.warning) NotificationType.WARNING else NotificationType.INFORMATION)
+        pipeline?.let { key -> n.addAction(NotificationAction.createSimpleExpiring("Show runtime") { PipeDeckNavigator.getInstance(project).openPipeline(key) }) }
+        if (alert.kind != dev.pipedeck.application.workload.WorkloadAlert.Kind.GONE) n.addAction(NotificationAction.createSimpleExpiring("Events") {
+            dev.pipedeck.ui.editor.KubeEditorOpener.openEvents(project, dev.pipedeck.application.workload.EventScope.Deployment(b), pipeline)
+        })
+        n.notify(project)
+    }
+
     fun notifyRelated(project: Project, items: List<dev.pipedeck.application.correlation.RelatedBuild>) {
         val group = NotificationGroupManager.getInstance().getNotificationGroup(GROUP)
         val nav = PipeDeckNavigator.getInstance(project)

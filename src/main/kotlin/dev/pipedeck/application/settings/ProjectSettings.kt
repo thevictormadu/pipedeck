@@ -25,6 +25,8 @@ class ProjectSettings : PersistentStateComponent<ProjectSettings.State> {
         var workloadBindings: MutableList<WorkloadBindingState> = mutableListOf()
         /** "pipelineGroup|context|namespace|deployment" workload suggestions the user dismissed. */
         var dismissedWorkloadSuggestions: MutableList<String> = mutableListOf()
+        /** Workload link ids whose health changes are notified (PD-066); opt-in per link. */
+        var watchedWorkloads: MutableList<String> = mutableListOf()
         /** Pipelines list sort, grouping and filter chips (never search text); see PipelineViewStore. */
         var pipelinesView: MutableMap<String, String> = mutableMapOf()
     }

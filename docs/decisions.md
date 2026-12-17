@@ -169,3 +169,18 @@ The plan and events API would give exact per-step status and logs, but `fly curl
 - Ranking order: same name (100), pipeline name plus `-suffix` (60), the reverse (50), other prefix matches (20). A namespace matching the instance environment adds 30.
 - The top 5 are shown, followed by a "Show N more" / "Show fewer" link. Suggestions still only prefill the dialog; Verify and Save stay manual.
 - A thin divider separates workload cards in RUNTIME.
+
+## 68. Workload health notifications (PD-066)
+- Notifications are opt-in per link, using the bell on the RUNTIME card or the ⋮ menu item "Notify on Health Changes". Watched link IDs are stored separately from the link itself, so toggling does not invalidate the live status. Removing a link also stops watching it.
+- A watched link is read every 60 s in the background only while all of these hold: Kubernetes is on, monitoring is not paused, notifications are not Off. Background reads are "light": the Deployment, its ReplicaSets and pods (3 gets). They share the 30 s cache with the open tab, so they never duplicate its reads. Routes, services and leases are not read in the background. No `watch`.
+- The first observation is a baseline. A problem that already exists when watching starts is not announced.
+- Degraded must be seen on 2 consecutive reads, so a one-off blip is ignored. Each episode is reported once (warning). The message names the first failing current pod, its reason and restarts, and a Progressing=False reason.
+- "No longer exists" (NotFound) is reported once as a warning. "Cannot be read" (Forbidden/Auth/missing context) is reported once as information. Timeouts and an unreachable cluster are ignored.
+- "Ready again" after a reported problem is sent in Failures and All modes. All mode also adds: rollout complete (ready after progressing), scaled down, and Deployment recreated (UID change, which also ends a not-found episode).
+- Every ready message says "Not verified to be running a particular build", because CI gives no digest or revision evidence.
+- Balloon actions: Show runtime (opens the pipeline tab) and Events. Cluster text is escaped.
+
+## 69. Phase 3 synthetic scenarios (PD-067)
+- `WorkloadScenarioTest` steps a scripted fake kubectl through time. Each poll goes through the real monitor fetch, the status model and the alert rules.
+- Scenarios covered: rolling update, 2/3 ready, ImagePullBackOff, CrashLoopBackOff, a sidecar not ready (multiple containers), forbidden pods, forbidden Deployment, transient timeouts, a deleted pod replaced, a deleted Deployment, a recreated Deployment, notifications off, and light reads staying within the allowlist.
+- Logs with no previous container remain covered in `KubectlTest`.

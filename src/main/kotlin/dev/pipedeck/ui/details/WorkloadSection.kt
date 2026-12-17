@@ -27,6 +27,7 @@ import java.time.Instant
 import dev.pipedeck.domain.model.PipelineKey
 import dev.pipedeck.ui.common.action
 import dev.pipedeck.ui.common.smallFont
+import dev.pipedeck.ui.common.StatusUi
 import dev.pipedeck.ui.common.WrappingText
 import java.awt.BorderLayout
 import java.awt.datatransfer.StringSelection
@@ -103,6 +104,8 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
                 copy = { CopyPasteManager.getInstance().setContents(StringSelection(it)) },
                 pod = { p, c -> podMenu(b, p, c) },
                 events = { KubeEditorOpener.openEvents(project, EventScope.Deployment(b), key) },
+                watched = service.isWorkloadWatched(b.id),
+                toggleWatched = { service.setWorkloadWatched(b, !service.isWorkloadWatched(b.id)); shown = null; refresh() },
             )))
         }
         rows.revalidate(); rows.repaint()
@@ -156,6 +159,11 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         val menu = DefaultActionGroup().apply {
             add(action("Deployment Events", "Recent events for the Deployment, its ReplicaSets and pods", AllIcons.General.Information) {
                 KubeEditorOpener.openEvents(project, EventScope.Deployment(b), key)
+            })
+            val watched = service.isWorkloadWatched(b.id)
+            add(action(if (watched) "Stop Health Notifications" else "Notify on Health Changes",
+                "Balloon when this workload becomes degraded, unreadable or not found, and when it recovers", if (watched) StatusUi.bellFilled else StatusUi.bell) {
+                service.setWorkloadWatched(b, !watched); shown = null; refresh()
             })
             addSeparator()
             add(action("Edit Link…", null, AllIcons.Actions.Edit) { openDialog(b) })

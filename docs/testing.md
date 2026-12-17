@@ -187,3 +187,21 @@ Manual (owner): open a pipeline with a linked workload → click a pod → Logs 
 Smoke: `namespace-pills-460` (Enter adds, invalid stays with reason, duplicates ignored, typed-but-uncommitted value counted on Apply); `pod-log-json-1000` (document content asserted); Save re-enabled after an early Save; card icon buttons and pod "Logs" link anchor their popups (ClassCastException regression); workload links survive XML save/reload.
 `KubectlLiveTest` (opt-in) also ranks real Deployments: `leas-ed-orchestrator` with `target: stable-it` → score 130 in `cp-olympus-leasedo-stable-it`.
 Manual (owner): Settings › Kubernetes › add namespaces as pills; open the `leas-ed-orchestrator` CD stable-it tab → suggestion → Link… → verified → Save; restart → link still there; pod row "Logs ▾"; JSON log → Format JSON.
+
+## PD-066/067 Workload health notifications and scenarios (decisions 68–69)
+`WorkloadScenarioTest` (scripted fake kubectl, one step per poll, through `WorkloadMonitor.fetch(light)` → health → `WorkloadAlerts`):
+- Rolling update: quiet in Failures mode. In All mode, "rollout complete" carries the revision and the not-verified disclaimer.
+- 2/3 ready: not reported after one poll, reported once after two, then "ready again".
+- ImagePullBackOff and CrashLoopBackOff: the alert names the pod, its reason and its restarts.
+- A problem already present at the baseline is not announced.
+- Forbidden pods: still ready, no alert. A forbidden Deployment is reported once, then recovers.
+- Timeouts: ignored.
+- A replaced pod: quiet. A deleted Deployment is reported once. A recreated UID is reported in All mode and ends the not-found episode.
+- A sidecar in CrashLoopBackOff degrades its pod.
+- Notifications Off: no alerts.
+- Light reads skip routes, services and leases and stay inside the allowlist.
+- The `onSnapshot` hook fires once per real read; fresh observations are reused.
+
+173 unit tests.
+
+Manual (owner): with Kubernetes on, click the bell on a RUNTIME card. Scale the Deployment or break its image in the dev namespace, wait about 2 minutes, and expect one balloon. Restore it and expect "ready again".

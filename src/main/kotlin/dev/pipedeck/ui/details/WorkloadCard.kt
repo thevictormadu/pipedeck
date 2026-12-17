@@ -41,6 +41,9 @@ internal object WorkloadCard {
         /** Click on a pod row: offer its logs and events. */
         val pod: (PodInfo, Component) -> Unit = { _, _ -> },
         val events: () -> Unit = {},
+        /** Health notifications for this link (PD-066): current state and toggle. */
+        val watched: Boolean = false,
+        val toggleWatched: () -> Unit = {},
     )
 
     fun build(
@@ -94,6 +97,8 @@ internal object WorkloadCard {
         }
         val east = flow(*listOfNotNull<JComponent>(
             observed,
+            icon(if (actions.watched) StatusUi.bellFilled else StatusUi.bell,
+                if (actions.watched) "Health notifications on: click to stop" else "Notify me when this workload's health changes (reads it every minute)") { actions.toggleWatched() },
             icon(AllIcons.Actions.Refresh, "Refresh now (read-only)") { actions.refresh() },
             icon(AllIcons.Actions.More, "More actions") { actions.more(it) },
         ).toTypedArray())

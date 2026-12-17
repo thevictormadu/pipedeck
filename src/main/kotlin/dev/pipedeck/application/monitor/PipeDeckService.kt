@@ -139,6 +139,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         started = true
         restoreLastKnown()
         scope.launch { loop() }
+        scope.launch { watchWorkloads() }
         ApplicationManager.getApplication().invokeLater({
             repoStates = dev.pipedeck.infrastructure.vcs.ProjectBranches.states(project)
             dev.pipedeck.infrastructure.vcs.ProjectBranches.subscribe(project, this) { onRepositoryChanged() }
@@ -484,14 +485,53 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
 
     fun removeWorkloadBinding(id: String) {
         prefs.state.workloadBindings.removeIf { it.id == id }
+        prefs.state.watchedWorkloads.remove(id)
+        workloadAlerts.forget(id)
         thisLogger().info("PipeDeck workload link removed (${prefs.state.workloadBindings.size} left)")
         workloads.forget(id)
         update { it }
         persist()
     }
 
-    /** Live observations of bound workloads, fetched only while a detail tab shows them (PD-062). */
-    val workloads = dev.pipedeck.application.workload.WorkloadMonitor(scope, { kubectl }, { touch() })
+    private val workloadAlerts = dev.pipedeck.application.workload.WorkloadAlerts()
+
+    /**
+     * Live observations of bound workloads: fetched while a detail tab shows them (PD-062), and every
+     * [WORKLOAD_WATCH_INTERVAL] in the background for links with health notifications on (PD-066).
+     */
+    val workloads = dev.pipedeck.application.workload.WorkloadMonitor(scope, { kubectl }, { touch() }, onSnapshot = ::onWorkloadSnapshot)
+
+    fun isWorkloadWatched(id: String) = id in prefs.state.watchedWorkloads
+
+    /** Health notifications are opt-in per link, because watching reads the cluster in the background. */
+    fun setWorkloadWatched(b: dev.pipedeck.application.workload.WorkloadBinding, on: Boolean) {
+        val w = prefs.state.watchedWorkloads
+        if (on) { if (b.id !in w) w += b.id } else w.remove(b.id)
+        workloadAlerts.forget(b.id)
+        update { it }
+        persist()
+        if (on && kubernetesEnabled) workloads.request(b, light = true)
+    }
+
+    /** Background reads only for watched links, only while Kubernetes, monitoring and notifications are on. */
+    private suspend fun watchWorkloads() {
+        while (currentCoroutineContext().isActive) {
+            if (kubernetesEnabled && !state.monitoringPaused &&
+                settings.state.notificationMode != dev.pipedeck.application.settings.NotificationMode.OFF) {
+                val watched = prefs.state.watchedWorkloads.toSet()
+                if (watched.isNotEmpty()) workloadBindings().filter { it.id in watched }.forEach { workloads.request(it, light = true) }
+            }
+            delay(WORKLOAD_WATCH_INTERVAL_MS)
+        }
+    }
+
+    private fun onWorkloadSnapshot(s: dev.pipedeck.application.workload.WorkloadSnapshot) {
+        if (!isWorkloadWatched(s.binding.id)) return
+        val pipeline = state.pipelines.firstOrNull { PipelinePresentation.pipelineGroupKey(it) == s.binding.pipelineGroup }?.key
+        val name = pipeline?.name ?: s.binding.pipelineGroup.substringAfterLast('|')
+        val alert = workloadAlerts.observe(s, settings.state.notificationMode, name) ?: return
+        ApplicationManager.getApplication().invokeLater({ PipeDeckNotifier.notifyWorkload(project, alert, pipeline) }, project.disposed)
+    }
 
     /** Deployment listings of the configured namespaces, for link suggestions (cached, read-only). */
     val workloadFinder = dev.pipedeck.application.workload.WorkloadFinder(scope, { kubectl }, { touch() })
@@ -680,6 +720,8 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     companion object {
         const val MIN_MANUAL_SPACING_MS = 2_000L
         const val SAVE_SPACING_MS = 60_000L
+        /** Background health reads per watched link: 3 kubectl gets (Deployment, ReplicaSets, pods) per minute. */
+        const val WORKLOAD_WATCH_INTERVAL_MS = 60_000L
         private val NON_RETRYABLE = setOf(
             FailureReason.AUTH_EXPIRED, FailureReason.UNAUTHORIZED, FailureReason.CLI_MISSING,
             FailureReason.INCOMPATIBLE_CLI, FailureReason.TARGET_MISSING,

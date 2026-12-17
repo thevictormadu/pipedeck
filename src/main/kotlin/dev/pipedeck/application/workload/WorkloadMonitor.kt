@@ -20,6 +20,8 @@ class WorkloadMonitor(
     private val cli: () -> KubectlCli,
     private val onChange: () -> Unit,
     private val clock: () -> Instant = Instant::now,
+    /** Every completed observation, e.g. for health notifications (PD-066). */
+    private val onSnapshot: (WorkloadSnapshot) -> Unit = {},
 ) {
     private val snapshots = ConcurrentHashMap<String, WorkloadSnapshot>()
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
@@ -29,8 +31,11 @@ class WorkloadMonitor(
     fun snapshot(id: String): WorkloadSnapshot? = snapshots[id]
     fun loading(id: String): Boolean = id in inFlight
 
-    /** Fetches unless a fresh observation exists (or [force]) or one is already in flight. */
-    fun request(b: WorkloadBinding, force: Boolean = false) {
+    /**
+     * Fetches unless a fresh observation exists (or [force]) or one is already in flight. [light] (background
+     * watching) skips the optional reads and reuses their last cached values, keeping cluster load to three reads.
+     */
+    fun request(b: WorkloadBinding, force: Boolean = false, light: Boolean = false) {
         val last = snapshots[b.id]
         if (last != null && last.binding != b) snapshots.remove(b.id)
         if (!force && last != null && last.binding == b && Duration.between(last.observedAt, clock()) < POLL_INTERVAL) return
@@ -38,7 +43,9 @@ class WorkloadMonitor(
         onChange()
         scope.launch {
             try {
-                snapshots[b.id] = fetch(b)
+                val snap = fetch(b, light)
+                snapshots[b.id] = snap
+                onSnapshot(snap)
             } finally {
                 inFlight.remove(b.id)
                 onChange()
@@ -50,7 +57,7 @@ class WorkloadMonitor(
 
     fun reset() { snapshots.clear(); optional.clear(); unsupported.clear() }
 
-    internal suspend fun fetch(b: WorkloadBinding): WorkloadSnapshot = coroutineScope {
+    internal suspend fun fetch(b: WorkloadBinding, light: Boolean = false): WorkloadSnapshot = coroutineScope {
         val kube = cli()
         val now = clock()
         val s = b.scope
@@ -63,7 +70,7 @@ class WorkloadMonitor(
         val selector = if (d.selectorHasExpressions) null else KubeScope.selector(d.selector)
         val setsCall = async { kube.get(s, KubeResource.REPLICASETS, selector = selector) }
         val podsCall = async { kube.get(s, KubeResource.PODS, selector = selector) }
-        val extra = async { optional(kube, b, now) }
+        val extra = async { if (light) optional["${b.context}|${b.namespace}"]?.second ?: Optional(null, null, null, emptyMap()) else optional(kube, b, now) }
         val unavailable = mutableMapOf<KubeResource, KubeFailure>()
         val sets = when (val r = setsCall.await()) {
             is KubeCall.Ok -> KubeParse.replicaSets(r.value)
