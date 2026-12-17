@@ -1,6 +1,6 @@
 # Progress
 
-Scope: Phase 0 and Phase 1A done (gate confirmed 2026-12-17). Phase 1B: PD-020 spike done; implementation not started.
+Scope: Phase 0 and Phase 1A done (gate confirmed 2026-12-17). Phase 1B: PD-020 spike done; PD-021 command runner done (offline, not yet wired to the UI).
 
 | Ticket | Status | Evidence |
 |---|---|---|
@@ -32,3 +32,4 @@ Header declutter (decision 31): view options menu, one-row filters with More, qu
 Project/branch focus (decision 32): This project scope, manual linking (menu + dialog), My branch from Git roots; demo web-portal has branch instances.
 Row bell replaces the star (decision 33); detail toolbar uses the same outlined/filled bell; favourite and subscription decoupled.
 PD-020 Fly capability spike done read-only on owner-approved target (docs/fly-capability.md, synthetic fixtures in src/test/resources/fly/8.3). Phase 1B code not started.
+PD-021 command runner: `ProcessCommandRunner` (absolute executable, argv only, stdin closed, concurrent stdout/stderr drain with byte limits, 20s timeout, process-tree kill on timeout/cancel, bounded concurrency, separate un-timed `stream` for `fly watch`), `FlyErrors` (strips the version warning; typed failures with sanitised messages and a copyable login hint), `FlyExecutable` (override, PATH, Homebrew/usr/local/~/bin). 8 tests with fake shell executables; 54 unit tests total.
