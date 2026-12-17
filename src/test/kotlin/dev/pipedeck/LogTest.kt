@@ -104,4 +104,16 @@ class LogTest {
         assertEquals("}", p.last())
         assertEquals(listOf("[", "  1,", "  2", "]"), LogFormat.pretty("[1, 2]"))
     }
+
+    @Test fun prettyJsonTokensForColouring() {
+        val json = LogFormat.pretty("""{"msg":"a \"q\": b","n":-1.5e3,"ok":true,"none":null,"list":[false, 2]}""").joinToString("\n")
+        val found = LogFormat.tokens(json).map { json.substring(it.start, it.end) to it.kind }
+        assertEquals(listOf(
+            "\"msg\"" to LogFormat.TokenKind.KEY, "\"a \\\"q\\\": b\"" to LogFormat.TokenKind.STRING,
+            "\"n\"" to LogFormat.TokenKind.KEY, "-1.5e3" to LogFormat.TokenKind.NUMBER,
+            "\"ok\"" to LogFormat.TokenKind.KEY, "true" to LogFormat.TokenKind.KEYWORD,
+            "\"none\"" to LogFormat.TokenKind.KEY, "null" to LogFormat.TokenKind.KEYWORD,
+            "\"list\"" to LogFormat.TokenKind.KEY, "false" to LogFormat.TokenKind.KEYWORD, "2" to LogFormat.TokenKind.NUMBER,
+        ), found)
+    }
 }

@@ -142,7 +142,7 @@ The plan and events API would give exact per-step status and logs, but `fly curl
 ## 62. Usability fixes from the first real link (owner feedback)
 - **Save stayed disabled after Verify** when Save/Enter had been pressed while Verify was still running (DialogWrapper keeps the error state); the dialog now clears the error and re-enables Save as soon as everything is valid.
 - **Pod rows look clickable**: a "Logs ▾" link per pod plus a hover highlight; the whole row still opens the menu.
-- **Format JSON** (pod logs toolbar): detected when ≥ 1/3 of non-blank lines are strict JSON objects/arrays (an optional short prefix such as a kubectl timestamp is kept). Display only: lines that are not JSON are shown as received, error marks and the line cap still apply, and toggling re-renders the retained lines. Disabled when no JSON was detected.
+- **Format JSON** (pod logs toolbar): detected when ≥ 1/3 of non-blank lines are strict JSON objects/arrays (an optional short prefix such as a kubectl timestamp is kept). Display only: lines that are not JSON are shown as received, error marks and the line cap still apply, and toggling re-renders the retained lines. Disabled when no JSON was detected. Formatted JSON is coloured with the editor scheme's key/string/number/keyword colours (range highlighters on the JSON part only, capped at 60 000, removed on re-render or when old lines are dropped).
 - Fixed a ClassCastException when clicking the card's ⋮/refresh icon buttons (the platform passes the mouse event as the source).
 - Links are stored in the project's `.idea/workspace.xml` (per machine, not shared through VCS); a test confirms they survive save/reload.
 

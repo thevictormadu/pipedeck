@@ -157,6 +157,8 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         assertTrue(doc, doc.contains("{\n  \"@timestamp\": \"2026-12-17T09:50:07Z\",\n  \"message\": \"request 37\",\n  \"log\": {\n    \"level\": \"INFO\","))
         assertTrue(doc.contains("ERROR failed to reach upstream (synthetic)\n2026-12-17 request 32"))
         assertEquals(36 + 4 * 8 + 1, doc.lines().size)
+        val marks = logPanel.javaClass.getDeclaredField("jsonHighlighters").apply { isAccessible = true }.get(logPanel) as List<*>
+        assertEquals(4 * 9, marks.size) // per JSON line: 5 keys, 3 strings, 1 number
 
         val scope = dev.pipedeck.application.workload.EventScope.Deployment(b)
         val events = dev.pipedeck.ui.editor.KubeEventsPanel(project, dev.pipedeck.ui.editor.KubeEventsFile(scope, null, "Events · web", "scope"), autoLoad = false)

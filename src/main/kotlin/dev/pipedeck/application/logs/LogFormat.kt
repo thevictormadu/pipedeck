@@ -33,6 +33,43 @@ object LogFormat {
         return if (prefix.isEmpty()) out else listOf(prefix + out.first()) + out.drop(1)
     }
 
+    enum class TokenKind { KEY, STRING, NUMBER, KEYWORD }
+
+    /** A token range in the text passed to [tokens]. */
+    data class Token(val start: Int, val end: Int, val kind: TokenKind)
+
+    /**
+     * Tokens of pretty-printed JSON for colouring: a string followed by `:` is a key. Scans the text as JSON only, so
+     * pass just the JSON part (not a timestamp prefix or plain lines).
+     */
+    fun tokens(json: String): List<Token> {
+        val out = ArrayList<Token>()
+        var i = 0
+        while (i < json.length) {
+            val c = json[i]
+            when {
+                c == '"' -> {
+                    var j = i + 1
+                    while (j < json.length && json[j] != '"' && json[j] != '\n') j += if (json[j] == '\\') 2 else 1
+                    val end = minOf(j + 1, json.length)
+                    var k = end
+                    while (k < json.length && json[k] == ' ') k++
+                    out += Token(i, end, if (k < json.length && json[k] == ':') TokenKind.KEY else TokenKind.STRING)
+                    i = end
+                }
+                c == '-' || c.isDigit() -> {
+                    var j = i + 1
+                    while (j < json.length && (json[j].isDigit() || json[j] in ".eE+-")) j++
+                    out += Token(i, j, TokenKind.NUMBER); i = j
+                }
+                json.startsWith("true", i) || json.startsWith("null", i) -> { out += Token(i, i + 4, TokenKind.KEYWORD); i += 4 }
+                json.startsWith("false", i) -> { out += Token(i, i + 5, TokenKind.KEYWORD); i += 5 }
+                else -> i++
+            }
+        }
+        return out
+    }
+
     private fun parse(line: String): Pair<String, com.google.gson.JsonElement>? {
         if (line.length > MAX_LINE) return null
         val end = line.trimEnd()

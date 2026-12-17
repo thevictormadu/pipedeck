@@ -71,6 +71,7 @@ class KubeLogPanel(
     private var formatJson = false
     private var jsonDetected = false
     private val shownLines = ArrayDeque<Int>()
+    private val jsonHighlighters = ArrayList<RangeHighlighter>()
 
     private val badge = BadgeComponent()
     private val metaLabel = JBLabel().apply { foreground = UIUtil.getContextHelpForeground(); font = smallFont() }
@@ -314,7 +315,8 @@ class KubeLogPanel(
         if (d.epoch != epoch) {
             epoch = d.epoch
             runWrite { document.setText("") }
-            errorHighlighters.clear(); shownLines.clear(); clearNewLines()
+            jsonHighlighters.forEach { if (it.isValid) editor.markupModel.removeHighlighter(it) }
+            errorHighlighters.clear(); jsonHighlighters.clear(); shownLines.clear(); clearNewLines()
         }
         if (!jsonDetected && d.added.isNotEmpty() && dev.pipedeck.application.logs.LogFormat.detect(d.added) == dev.pipedeck.application.logs.LogFormat.Kind.JSON) {
             jsonDetected = true
@@ -329,6 +331,7 @@ class KubeLogPanel(
                 for ((i, line) in d.added.withIndex()) {
                     val text = shown[i]
                     shownLines.addLast(if (text === line) 1 else text.count { it == '\n' } + 1)
+                    if (text !== line && text != line) colourJson(off, text)
                     if (LogSearch.ERROR_LINE.containsMatchIn(line) && errorHighlighters.size < LogEditorPanel.MAX_ERROR_MARKS) {
                         errorHighlighters += editor.markupModel.addRangeHighlighter(
                             off, off + text.length, HighlighterLayer.SYNTAX + 1,
@@ -344,10 +347,33 @@ class KubeLogPanel(
                 repeat(minOf(d.droppedFromHead, shownLines.size)) { docLines += shownLines.removeFirst() }
                 val n = minOf(docLines, document.lineCount)
                 document.deleteString(0, if (n >= document.lineCount) document.textLength else document.getLineStartOffset(n))
+                jsonHighlighters.removeAll { h ->
+                    val gone = !h.isValid || h.startOffset == h.endOffset
+                    if (gone && h.isValid) editor.markupModel.removeHighlighter(h)
+                    gone
+                }
             }
         }
         errorHighlighters.removeAll { !it.isValid }
         if (follow) scrollToEnd() else newLines += d.added.size
+    }
+
+    /** Colours keys, strings, numbers and literals of a pretty-printed line with the editor scheme's colours. */
+    private fun colourJson(offset: Int, text: String) {
+        val start = text.indexOfFirst { it == '{' || it == '[' }
+        if (start < 0) return
+        val scheme = editor.colorsScheme
+        for (t in dev.pipedeck.application.logs.LogFormat.tokens(text.substring(start))) {
+            if (jsonHighlighters.size >= MAX_JSON_MARKS) return
+            val key = when (t.kind) {
+                dev.pipedeck.application.logs.LogFormat.TokenKind.KEY -> com.intellij.openapi.editor.DefaultLanguageHighlighterColors.INSTANCE_FIELD
+                dev.pipedeck.application.logs.LogFormat.TokenKind.STRING -> com.intellij.openapi.editor.DefaultLanguageHighlighterColors.STRING
+                dev.pipedeck.application.logs.LogFormat.TokenKind.NUMBER -> com.intellij.openapi.editor.DefaultLanguageHighlighterColors.NUMBER
+                dev.pipedeck.application.logs.LogFormat.TokenKind.KEYWORD -> com.intellij.openapi.editor.DefaultLanguageHighlighterColors.KEYWORD
+            }
+            jsonHighlighters += editor.markupModel.addRangeHighlighter(offset + start + t.start, offset + start + t.end,
+                HighlighterLayer.SYNTAX, scheme.getAttributes(key), HighlighterTargetArea.EXACT_RANGE)
+        }
     }
 
     /** Re-renders every retained line after formatting is toggled. */
@@ -372,5 +398,10 @@ class KubeLogPanel(
     override fun dispose() {
         disposed = true
         EditorFactory.getInstance().releaseEditor(editor)
+    }
+
+    private companion object {
+        /** Bounds markup for very chatty JSON logs; lines beyond it are formatted but not coloured. */
+        const val MAX_JSON_MARKS = 60_000
     }
 }
