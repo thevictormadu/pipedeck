@@ -18,7 +18,7 @@ import javax.swing.JPanel
  * Clicking the text (or Enter/Space/Down when focused) opens a list of options.
  */
 class FilterChip<T>(
-    private val label: String,
+    val label: String,
     private val options: List<T>,
     private val text: (T) -> String,
     private val defaultValue: T?,
@@ -56,7 +56,7 @@ class FilterChip<T>(
         render()
     }
 
-    private fun isSet() = value != null && value != defaultValue
+    fun isSet() = value != null && value != defaultValue
 
     private fun render() {
         val v = value
@@ -70,11 +70,48 @@ class FilterChip<T>(
         revalidate(); repaint()
     }
 
-    private fun showPopup() {
+    /** Opens the options list under [anchor], e.g. the overflow chip when this chip is hidden. */
+    fun showPopup(anchor: javax.swing.JComponent = main) {
         JBPopupFactory.getInstance().createPopupChooserBuilder(options)
             .setRenderer(com.intellij.ui.dsl.listCellRenderer.textListCellRenderer { it?.let(text) ?: "" })
             .setItemChosenCallback { set(it); onChange(it) }
             .setTitle(label)
+            .createPopup()
+            .showUnderneathOf(anchor)
+    }
+}
+
+/** "More ▾" chip listing filters that did not fit; picking one opens that filter's options. */
+class OverflowChip(private val hidden: () -> List<FilterChip<*>>) : JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)) {
+    private val main = JBLabel("More", AllIcons.General.ArrowDown, JBLabel.LEFT).apply {
+        horizontalTextPosition = JBLabel.LEFT
+        cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR); isFocusable = true
+        foreground = UIUtil.getContextHelpForeground()
+        toolTipText = "More filters"
+        accessibleContext.accessibleName = "More filters"
+    }
+
+    init {
+        isOpaque = false
+        border = JBUI.Borders.emptyRight(10)
+        add(main)
+        main.addMouseListener(object : MouseAdapter() {
+            override fun mouseClicked(e: MouseEvent) = showPopup()
+        })
+        main.addKeyListener(object : KeyAdapter() {
+            override fun keyPressed(e: KeyEvent) {
+                if (e.keyCode in listOf(KeyEvent.VK_ENTER, KeyEvent.VK_SPACE, KeyEvent.VK_DOWN)) { showPopup(); e.consume() }
+            }
+        })
+    }
+
+    private fun showPopup() {
+        val chips = hidden()
+        if (chips.isEmpty()) return
+        JBPopupFactory.getInstance().createPopupChooserBuilder(chips)
+            .setRenderer(com.intellij.ui.dsl.listCellRenderer.textListCellRenderer { it?.label ?: "" })
+            .setItemChosenCallback { chip -> javax.swing.SwingUtilities.invokeLater { chip.showPopup(main) } }
+            .setTitle("More Filters")
             .createPopup()
             .showUnderneathOf(main)
     }

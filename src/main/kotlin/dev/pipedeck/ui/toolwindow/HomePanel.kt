@@ -12,10 +12,11 @@ import javax.swing.JPanel
 /** Persistent first tab: the Pipelines list (also the activity inbox when sorted by recently updated). Never closed, so filters and scroll survive tab switches. */
 class HomePanel(project: Project) : Disposable {
     val component = JPanel(BorderLayout())
+    val pipelines: PipelinesPanel
 
     init {
         val service = PipeDeckService.getInstance(project)
-        val pipelines = PipelinesPanel(project)
+        pipelines = PipelinesPanel(project)
         Disposer.register(this, pipelines)
         val banner = ConnectionBanner(project, service)
         Disposer.register(this, banner)

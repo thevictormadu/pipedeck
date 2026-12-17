@@ -37,10 +37,8 @@ class ConnectionBanner(private val project: Project, private val service: PipeDe
         }
 
     private fun render(s: MonitorState) {
+        // Healthy state shows nothing: demo mode is a chip in the list header and the refresh time is in the Refresh tooltip.
         component.removeAll()
-        val demo = JBLabel("Demo mode · synthetic data").apply { foreground = UIUtil.getContextHelpForeground() }
-        val fresh = s.lastSuccess?.let { JBLabel("Last refresh ${StatusUi.clock(it)}").apply { foreground = UIUtil.getContextHelpForeground() } }
-        component.add(row(*listOfNotNull(demo, fresh, if (s.refreshing) JBLabel(AnimatedIcon.Default.INSTANCE).also { it.toolTipText = "Refreshing" } else null).toTypedArray()))
 
         val f = s.failure
         when {
@@ -71,6 +69,7 @@ class ConnectionBanner(private val project: Project, private val service: PipeDe
         if (s.monitoringPaused) {
             component.add(row(JBLabel("Monitoring paused; data may be out of date."), ActionLink("Resume") { service.setMonitoringPaused(false) }))
         }
+        component.isVisible = component.componentCount > 0
         component.revalidate(); component.repaint()
     }
 

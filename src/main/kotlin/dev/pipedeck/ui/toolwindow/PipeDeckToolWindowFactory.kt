@@ -26,7 +26,18 @@ class PipeDeckToolWindowFactory : ToolWindowFactory, DumbAware {
         service.start()
 
         val titleActions: List<AnAction> = listOf(
-            action("Refresh", "Refresh now", AllIcons.Actions.Refresh) { service.refreshNow() },
+            object : com.intellij.openapi.project.DumbAwareAction("Refresh", "Refresh now", AllIcons.Actions.Refresh) {
+                override fun actionPerformed(e: com.intellij.openapi.actionSystem.AnActionEvent) = service.refreshNow()
+                override fun getActionUpdateThread() = com.intellij.openapi.actionSystem.ActionUpdateThread.EDT
+                override fun update(e: com.intellij.openapi.actionSystem.AnActionEvent) {
+                    val s = service.state
+                    e.presentation.text = when {
+                        s.refreshing -> "Refreshing…"
+                        s.lastSuccess != null -> "Refresh (last refreshed ${dev.pipedeck.ui.common.StatusUi.clock(s.lastSuccess!!)})"
+                        else -> "Refresh"
+                    }
+                }
+            },
             toggle("Pause Monitoring", "Stop automatic refresh", { service.state.monitoringPaused }) { service.setMonitoringPaused(it) }
                 .also { it.templatePresentation.icon = AllIcons.Actions.Suspend },
             action("Simulate Activity (demo)", "Advance the synthetic provider so a build changes status", AllIcons.Actions.Execute) { service.simulateActivity() },
@@ -35,5 +46,9 @@ class PipeDeckToolWindowFactory : ToolWindowFactory, DumbAware {
             },
         )
         toolWindow.setTitleActions(titleActions)
+        toolWindow.setAdditionalGearActions(com.intellij.openapi.actionSystem.DefaultActionGroup(
+            action("Mark Shown Pipelines as Read", "Mark every pipeline in the current list as read", null,
+                enabled = { home.pipelines.unreadShown > 0 }) { home.pipelines.markShownRead() },
+        ))
     }
 }

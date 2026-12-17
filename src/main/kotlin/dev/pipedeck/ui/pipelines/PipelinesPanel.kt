@@ -67,25 +67,42 @@ class PipelinesPanel(private val project: Project) : Disposable {
         { open(it) }, ::menu, { togglePin(it) },
     )
     private val count = JBLabel().apply { foreground = com.intellij.util.ui.UIUtil.getContextHelpForeground() }
-    private val markAll = com.intellij.ui.components.ActionLink("Mark all as read") { markShownRead() }.apply { isVisible = false; border = JBUI.Borders.emptyLeft(10) }
+    private val demoTag = TagStrip().apply { tags = listOf(Tag("DEMO", null)); toolTipText = "Demo mode: synthetic data" }
     private val search = DebouncedSearchField("Search pipelines and jobs") { filter = filter.copy(search = it.trim()); refresh() }
     private val scopeChip = FilterChip("All", PipelineScope.values().toList(), { it.label }, PipelineScope.ALL, { filter = filter.copy(scope = it ?: PipelineScope.ALL); refresh() })
     private val statusChip = FilterChip("Status", PipelineStatusChoice.values().toList(), { it.label }, null, { filter = filter.copy(statuses = it?.let(::setOf) ?: emptySet()); refresh() })
     private val rangeChip = FilterChip("Updated", TimeRange.values().toList(), { it.label }, TimeRange.ANY, { filter = filter.copy(range = it ?: TimeRange.ANY); refresh() })
-    private val sortChip = FilterChip("Sort", PipelineSort.values().toList(), { it.label }, PipelineSort.RECENT, { filter = filter.copy(sort = it ?: PipelineSort.RECENT); refresh() }, showDefaultText = true)
-    private val groupChip = FilterChip("Group", RowGrouping.values().toList(), { "Group: ${it.label}" }, RowGrouping.PIPELINE, { grouping = it ?: RowGrouping.PIPELINE; refresh() }, showDefaultText = true)
-    private val chips = JPanel(WrapLayout(FlowLayout.LEFT, 0, JBUI.scale(2))).apply { isOpaque = false }
+    private val chips = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply { isOpaque = false }
+    private var hiddenChips: List<FilterChip<*>> = emptyList()
+    private val moreChip = OverflowChip { hiddenChips }
+    private val status = JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(6), 0)).apply { isOpaque = false; add(demoTag); add(count) }
+    private val chipRow = JPanel(BorderLayout()).apply {
+        isOpaque = false
+        add(chips, BorderLayout.CENTER); add(status, BorderLayout.EAST)
+        addComponentListener(object : java.awt.event.ComponentAdapter() {
+            override fun componentResized(e: java.awt.event.ComponentEvent) = layoutChips()
+        })
+    }
     private var shown: List<Row> = emptyList()
     val component = JPanel(BorderLayout())
 
     init {
         layoutChips()
-        val countRow = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply { isOpaque = false; add(count); add(markAll) }
+        val viewToolbar = com.intellij.openapi.actionSystem.ActionManager.getInstance()
+            .createActionToolbar("PipeDeckViewOptions", DefaultActionGroup(viewOptions()), true).apply {
+                targetComponent = component
+                component.isOpaque = false
+                component.border = JBUI.Borders.empty()
+            }
+        val searchRow = JPanel(BorderLayout(JBUI.scale(4), 0)).apply {
+            isOpaque = false
+            add(search, BorderLayout.CENTER); add(viewToolbar.component, BorderLayout.EAST)
+        }
         val top = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            border = JBUI.Borders.empty(4, 8, 6, 8)
-            search.alignmentX = 0f; chips.alignmentX = 0f; countRow.alignmentX = 0f
-            add(search); add(chips); add(countRow)
+            border = JBUI.Borders.empty(6, 8, 6, 8)
+            searchRow.alignmentX = 0f; chipRow.alignmentX = 0f
+            add(searchRow); add(javax.swing.Box.createVerticalStrut(JBUI.scale(6))); add(chipRow)
         }
         component.add(top, BorderLayout.NORTH)
         component.add(JBScrollPane(list), BorderLayout.CENTER)
@@ -94,15 +111,42 @@ class PipelinesPanel(private val project: Project) : Disposable {
         ticker.start()
     }
 
-    private fun layoutChips() {
-        chips.removeAll()
-        add(scopeChip); add(statusChip)
-        facetChips.forEach { add(it) }
-        add(rangeChip); add(sortChip); add(groupChip)
-        chips.revalidate(); chips.repaint()
+    /** Sort and grouping are set-once view settings, so they live in one popup rather than as chips. */
+    private fun viewOptions() = DefaultActionGroup("View Options", true).apply {
+        templatePresentation.icon = AllIcons.Actions.GroupBy
+        templatePresentation.description = "Sort and group pipelines"
+        add(com.intellij.openapi.actionSystem.Separator.create("Sort By"))
+        PipelineSort.values().forEach { s ->
+            add(toggle(s.label, "Sort by ${s.label.lowercase()}", { filter.sort == s }) { if (it) { filter = filter.copy(sort = s); refresh() } })
+        }
+        add(com.intellij.openapi.actionSystem.Separator.create("Group By"))
+        RowGrouping.values().forEach { g ->
+            add(toggle(g.label, "Group by ${g.label.lowercase()}", { grouping == g }) { if (it) { grouping = g; refresh() } })
+        }
     }
 
-    private fun add(c: java.awt.Component) { chips.add(c) }
+    /**
+     * One row of filters. Scope and status always show; the rest show while they fit, otherwise they move under
+     * "More". A filter with a value is never hidden, so an active filter can always be seen and cleared.
+     */
+    private fun layoutChips() {
+        val secondary: List<FilterChip<*>> = facetChips + rangeChip
+        val width = chipRow.width - status.preferredSize.width
+        val avail = if (width <= 0) Int.MAX_VALUE else width
+        fun w(c: java.awt.Component) = c.preferredSize.width
+        var used = w(scopeChip) + w(statusChip) + secondary.filter { it.isSet() }.sumOf { w(it) }
+        val optional = secondary.filterNot { it.isSet() }
+        val visible = secondary.filter { it.isSet() }.toMutableSet<FilterChip<*>>()
+        if (used + optional.sumOf { w(it) } <= avail) visible += optional
+        else for (c in optional) if (used + w(c) + w(moreChip) <= avail) { visible += c; used += w(c) }
+        val hidden = secondary.filterNot { it in visible }
+        val order = listOf<java.awt.Component>(scopeChip, statusChip) + secondary.filter { it in visible } + if (hidden.isEmpty()) emptyList() else listOf(moreChip)
+        if (hidden == hiddenChips && chips.components.toList() == order) return
+        hiddenChips = hidden
+        chips.removeAll()
+        order.forEach { chips.add(it) }
+        chips.revalidate(); chips.repaint()
+    }
 
     /** Rebuilds the instance-variable chips when the set of variables (or their values) changes. */
     private fun updateFacets(all: List<PipelineView>) {
@@ -118,6 +162,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             facetChips += FilterChip(label, f.options, f::label, null, { c ->
                 filter = filter.copy(vars = if (c == null) filter.vars - f.key else filter.vars + (f.key to c))
                 refresh()
+                layoutChips()
             }).apply { set(filter.vars[f.key]) }
         }
         layoutChips()
@@ -143,7 +188,9 @@ class PipelinesPanel(private val project: Project) : Disposable {
         refresh()
     }
 
-    private fun markShownRead() = service.markPipelinesRead(shown.map { it.id }.toSet())
+    fun markShownRead() = service.markPipelinesRead(shown.map { it.id }.toSet())
+
+    val unreadShown: Int get() = shown.count { it.id in unread }
 
     private fun refresh() {
         val state = service.state
@@ -187,10 +234,15 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val hidden = rows.filter { it.isHeader && it.groupKey in collapsed }.sumOf { it.count }
         list.replace(rows) { it.id }
 
-        val unreadShown = shown.count { it.id in unread }
-        markAll.isVisible = unreadShown > 0
-        markAll.text = "Mark $unreadShown as read"
-        count.text = "Showing ${shown.size} of ${state.pipelines.size}" + (if (hidden > 0) " · $hidden collapsed" else "") + if (unread.isNotEmpty()) " · ${unread.size} unread" else ""
+        count.text = (if (shown.size == state.pipelines.size) "${shown.size}" else "${shown.size} of ${state.pipelines.size}") +
+            if (unread.isNotEmpty()) " · ${unread.size} unread" else ""
+        count.toolTipText = listOfNotNull(
+            "Showing ${shown.size} of ${state.pipelines.size} pipelines",
+            if (hidden > 0) "$hidden in collapsed groups" else null,
+            if (unread.isNotEmpty()) "${unread.size} unread" else null,
+            "Sorted by ${filter.sort.label.lowercase()}, grouped by ${grouping.label.lowercase()}",
+        ).joinToString(" · ")
+        layoutChips()
         list.emptyText.text = when {
             state.lastSuccess == null && state.failure == null -> "Loading…"
             state.lastSuccess == null -> "No data: see the message above"

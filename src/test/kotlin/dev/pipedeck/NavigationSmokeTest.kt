@@ -64,7 +64,7 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         val list = dev.pipedeck.ui.pipelines.PipelinesPanel(project)
         try {
             com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
-            paint(list.component, 320, "list")
+            for (w in listOf(320, 600)) paint(list.component, w, "list")
         } finally {
             com.intellij.openapi.util.Disposer.dispose(list)
         }
