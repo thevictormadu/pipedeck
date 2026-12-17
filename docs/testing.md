@@ -133,3 +133,9 @@ Unit tests: 98.
 ## PD-050 Git facts adapter (17 Dec 2026)
 `RepoTest` (pure): SSH/HTTPS/ssh://git:// remotes of one repository normalise to the same `RepoId`; tokens/users/ports/`.git`/`www.` removed; local paths, `file://` and Windows paths rejected; forks differ; monorepo sub-groups kept. Push state: PUSHED only when HEAD equals the upstream branch as last fetched; DIFFERS/NO_UPSTREAM/DETACHED/UNKNOWN otherwise. Change diff: multi-root (only the changed root reports), branch switch, detached HEAD (never "pushed"), commit-then-push, roots added/removed.
 Adapter (`ProjectBranches.states`) reads only public Git4Idea API (verifier clean on RD-262 and IU-263). Unit tests: 103.
+
+## PD-051 Pipeline bindings (17 Dec 2026)
+- `commitWebUrlsGiveTheRepository`: GitHub `/commit/`, GitLab `/-/commit/`, Bitbucket `/commits/` URLs give the repository; other URLs give nothing.
+- `bindingSuggestionsOnlyWhenUnambiguous`: repository match picks resource and root; two roots with one remote leave the root unset; forks, two matching resources or two unknown resources suggest nothing; a lone Git resource is suggested.
+- `gitResourcesComeFromReadOnlyResourceCommands` (real process, fake `fly`): only `git` resources, repository/branch from the newest version, `-r P/R`, same team scoping as the listing; dates parsed from `yyyy-MM-dd HH:mm:ss Z`; versions without metadata tolerated.
+- Allowlist test updated (8 subcommands). Unit tests: 106. Manual: Link Pipelines dialog in the sandbox (owner).

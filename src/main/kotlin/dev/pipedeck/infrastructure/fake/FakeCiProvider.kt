@@ -202,6 +202,25 @@ class FakeCiProvider(
         revision = "demo" + (1000 + b.number), rawStatus = b.rawStatus,
     )
 
+    override suspend fun gitResources(pipeline: PipelineKey): CiResult<List<GitResource>> {
+        gate()?.let { return it }
+        return CiResult.Success(listOf(
+            GitResource("ci-tasks", RepoId("git.example.com", "acme/ci-tasks"), "main"),
+            GitResource("source", RepoId("git.example.com", "acme/${pipeline.name}"), "main"),
+        ), clock())
+    }
+
+    override suspend fun resourceVersions(pipeline: PipelineKey, resource: String, limit: Int): CiResult<List<ResourceVersion>> {
+        gate()?.let { return it }
+        val repo = gitResources(pipeline).let { (it as? CiResult.Success)?.data?.firstOrNull { r -> r.name == resource } }
+            ?: return CiResult.Failure(FailureReason.UNKNOWN, "Resource $resource not found")
+        val now = clock()
+        return CiResult.Success((0 until limit.coerceAtMost(20)).map { i ->
+            val sha = "%040x".format(java.math.BigInteger.valueOf(((pipeline.name + resource).hashCode().toLong() and 0xffffff) * 1000 + i))
+            ResourceVersion(sha, repo.branch, now.minus(java.time.Duration.ofHours(3L * i + 1)), repo.repo)
+        }, now)
+    }
+
     override suspend fun builds(job: JobKey, limit: Int): CiResult<List<BuildSummary>> {
         gate()?.let { return it }
         val now = clock()

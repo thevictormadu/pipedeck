@@ -13,6 +13,10 @@ class ProjectSettings : PersistentStateComponent<ProjectSettings.State> {
         var demoSeeded: Boolean = false
         /** Pipeline group key to the branch it builds (blank when unknown); user-approved, never inferred. */
         var linkedPipelines: MutableMap<String, String> = mutableMapOf()
+        /** Pipeline group key to the Git root path it builds (absent = the only root). */
+        var linkedRoots: MutableMap<String, String> = mutableMapOf()
+        /** Pipeline group key to the Concourse Git resource that fetches this project's code. */
+        var linkedResources: MutableMap<String, String> = mutableMapOf()
     }
 
     private var state = State()

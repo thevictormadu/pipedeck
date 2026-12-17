@@ -24,6 +24,33 @@ class RepoTest {
         }
     }
 
+    @Test fun commitWebUrlsGiveTheRepository() {
+        val id = RepoId("git.example.com", "acme/app")
+        assertEquals(id, RepoUrls.fromCommitUrl("https://git.example.com/acme/app/commit/$a"))
+        assertEquals(id, RepoUrls.fromCommitUrl("https://git.example.com/acme/app/-/commit/$a?view=parallel"))
+        assertEquals(id, RepoUrls.fromCommitUrl("https://git.example.com/acme/app/commits/${a.take(12)}"))
+        assertNull(RepoUrls.fromCommitUrl("https://git.example.com/acme/app/tree/main"))
+    }
+
+    @Test fun bindingSuggestionsOnlyWhenUnambiguous() {
+        val app = RepoId("git.example.com", "acme/app")
+        val fork = RepoId("git.example.com", "me/app")
+        fun root(path: String, vararg ids: RepoId) = RepoState(path, path, "main", a, remotes = ids.map { RepoRemote("origin", it) })
+        fun res(name: String, repo: RepoId?) = GitResource(name, repo, "main")
+        val s = dev.pipedeck.application.correlation.BindingSuggestions
+        // Repository match picks the resource and the single matching root.
+        assertEquals("src" to "/p/app", s.suggest(listOf(res("tasks", RepoId("git.example.com", "acme/tasks")), res("src", app)), listOf(root("/p/app", app), root("/p/lib")))!!.let { it.resource to it.rootPath })
+        // Two roots with the same remote: resource suggested, root left for the user.
+        assertEquals("", s.suggest(listOf(res("src", app)), listOf(root("/p/a", app), root("/p/b", app)))!!.rootPath)
+        // A fork is a different repository; two candidates or two unknowns are ambiguous.
+        assertNull(s.suggest(listOf(res("src", app)), listOf(root("/p/app", fork))))
+        assertNull(s.suggest(listOf(res("a", app), res("b", app)), listOf(root("/p/app", app))))
+        assertNull(s.suggest(listOf(res("a", null), res("b", null)), listOf(root("/p/app", app))))
+        // The only Git resource, repository unknown, is a weaker but still safe suggestion.
+        assertEquals("only", s.suggest(listOf(res("only", null)), listOf(root("/p/app", app)))!!.resource)
+        assertNull(s.suggest(emptyList(), listOf(root("/p/app", app))))
+    }
+
     @Test fun localPathsAndForksAreNotTheSameRepo() {
         for (local in listOf("/Users/me/repo", "file:///Users/me/repo.git", "C:\\work\\repo", "C:/work/repo", "../repo", "", "  ")) {
             assertNull(local, RepoUrls.normalize(local))

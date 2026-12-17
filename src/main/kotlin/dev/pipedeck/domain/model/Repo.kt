@@ -31,6 +31,14 @@ object RepoUrls {
         return RepoId(host, cleanPath)
     }
 
+    private val COMMIT_SUFFIX = Regex("""/(?:-/)?commits?/[0-9a-fA-F]{7,40}/?$""")
+
+    /** Repository of a web commit link such as `https://host/org/repo/commit/SHA` (GitHub, GitLab `/-/commit/`, Bitbucket `/commits/`). */
+    fun fromCommitUrl(raw: String): RepoId? {
+        val m = COMMIT_SUFFIX.find(raw.trim().substringBefore('?').substringBefore('#')) ?: return null
+        return normalize(raw.trim().substring(0, m.range.first))
+    }
+
     private fun hostOf(authority: String): String =
         authority.substringAfterLast('@').substringBefore(':').lowercase().removePrefix("www.")
 }
@@ -106,3 +114,9 @@ object RepoChanges {
         return out
     }
 }
+
+/** A Git resource of a pipeline; [repo] and [branch] come from its newest version's metadata when Concourse reports them. */
+data class GitResource(val name: String, val repo: RepoId?, val branch: String?)
+
+/** A version Concourse has detected for a Git resource (newest first). [revision] is the full commit SHA. */
+data class ResourceVersion(val revision: String, val branch: String?, val authorDate: java.time.Instant?, val repo: RepoId?)

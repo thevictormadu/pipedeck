@@ -28,7 +28,7 @@ class FakeFlyTest {
     @Before fun setUp() {
         assumeFalse("fake fly is a shell script", System.getProperty("os.name").startsWith("Windows"))
         dir = Files.createTempDirectory("pipedeck-fakefly")
-        listOf("targets.txt", "userinfo.json", "pipelines.json", "builds.json", "jobs.json").forEach {
+        listOf("targets.txt", "userinfo.json", "pipelines.json", "builds.json", "jobs.json", "resources.json", "resource-versions.json").forEach {
             Files.writeString(dir.resolve(it), javaClass.getResource("/fly/8.3/$it")!!.readText())
         }
         fly = dir.resolve("fly")
@@ -51,6 +51,8 @@ class FakeFlyTest {
             |      huge) head -c 9000000 /dev/zero | tr '\0' ' ';;
             |      *) cat "${'$'}D/pipelines.json";;
             |    esac;;
+            |  *" resources "*) cat "${'$'}D/resources.json";;
+            |  *" resource-versions "*) case "$*" in *'/app-source '*) cat "${'$'}D/resource-versions.json";; *) echo '[]';; esac;;
             |  *" builds "*) cat "${'$'}D/builds.json";;
             |  *" jobs "*) case "$*" in *'checkout-api/phase:"ci" '*) cat "${'$'}D/jobs.json";; *) echo '[]';; esac;;
             |  *" watch "*) case "${'$'}MODE" in
@@ -115,6 +117,25 @@ class FakeFlyTest {
     }
 
     private fun failure(m: String): CiResult.Failure<*> = runBlocking { mode(m); provider().pipelines() as CiResult.Failure }
+
+    @Test fun gitResourcesComeFromReadOnlyResourceCommands() = runBlocking {
+        mode("ok")
+        val p = provider()
+        val pipeline = (p.pipelines() as CiResult.Success).data.first { it.key.name == "checkout-api" && it.key.instanceVars.size == 1 }.key
+        val res = (p.gitResources(pipeline) as CiResult.Success).data
+        assertEquals(listOf("app-source", "ci-tasks"), res.map { it.name })
+        assertEquals(GitResource("app-source", RepoId("git.example.com", "payments/checkout-api"), "main"), res[0])
+        assertEquals(GitResource("ci-tasks", null, null), res[1])
+        val versions = (p.resourceVersions(pipeline, "app-source", 2) as CiResult.Success).data
+        assertEquals(listOf("1".repeat(40), "2".repeat(40)), versions.map { it.revision })
+        assertEquals(Instant.parse("2025-12-16T15:50:00Z"), versions[0].authorDate)
+        assertNull(versions[1].branch)
+        val rv = calls().filter { "resource-versions" in it }
+        assertTrue(rv.toString(), rv.isNotEmpty() && rv.all { "-r checkout-api/phase:\"ci\"/" in it && "--json" in it })
+        // Same team scoping as the pipeline listing.
+        val teamArgs = calls().first { " pipelines " in " $it " }.substringAfter("--json").trim()
+        assertTrue(calls().filter { "resource" in it }.all { it.trim().endsWith(teamArgs) })
+    }
 
     @Test fun healthyListingAndLogs() = runBlocking {
         mode("ok")

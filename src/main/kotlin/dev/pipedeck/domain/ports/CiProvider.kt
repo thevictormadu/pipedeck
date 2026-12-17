@@ -34,6 +34,14 @@ interface CiProvider {
     } ?: CiResult.Failure(FailureReason.UNKNOWN, "This pipeline is no longer listed.")
 
     suspend fun builds(job: JobKey, limit: Int): CiResult<List<BuildSummary>>
+
+    /** Git resources of a pipeline (names only from the pipeline; repository and branch from version metadata). */
+    suspend fun gitResources(pipeline: PipelineKey): CiResult<List<GitResource>> =
+        CiResult.Failure(FailureReason.UNKNOWN, "$displayName does not list resources.")
+
+    /** Versions Concourse has detected for [resource], newest first. */
+    suspend fun resourceVersions(pipeline: PipelineKey, resource: String, limit: Int): CiResult<List<ResourceVersion>> =
+        CiResult.Failure(FailureReason.UNKNOWN, "$displayName does not list resource versions.")
     suspend fun steps(build: BuildKey): StepsResult
     fun logs(build: BuildKey): LogStreamInfo
 }

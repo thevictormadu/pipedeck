@@ -61,3 +61,8 @@ The plan and events API would give exact per-step status and logs, but `fly curl
 - The only **exact** commit fact is "Concourse has detected commit X on resource R", from read-only `fly resource-versions -r P/R --json` (to be added to the allowlist with `resources`).
 - Builds of linked jobs after detection are shown as **possibly related** (timing + branch), never "your commit built/failed".
 - "My Commit" filter and "Your changes built" notifications (spec §7) are therefore not offered; "My Branch" and "My Project" remain. Revisit if an approved exact source appears.
+
+## 50. Pipeline bindings: Git resource and Git root, suggested only when unambiguous (PD-051)
+- A linked pipeline (all instances, by group key) stores the branch it builds, the Concourse Git resource that fetches this project's code and, in multi-root projects, the Git root (`ProjectSettings` `linkedPipelines` / `linkedResources` / `linkedRoots`). Unlinking clears all three.
+- Git resources come from read-only `fly resources -p P --json` (type `git` only) plus the newest `fly resource-versions -r P/R -c 1 --json`, whose metadata `url` (commit web URL) gives the repository. Fly does not return the resource's `source.uri`. Both commands were added to the allowlist.
+- The link dialog prefills a resource only when exactly one resource's repository is a remote of a project root (forks/mirrors never match) or the pipeline has a single Git resource with no repository reported; the root only when one root matches. Prefills are marked "suggested" and saved only with Save. Remotes are shown normalised (host/path), never raw URLs.

@@ -1,0 +1,5 @@
+[
+  {"name":"app-source","pipeline_id":11,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci"},"team_name":"payments","type":"git","last_checked":1765900800,"icon":"github"},
+  {"name":"ci-tasks","pipeline_id":11,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci"},"team_name":"payments","type":"git","last_checked":1765900800},
+  {"name":"lock","pipeline_id":11,"pipeline_name":"checkout-api","pipeline_instance_vars":{"phase":"ci"},"team_name":"payments","type":"pool","last_checked":1765900800}
+]

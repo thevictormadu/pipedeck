@@ -76,6 +76,27 @@ object FlyJson {
         )
     }
 
+    /** `fly resources --json`: name and type only (the API does not include resource source/config). */
+    fun resources(json: String): Parsed<Pair<String, String>>? = array(json) { o -> o.str("name")!! to o.str("type").orEmpty() }
+
+    /** `fly resource-versions --json` for a Git resource: `version.ref` plus selected metadata (branch, author_date, url). */
+    fun gitVersions(json: String): Parsed<dev.pipedeck.domain.model.ResourceVersion>? = array(json) { o ->
+        val ref = o.obj("version")!!.str("ref")!!
+        val meta = (o.get("metadata")?.takeIf { it.isJsonArray }?.asJsonArray ?: com.google.gson.JsonArray())
+            .mapNotNull { m -> m.asJsonObject.let { mo -> mo.str("name")?.let { n -> n to mo.str("value").orEmpty() } } }.toMap()
+        dev.pipedeck.domain.model.ResourceVersion(
+            revision = ref,
+            branch = meta["branch"]?.takeIf { it.isNotBlank() },
+            authorDate = meta["author_date"]?.let { gitDate(it) },
+            repo = meta["url"]?.let { dev.pipedeck.domain.model.RepoUrls.fromCommitUrl(it) },
+        )
+    }
+
+    /** Git resource dates look like `2026-12-17 10:20:30 +0000`. */
+    private fun gitDate(s: String): Instant? = runCatching {
+        java.time.OffsetDateTime.parse(s.trim(), java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss Z")).toInstant()
+    }.getOrNull() ?: runCatching { Instant.parse(s.trim()) }.getOrNull()
+
     private fun build(o: JsonObject) = FlyBuild(
         id = o.long("id")!!,
         number = o.str("name")!!,

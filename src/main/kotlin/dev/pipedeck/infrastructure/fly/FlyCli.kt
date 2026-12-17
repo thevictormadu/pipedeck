@@ -68,7 +68,7 @@ class FlyCli(private val runner: CommandRunner, private val pathOverride: () -> 
  * in curl's process arguments (decision 47). Checked before any process starts.
  */
 internal object ReadOnly {
-    val SUBCOMMANDS = setOf("targets", "userinfo", "pipelines", "builds", "jobs", "watch")
+    val SUBCOMMANDS = setOf("targets", "userinfo", "pipelines", "builds", "jobs", "watch", "resources", "resource-versions")
 
     fun subcommand(args: List<String>): String? {
         var i = 0

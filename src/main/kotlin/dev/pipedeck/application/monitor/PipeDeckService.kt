@@ -294,12 +294,21 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     fun isLinked(groupKey: String) = groupKey in prefs.state.linkedPipelines
 
     fun setLinked(groupKey: String, linked: Boolean) {
-        if (linked) prefs.state.linkedPipelines.putIfAbsent(groupKey, "") else prefs.state.linkedPipelines.remove(groupKey)
+        if (linked) prefs.state.linkedPipelines.putIfAbsent(groupKey, "")
+        else { prefs.state.linkedPipelines.remove(groupKey); prefs.state.linkedRoots.remove(groupKey); prefs.state.linkedResources.remove(groupKey) }
         update { it }
     }
 
-    fun setLinks(links: Map<String, String>) {
-        prefs.state.linkedPipelines = links.toMutableMap()
+    fun bindings(): Map<String, dev.pipedeck.application.correlation.PipelineBinding> = prefs.state.let { s ->
+        s.linkedPipelines.mapValues { (k, branch) ->
+            dev.pipedeck.application.correlation.PipelineBinding(branch, s.linkedRoots[k].orEmpty(), s.linkedResources[k].orEmpty())
+        }
+    }
+
+    fun setBindings(bindings: Map<String, dev.pipedeck.application.correlation.PipelineBinding>) {
+        prefs.state.linkedPipelines = bindings.mapValues { it.value.branch }.toMutableMap()
+        prefs.state.linkedRoots = bindings.filterValues { it.rootPath.isNotBlank() }.mapValues { it.value.rootPath }.toMutableMap()
+        prefs.state.linkedResources = bindings.filterValues { it.resource.isNotBlank() }.mapValues { it.value.resource }.toMutableMap()
         update { it }
     }
 

@@ -82,3 +82,11 @@ Findings:
 - **Sensitive fields:** `initialize-task`/`start-task` carry the task `config` (params can hold values), and other events name workers and volumes. PipeDeck must parse only origin, time, status, exit code, error message and log payload, and never store or display the rest.
 - **Token exposure:** `fly curl` runs the system `curl` with `Authorization: Bearer …` in its arguments (verified by presence, value not printed). While it runs, the token is visible to anything that can list processes. On a single-user Mac that is the same user who can already read `~/.flyrc`. On shared machines, other users can see it. `fly watch` does not expose it.
 - Sanitised fixtures: `plan-failed.json`, `plan-errored.json`, `events-failed.txt`, `events-errored.txt` (synthetic names and IDs, relative times, 3 synthetic log lines per step, no configs, workers or versions).
+
+## Git resources (PD-051, Fly 8.3.1 / server 8.3.4)
+| Request | Result |
+|---|---|
+| `fly -t T resources -p P [--team T] --json` | Keys `build, icon, last_checked, name, pipeline_id, pipeline_instance_vars, pipeline_name, team_name, type`. **No `source` (no repository URL).** |
+| `fly -t T resource-versions -r P/R -c N [--team T] --json` | ~0.6 s. `id, enabled, version{ref}` (full 40-char SHA for `git`), `metadata[{name,value}]`: `commit, author, author_date` (`yyyy-MM-dd HH:mm:ss Z`), `branch, message, tags, url` (commit web URL). **No detection timestamp.** |
+
+The repository is derived from the metadata `url`; only metadata names PipeDeck needs (branch, author_date, url) are read, never messages or authors.

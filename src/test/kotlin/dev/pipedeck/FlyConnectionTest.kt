@@ -50,7 +50,7 @@ class FlyConnectionTest {
             assertTrue("$args", r is FlyCall.Failed && "read-only" in r.failure.message)
         }
         assertTrue(runner.calls.isEmpty())
-        assertEquals(setOf("targets", "userinfo", "pipelines", "builds", "jobs", "watch"), ReadOnly.SUBCOMMANDS)
+        assertEquals(setOf("targets", "userinfo", "pipelines", "builds", "jobs", "watch", "resources", "resource-versions"), ReadOnly.SUBCOMMANDS)
         assertTrue(ReadOnly.allows(listOf("-t", "pipelines", "builds", "--json")))
         assertTrue(cli.version() is FlyCall.Ok)
     }

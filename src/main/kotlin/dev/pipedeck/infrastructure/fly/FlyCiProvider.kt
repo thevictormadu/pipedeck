@@ -102,6 +102,30 @@ class FlyCiProvider(
         )
     }
 
+    override suspend fun gitResources(pipeline: PipelineKey): CiResult<List<GitResource>> {
+        val sc = scope ?: return CiResult.Failure(FailureReason.UNKNOWN, "Not connected yet.")
+        val args = listOf("-t", sc.target.name, "resources", "-p", FlyRefs.pipeline(pipeline), "--json") + sc.teamFlag(pipeline.team)
+        val names = when (val r = cli.call(args, sc.target.name) { FlyJson.resources(it) }) {
+            is FlyCall.Failed -> return r.failure.toResult()
+            is FlyCall.Ok -> r.value.items.filter { (_, type) -> type == "git" }.map { it.first }.sorted()
+        }
+        // The newest version tells which repository and branch each resource tracks; a failure only loses that hint.
+        val resources = coroutineScope {
+            names.map { n -> async { (resourceVersions(pipeline, n, 1) as? CiResult.Success)?.data?.firstOrNull().let { GitResource(n, it?.repo, it?.branch) } } }.awaitAll()
+        }
+        return CiResult.Success(resources, clock())
+    }
+
+    override suspend fun resourceVersions(pipeline: PipelineKey, resource: String, limit: Int): CiResult<List<ResourceVersion>> {
+        val sc = scope ?: return CiResult.Failure(FailureReason.UNKNOWN, "Not connected yet.")
+        val args = listOf("-t", sc.target.name, "resource-versions", "-r", FlyRefs.pipeline(pipeline) + "/" + resource, "-c", limit.toString(), "--json") +
+            sc.teamFlag(pipeline.team)
+        return when (val r = cli.call(args, sc.target.name) { FlyJson.gitVersions(it) }) {
+            is FlyCall.Failed -> r.failure.toResult()
+            is FlyCall.Ok -> CiResult.Success(r.value.items, clock())
+        }
+    }
+
     override suspend fun builds(job: JobKey, limit: Int): CiResult<List<BuildSummary>> {
         val sc = scope ?: return CiResult.Failure(FailureReason.UNKNOWN, "Not connected yet.")
         val args = listOf("-t", sc.target.name, "builds", "-j", FlyRefs.job(job), "-c", limit.toString(), "--json") +
