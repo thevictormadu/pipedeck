@@ -54,6 +54,8 @@ class PipeDeckToolWindowFactory : ToolWindowFactory, DumbAware {
         toolWindow.setTitleActions(titleActions)
         toolWindow.setAdditionalGearActions(com.intellij.openapi.actionSystem.DefaultActionGroup(
             action("Link Pipelines to This Project…", "Choose which pipelines belong to this project") { home.pipelines.openLinkDialog() },
+            action("Find Pipelines That Build This Project", "Check every visible pipeline's Git resources for this project's repository", null,
+                enabled = { !service.discovery.state.running }) { service.scanAllForProject(fresh = true) },
             action("Mark Shown Pipelines as Read", "Mark every pipeline in the current list as read", null,
                 enabled = { home.pipelines.unreadShown > 0 }) { home.pipelines.markShownRead() },
         ))

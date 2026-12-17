@@ -117,9 +117,10 @@ class ProjectDiscovery(
         run(DiscoveryPhase.CHECKING, keys, groups, roots, repos)
     }
 
-    @Synchronized fun full(groups: Map<String, Group>, roots: List<RepoState>, exclude: Set<String>) {
+    @Synchronized fun full(groups: Map<String, Group>, roots: List<RepoState>, exclude: Set<String>, fresh: Boolean = false) {
         if (state.running) return
         val repos = roots.flatMap { it.repoIds }.distinct().takeIf { it.isNotEmpty() } ?: return
+        if (fresh) { checked.clear(); state = state.copy(found = emptyList()) }
         run(DiscoveryPhase.SCANNING, groups.keys.filter { it !in exclude && it !in checked }.sorted(), groups, roots, repos)
     }
 

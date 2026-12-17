@@ -82,11 +82,12 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private val teamChip = FilterChip<String>("Team", emptyList(), { it }, null, { filter = filter.copy(team = it); refresh() })
     private var multiTeam = false
     private val rangeChip = FilterChip("Updated", TimeRange.values().toList(), { it.label }, TimeRange.ANY, { filter = filter.copy(range = it ?: TimeRange.ANY); refresh() })
-    private val chips = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply { isOpaque = false }
+    // Wraps (and grows taller) when even the always-shown filters don't fit a narrow tool window.
+    private val chips = JPanel(WrapLayout(FlowLayout.LEFT, 0, 0)).apply { isOpaque = false }
     private var hiddenChips: List<FilterChip<*>> = emptyList()
     private val moreChip = OverflowChip { hiddenChips }
     private val viewToolbar = com.intellij.openapi.actionSystem.ActionManager.getInstance()
-        .createActionToolbar("PipeDeckViewOptions", DefaultActionGroup(viewOptions()), true).apply {
+        .createActionToolbar("PipeDeckViewOptions", DefaultActionGroup(linkPipelinesAction(), viewOptions()), true).apply {
             component.isOpaque = false
             component.border = JBUI.Borders.empty()
             setMinimumButtonSize(JBUI.size(20, 20))
@@ -98,7 +99,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         isOpaque = false
         add(chips, BorderLayout.CENTER); add(status, BorderLayout.EAST)
         addComponentListener(object : java.awt.event.ComponentAdapter() {
-            override fun componentResized(e: java.awt.event.ComponentEvent) = layoutChips()
+            override fun componentResized(e: java.awt.event.ComponentEvent) { layoutChips(); chips.revalidate() }
         })
     }
     private var shown: List<Row> = emptyList()
@@ -129,6 +130,15 @@ class PipelinesPanel(private val project: Project) : Disposable {
         service.addListener(this) { refresh() }
         refresh()
         ticker.start()
+    }
+
+    /** Shown in "This project" so linking more (or fewer) pipelines is always one click away. */
+    private fun linkPipelinesAction() = object : com.intellij.openapi.project.DumbAwareAction(
+        "Link Pipelines…", "Choose which pipelines belong to this project", AllIcons.General.Add,
+    ) {
+        override fun getActionUpdateThread() = com.intellij.openapi.actionSystem.ActionUpdateThread.EDT
+        override fun update(e: com.intellij.openapi.actionSystem.AnActionEvent) { e.presentation.isVisible = filter.scope == PipelineScope.PROJECT }
+        override fun actionPerformed(e: com.intellij.openapi.actionSystem.AnActionEvent) = openLinkDialog()
     }
 
     /** Sort and grouping are set-once view settings, so they live in one popup rather than as chips. */
@@ -397,14 +407,16 @@ class PipelinesPanel(private val project: Project) : Disposable {
         list.replace(rows) { it.id }
 
         demoTag.isVisible = service.isDemo
-        count.text = (if (shown.size == state.pipelines.size) "${shown.size}" else "${shown.size} of ${state.pipelines.size}") +
+        val matching = shown.size + hidden
+        count.text = (if (matching == state.pipelines.size) "$matching" else "$matching of ${state.pipelines.size}") +
             if (unread.isNotEmpty()) " · ${unread.size} unread" else ""
         count.toolTipText = listOfNotNull(
-            "Showing ${shown.size} of ${state.pipelines.size} pipelines",
+            "$matching of ${state.pipelines.size} pipelines match",
             if (hidden > 0) "$hidden in collapsed groups" else null,
             if (unread.isNotEmpty()) "${unread.size} unread" else null,
             "Sorted by ${filter.sort.label.lowercase()}, grouped by ${grouping.label.lowercase()}",
         ).joinToString(" · ")
+        viewToolbar.updateActionsAsync()
         layoutChips()
         list.emptyText.text = when {
             state.lastSuccess == null && state.failure == null -> "Loading…"

@@ -327,8 +327,11 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     /** Verified suggestions not yet linked or dismissed. */
     fun discoverySuggestions() = discoveryExcluded().let { ex -> discovery.state.found.filter { it.groupKey !in ex } }
 
-    fun scanAllForProject() =
-        discovery.full(discoveryGroups(), dev.pipedeck.infrastructure.vcs.ProjectBranches.states(project), discoveryExcluded())
+    /** [fresh]: re-check pipelines checked before and show dismissed ones again (explicit menu request). */
+    fun scanAllForProject(fresh: Boolean = false) {
+        if (fresh) prefs.state.dismissedDiscoveries.clear()
+        discovery.full(discoveryGroups(), dev.pipedeck.infrastructure.vcs.ProjectBranches.states(project), discoveryExcluded(), fresh)
+    }
 
     fun linkDiscovered(found: List<dev.pipedeck.application.correlation.DiscoveredLink>) =
         setBindings(bindings() + found.associate { it.groupKey to dev.pipedeck.application.correlation.PipelineBinding(it.branch, it.rootPath, it.resource) })
