@@ -86,6 +86,9 @@ class PipelineDetailPanel(
     private val logsButton = JButton("View Logs", AllIcons.Debugger.Console).apply { addActionListener { viewLogs() } }
     private val jumpLink = ActionLink("Jump to failed step") { jumpToFailed() }
     private val copyLink = InplaceButton(com.intellij.openapi.ui.popup.IconButton("Copy build ID", AllIcons.Actions.Copy)) { copyBuildId() }
+    private val webLink = InplaceButton(com.intellij.openapi.ui.popup.IconButton("Open build in browser", AllIcons.General.Web)) {
+        currentBuild()?.let { b -> service.webUrl(b.key)?.let { com.intellij.ide.BrowserUtil.browse(it) } }
+    }
     private val capabilityNote = JBLabel().apply { font = smallFont(); foreground = UIUtil.getContextHelpForeground(); icon = AllIcons.General.Information }
     private val buildsList = RowList(CollectionListModel<BuildSummary>(), ::describeBuild, { "#${it.key.number}" }, { pickBuild(it) }, { null }, { openLogs(it) })
         .apply { accessibleContext.accessibleName = "Recent builds"; emptyText.text = "No builds" }
@@ -153,6 +156,7 @@ class PipelineDetailPanel(
                 }
             })
             add(action("Refresh", "Refresh this pipeline now", AllIcons.Actions.Refresh) { service.refreshNow(); reloadHistory(keepSelection = true) })
+            add(browserAction("Open Pipeline in Browser") { service.webUrl(key) })
             add(action("Copy Pipeline Name", null, AllIcons.Actions.Copy) { CopyPasteManager.getInstance().setContents(StringSelection(key.displayName)) })
         }
         val toolbar = ActionManager.getInstance().createActionToolbar("PipeDeckDetail", group, true).apply {
@@ -209,7 +213,7 @@ class PipelineDetailPanel(
         val actions = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.X_AXIS)
             isOpaque = false
-            add(logsButton); add(Box.createHorizontalStrut(JBUI.scale(12))); add(jumpLink); add(Box.createHorizontalStrut(JBUI.scale(10))); add(copyLink)
+            add(logsButton); add(Box.createHorizontalStrut(JBUI.scale(12))); add(jumpLink); add(Box.createHorizontalStrut(JBUI.scale(10))); add(copyLink); add(Box.createHorizontalStrut(JBUI.scale(6))); add(webLink)
             add(Box.createHorizontalGlue())
         }
         val top = JPanel().apply {
@@ -416,6 +420,7 @@ class PipelineDetailPanel(
         val j = r.job ?: return null
         return DefaultActionGroup().apply {
             j.latest?.let { b -> add(action("View Latest Logs", null, AllIcons.Debugger.Console) { PipeDeckNavigator.getInstance(project).openLogs(b.key) }) }
+            add(browserAction("Open Job in Browser") { service.webUrl(j.key) })
             add(action("Copy Job Name", null, AllIcons.Actions.Copy) { CopyPasteManager.getInstance().setContents(StringSelection(j.key.name)) })
         }
     }
@@ -463,6 +468,7 @@ class PipelineDetailPanel(
 
     private fun setActionsVisible(v: Boolean) {
         logsButton.isVisible = v; copyLink.isVisible = v
+        webLink.isVisible = v && service.webUrl(key) != null
         if (!v) jumpLink.isVisible = false
     }
 

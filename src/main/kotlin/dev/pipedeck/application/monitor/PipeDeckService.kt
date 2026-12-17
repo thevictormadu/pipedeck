@@ -75,6 +75,11 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     private val fly = FlyCiProvider(flyCli, FlyConnection(flyCli), { settings.state.flyTarget }, { settings.state.flyTeam })
 
     val isDemo: Boolean get() = settings.state.dataSource == DataSource.DEMO
+
+    /** Web UI links; null when the provider has no verified route for it (always in demo mode). */
+    fun webUrl(key: PipelineKey): String? = if (isDemo) null else dev.pipedeck.infrastructure.fly.ConcourseLinks.pipeline(key)
+    fun webUrl(key: dev.pipedeck.domain.model.JobKey): String? = if (isDemo) null else dev.pipedeck.infrastructure.fly.ConcourseLinks.job(key)
+    fun webUrl(key: dev.pipedeck.domain.model.BuildKey): String? = if (isDemo) null else dev.pipedeck.infrastructure.fly.ConcourseLinks.build(key)
     val provider: CiProvider get() = if (isDemo) fake else fly
 
     @Volatile

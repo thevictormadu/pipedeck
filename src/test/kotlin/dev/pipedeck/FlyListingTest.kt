@@ -28,6 +28,22 @@ class FlyListingTest {
     private fun feed() = FlyJson.builds(fixture("builds.json"))!!.items
     private fun jobs() = FlyJson.jobs(fixture("jobs.json"))!!.items
 
+    @Test fun concourseLinksUseTheVerifiedRouteAndNeverGuess() {
+        val server = "https://prod.runway.example"
+        val p = PipelineKey("concourse", server, "cp-olympus", "1", "argus_argus-consumer", mapOf("phase" to JsonScalar.Str("et")))
+        val b = BuildKey(JobKey(p, "extended_tests"), "9001", "310")
+        // As printed by Concourse in the build log.
+        assertEquals("$server/teams/cp-olympus/pipelines/argus_argus-consumer/jobs/extended_tests/builds/310?vars.phase=%22et%22", ConcourseLinks.build(b))
+        assertEquals("$server/teams/cp-olympus/pipelines/argus_argus-consumer?vars.phase=%22et%22", ConcourseLinks.pipeline(p))
+        val multi = p.copy(instanceVars = mapOf("pr" to JsonScalar.Num("12"), "phase" to JsonScalar.Str("ci x")))
+        assertEquals("$server/teams/cp-olympus/pipelines/argus_argus-consumer?vars.phase=%22ci%20x%22&vars.pr=12", ConcourseLinks.pipeline(multi))
+        assertEquals("$server/teams/cp-olympus/pipelines/plain/jobs/a%2Fb", ConcourseLinks.job(JobKey(p.copy(name = "plain", instanceVars = emptyMap()), "a/b")))
+        assertNull("demo", ConcourseLinks.pipeline(p.copy(provider = "demo")))
+        assertNull("no web server", ConcourseLinks.pipeline(p.copy(serverIdentity = "demo-server-1")))
+        assertNull("dotted var = nested path", ConcourseLinks.pipeline(p.copy(instanceVars = mapOf("a.b" to JsonScalar.Str("x")))))
+        assertNull("nested value", ConcourseLinks.pipeline(p.copy(instanceVars = mapOf("cfg" to JsonScalar.Str("{\"a\":1}")))))
+    }
+
     @Test fun parsersKeepTypesAndRejectUnknownShapes() {
         val p = pipelines()
         assertEquals(4, p.size)

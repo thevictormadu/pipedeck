@@ -37,6 +37,7 @@ import dev.pipedeck.ui.common.RowColors
 import dev.pipedeck.ui.common.StatusUi
 import dev.pipedeck.ui.common.TagStrip
 import dev.pipedeck.ui.common.action
+import dev.pipedeck.ui.common.browserAction
 import dev.pipedeck.ui.common.instanceChips
 import dev.pipedeck.ui.common.smallFont
 import dev.pipedeck.ui.common.statusBadge
@@ -148,6 +149,7 @@ class LogEditorPanel(
                 enabled = { session.state == LogState.STOPPED || session.state == LogState.DISCONNECTED }) { session.reconnect() })
             add(action("Clear Displayed Log", "Clears only what is shown here; remote logs are unaffected", AllIcons.Actions.GC) { session.clearDisplay() })
             add(action("Save Displayed Log…", "Save the retained lines to a local file", AllIcons.Actions.MenuSaveall) { save() })
+            add(browserAction("Open Build in Browser") { service.webUrl(build) })
         }
         val toolbar = ActionManager.getInstance().createActionToolbar("PipeDeckLog", toolbarGroup, true)
         toolbar.targetComponent = editor.contentComponent

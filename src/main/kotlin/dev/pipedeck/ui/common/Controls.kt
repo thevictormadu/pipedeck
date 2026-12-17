@@ -77,4 +77,10 @@ fun action(
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
     }
 
+/** Opens [url] in the browser; hidden when there is no verified link. */
+fun browserAction(text: String, description: String? = null, url: () -> String?): AnAction =
+    action(text, description ?: "Open in the CI web UI", com.intellij.icons.AllIcons.General.Web, visible = { url() != null }) {
+        url()?.let { com.intellij.ide.BrowserUtil.browse(it) }
+    }
+
 fun wrappedLabel(text: String): JBLabel = JBLabel(text).apply { setAllowAutoWrapping(true); setCopyable(true) }

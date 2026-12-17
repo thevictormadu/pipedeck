@@ -434,6 +434,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         add(action(if (service.isFavourite(v.key)) "Remove Pipeline from Favourites" else "Add Pipeline to Favourites") { togglePin(r) })
         add(action(if (service.isSubscribed(v.key)) "Unsubscribe" else "Subscribe") { service.toggleSubscribed(v.key) })
         add(linkAction(PipelinePresentation.pipelineGroupKey(v)))
+        add(browserAction("Open in Browser") { service.webUrl(v.key) })
         add(action("Copy Pipeline Name") { CopyPasteManager.getInstance().setContents(StringSelection(v.key.displayName)) })
     }
 
