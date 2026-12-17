@@ -111,7 +111,7 @@ class FlyCiProvider(
     }
 
     override suspend fun steps(build: BuildKey): StepsResult =
-        StepsResult.Unsupported("Fly does not report structured steps; use the full build log.")
+        StepsResult.Unsupported("Fly does not report structured steps")
 
     /**
      * The whole log of a build via `fly watch -b ID` (replayed from the start, then followed while it runs). Mode is

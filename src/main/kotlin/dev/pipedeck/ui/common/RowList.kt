@@ -25,10 +25,12 @@ import javax.swing.*
 object RowColors {
     val success = JBColor(0x369650, 0x5FAD65)
     val failure = JBColor(0xDB3B4B, 0xDB5860)
-    val running = JBColor(0x3574F0, 0x548AF7)
+    /** Concourse colours: started is amber, pending (queued, not started) is grey. */
+    val running = JBColor(0xC99A06, 0xF1C40F)
+    val pending = JBColor(0x9B9B9B, 0x9B9B9B)
     val neutral = JBColor(0x8C8C8C, 0x8C8C8C)
     val warning = JBColor(0xC27D04, 0xE0A030)
-    val unread: Color get() = JBColor.namedColor("Component.focusColor", running)
+    val unread: Color get() = JBColor.namedColor("Component.focusColor", JBColor(0x3574F0, 0x548AF7))
     val guide: Color get() = JBColor.namedColor("PipeDeck.groupGuide", JBColor(0xC9CCD6, 0x4E5157))
     val separator: Color get() = JBColor.namedColor("Borders.color", JBColor(0xEBECF0, 0x393B40))
     val hover: Color get() = JBUI.CurrentTheme.List.Hover.background(true)
@@ -36,7 +38,8 @@ object RowColors {
 
 fun statusTint(s: BuildStatus): Color = when (s) {
     BuildStatus.FAILED, BuildStatus.ERRORED -> RowColors.failure
-    BuildStatus.RUNNING, BuildStatus.PENDING -> RowColors.running
+    BuildStatus.RUNNING -> RowColors.running
+    BuildStatus.PENDING -> RowColors.pending
     BuildStatus.SUCCEEDED -> RowColors.success
     else -> RowColors.neutral
 }
@@ -211,8 +214,9 @@ private class TitleComponent : JComponent() {
 }
 
 /**
- * One mark per job, shaped by status so it is readable without colour: filled dot = succeeded, cross = failed or
- * errored, ring = running or pending, hollow square = aborted, dash = unknown or never run.
+ * One mark per job in Concourse colours: filled dot = succeeded (green) or failed/errored (red), ring = running
+ * (amber) or pending (grey), hollow square = aborted, dash = unknown or never run. Row text and tooltips carry the
+ * status for readers who can't tell the colours apart.
  */
 private class JobDotsComponent : JComponent() {
     private var states: List<BuildStatus?> = emptyList()
@@ -236,12 +240,9 @@ private class JobDotsComponent : JComponent() {
                 val x = i * step
                 when (st) {
                     BuildStatus.SUCCEEDED -> { g2.color = RowColors.success; g2.fillOval(x, y, d, d) }
-                    BuildStatus.FAILED, BuildStatus.ERRORED -> {
-                        g2.color = RowColors.failure
-                        val p = JBUI.scale(1)
-                        g2.drawLine(x + p, y + p, x + d - p, y + d - p); g2.drawLine(x + d - p, y + p, x + p, y + d - p)
-                    }
-                    BuildStatus.RUNNING, BuildStatus.PENDING -> { g2.color = RowColors.running; g2.drawOval(x + 1, y + 1, d - 2, d - 2) }
+                    BuildStatus.FAILED, BuildStatus.ERRORED -> { g2.color = RowColors.failure; g2.fillOval(x, y, d, d) }
+                    BuildStatus.RUNNING -> { g2.color = RowColors.running; g2.drawOval(x + 1, y + 1, d - 2, d - 2) }
+                    BuildStatus.PENDING -> { g2.color = RowColors.pending; g2.drawOval(x + 1, y + 1, d - 2, d - 2) }
                     BuildStatus.ABORTED -> { g2.color = RowColors.neutral; g2.drawRect(x + 1, y + 1, d - 2, d - 2) }
                     BuildStatus.UNKNOWN, null -> { g2.color = RowColors.neutral; g2.drawLine(x + 1, y + d / 2, x + d - 1, y + d / 2) }
                 }

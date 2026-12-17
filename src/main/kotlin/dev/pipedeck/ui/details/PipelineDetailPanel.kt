@@ -638,7 +638,7 @@ class PipelineDetailPanel(
                 if (my != stepsToken || job != selectedJob || pinnedBuildId != b.key.id) return@withContext
                 when (r) {
                     is StepsResult.Available -> showSteps(b, r.steps)
-                    is StepsResult.Unsupported -> showStepMessage("Structured steps are not supported: ${r.reason}. Use View logs for the full build log.")
+                    is StepsResult.Unsupported -> showStepMessage("${r.reason}. Use View Logs for the full build log.")
                     is StepsResult.Unavailable -> showStepMessage("Step details unavailable: ${r.reason}. Use View logs for the full build log.")
                 }
             }
