@@ -31,6 +31,8 @@ class LogFileEditor(private val project: Project, private val vFile: LogVirtualF
         manager.attach(vFile.key)
         val session = manager.session(vFile.key) ?: error("Log session missing for ${vFile.name}")
         panel = LogEditorPanel(project, vFile, session)
+        // The panel's listeners are its Disposer children, so it must be disposed through the Disposer tree.
+        com.intellij.openapi.util.Disposer.register(this, panel)
     }
 
     override fun getComponent(): JComponent = panel.component
@@ -44,7 +46,6 @@ class LogFileEditor(private val project: Project, private val vFile: LogVirtualF
     override fun removePropertyChangeListener(listener: PropertyChangeListener) {}
 
     override fun dispose() {
-        panel.dispose()
         if (manager.release(vFile.key)) project.getService(LogFileRegistry::class.java).remove(vFile.key)
     }
 }

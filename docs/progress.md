@@ -45,3 +45,4 @@ Phase 1C started (owner signed off the Phase 1B gate on runway). PD-034 browser 
 PD-030 log reconnect with replay de-duplication (decision 43) and status re-read when a live log ends; PD-035 verified by real-process tests (closing a log or the project kills only the local `fly watch`). 91 unit tests. Next: PD-036 performance.
 PD-036 performance: synthetic 2,000-pipeline / 5,000-build / 30 MB-log suite (`PerformanceTest`, results in testing.md) all well inside budget; no limit changes. 93 unit tests. Next: Phase 1C gate (owner, in Rider).
 Status colours aligned with Concourse (decision 44): amber running, grey pending, failed shown as a red filled dot; fixed duplicated 'structured steps' message.
+Fixed log tab Disposer leak (panel now parented to its FileEditor; reported at IDE shutdown).
