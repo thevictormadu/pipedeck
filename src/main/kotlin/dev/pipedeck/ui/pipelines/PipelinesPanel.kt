@@ -104,6 +104,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private var shown: List<Row> = emptyList()
     private val discoveryHolder = JPanel(BorderLayout()).apply { isOpaque = false; border = JBUI.Borders.emptyTop(6) }
     private var discoverySig: String? = null
+    private val commitHolder = JPanel(BorderLayout()).apply { isOpaque = false; border = JBUI.Borders.emptyTop(6); isVisible = false }
+    private var commitSig: String? = null
     val component = JPanel(BorderLayout())
 
     init {
@@ -119,8 +121,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val top = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             border = JBUI.Borders.empty(6, 8, 6, 8)
-            searchRow.alignmentX = 0f; chipRow.alignmentX = 0f; discoveryHolder.alignmentX = 0f
-            add(searchRow); add(javax.swing.Box.createVerticalStrut(JBUI.scale(6))); add(chipRow); add(discoveryHolder)
+            searchRow.alignmentX = 0f; chipRow.alignmentX = 0f; discoveryHolder.alignmentX = 0f; commitHolder.alignmentX = 0f
+            add(searchRow); add(javax.swing.Box.createVerticalStrut(JBUI.scale(6))); add(chipRow); add(commitHolder); add(discoveryHolder)
         }
         component.add(top, BorderLayout.NORTH)
         component.add(JBScrollPane(list), BorderLayout.CENTER)
@@ -233,6 +235,61 @@ class PipelinesPanel(private val project: Project) : Disposable {
     fun openLinkDialog() = LinkPipelinesDialog(project).show()
 
     /**
+     * Follow-up of the latest push: waiting (Cancel), detected by Concourse (exact fact) with new builds only
+     * "possibly related", or not detected in time (explicitly not a failure). Never says the commit built or failed.
+     */
+    private fun updateCommit() {
+        val t = service.commits.tracks.lastOrNull()
+        val sig = t?.let { "${it.id}|${it.phase}|${it.targets.joinToString { x -> "${x.state}${x.supersededAfter != null}${x.note}" }}" }
+        if (sig == commitSig) return
+        commitSig = sig
+        commitHolder.removeAll()
+        val banner = t?.let { buildCommitBanner(it) }
+        banner?.let { it.showCloseButton(false); commitHolder.add(it, BorderLayout.CENTER) }
+        commitHolder.isVisible = banner != null
+        commitHolder.revalidate(); commitHolder.repaint()
+    }
+
+    private fun buildCommitBanner(t: dev.pipedeck.application.correlation.CommitTrack): com.intellij.ui.InlineBanner {
+        val esc = { s: String -> StringUtil.escapeXmlEntities(s) }
+        val detected = t.targets.filter { it.state == dev.pipedeck.application.correlation.TargetState.DETECTED }
+        val waiting = t.targets.filter { it.state == dev.pipedeck.application.correlation.TargetState.WAITING }
+        fun names(ts: List<dev.pipedeck.application.correlation.TrackTarget>) =
+            ts.map { it.pipeline.displayName }.distinct().let { n -> if (n.size <= 3) n.joinToString(", ") else n.take(3).joinToString(", ") + " +${n.size - 3}" }
+        val head = "Pushed ${t.short} to ${esc(t.upstream)}"
+        val minutes = service.commits.timeout.toMinutes()
+        val (text, status) = when (t.phase) {
+            dev.pipedeck.application.correlation.TrackPhase.WAITING ->
+                (if (detected.isEmpty()) "$head · waiting for Concourse to detect it in ${esc(names(waiting))} (up to $minutes min)"
+                else "Concourse detected ${t.short} in ${esc(names(detected))} · still waiting for ${esc(names(waiting))}") to
+                    com.intellij.ui.EditorNotificationPanel.Status.Info
+            dev.pipedeck.application.correlation.TrackPhase.DETECTED -> {
+                val already = detected.all { it.detectedAfter == null }
+                (if (already) "Concourse already had ${t.short} in ${esc(names(detected))} when you pushed; PipeDeck cannot tell which builds used it"
+                else "Concourse detected ${t.short} in ${esc(names(detected))}. New builds of these pipelines are possibly related (Fly does not report which commit a build used)") to
+                    com.intellij.ui.EditorNotificationPanel.Status.Success
+            }
+            dev.pipedeck.application.correlation.TrackPhase.TIMED_OUT ->
+                "Concourse has not detected ${t.short} in ${esc(names(waiting))} after $minutes min. This does not mean a build failed: the resource may check less often, ignore these paths, or be paused" to
+                    com.intellij.ui.EditorNotificationPanel.Status.Warning
+            dev.pipedeck.application.correlation.TrackPhase.CANCELLED -> "Stopped following ${t.short}" to com.intellij.ui.EditorNotificationPanel.Status.Info
+            dev.pipedeck.application.correlation.TrackPhase.NOT_FOLLOWED -> {
+                val other = t.targets.filter { it.state == dev.pipedeck.application.correlation.TargetState.OTHER_BRANCH }
+                when {
+                    other.isNotEmpty() -> "$head · the linked pipelines' Git resources ${esc(other.mapNotNull { it.note }.distinct().joinToString(", "))}, not ${esc(t.branch)}"
+                    else -> "$head · choose the Git resource of ${esc(t.unbound.joinToString(", "))} to follow it"
+                } to com.intellij.ui.EditorNotificationPanel.Status.Info
+            }
+        }
+        return com.intellij.ui.InlineBanner(text, status).apply {
+            if (t.phase == dev.pipedeck.application.correlation.TrackPhase.WAITING) addAction("Cancel") { service.commits.cancel(t.id) }
+            if (t.phase == dev.pipedeck.application.correlation.TrackPhase.NOT_FOLLOWED && t.unbound.isNotEmpty()) addAction("Link pipelines…") { openLinkDialog() }
+            if (t.phase != dev.pipedeck.application.correlation.TrackPhase.WAITING) addAction("Dismiss") { service.commits.dismiss(t.id) }
+            waiting.mapNotNull { it.note }.firstOrNull()?.let { toolTipText = it }
+        }
+    }
+
+    /**
      * Banner for pipelines found to build this project's repository: progress (with Cancel), verified results
      * (Link / Review / Dismiss), or an offer to search every pipeline when the name check found nothing.
      * Shown in the "This project" view, and in any view while nothing is linked yet.
@@ -303,6 +360,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         updateBranch()
         updateTeams(state.pipelines)
         updateDiscovery()
+        updateCommit()
         expandOnNewProblems(state.pipelines)
         val visible = state.pipelines
             .filter { filter.matches(it, attention, it.key.stableId in unread, now) }

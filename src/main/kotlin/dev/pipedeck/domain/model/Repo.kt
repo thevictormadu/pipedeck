@@ -89,7 +89,10 @@ sealed interface RepoChange {
     data class Removed(override val rootPath: String) : RepoChange
     data class BranchSwitched(override val rootPath: String, val from: String?, val to: String?) : RepoChange
     data class HeadMoved(override val rootPath: String, val from: String?, val to: String?) : RepoChange
-    /** HEAD became equal to its upstream branch: a push (or a fetch/pull that caught up). */
+    /**
+     * The upstream branch moved to a HEAD that was already local: a push. A pull/fetch that moves HEAD to the
+     * upstream is not reported, so a commit someone else pushed is never mistaken for the user's push.
+     */
     data class Pushed(override val rootPath: String, val revision: String, val upstream: String) : RepoChange
 }
 
@@ -107,7 +110,9 @@ object RepoChanges {
                     if (a.branch != b.branch) out += RepoChange.BranchSwitched(path, a.branch, b.branch)
                     if (a.head != b.head) out += RepoChange.HeadMoved(path, a.head, b.head)
                     val pushed = b.pushedHead
-                    if (pushed != null && pushed != a.pushedHead) out += RepoChange.Pushed(path, pushed, b.upstream!!)
+                    if (pushed != null && pushed != a.pushedHead && a.head == b.head && a.upstreamHead != b.upstreamHead) {
+                        out += RepoChange.Pushed(path, pushed, b.upstream!!)
+                    }
                 }
             }
         }

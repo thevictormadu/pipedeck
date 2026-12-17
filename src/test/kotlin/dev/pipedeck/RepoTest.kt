@@ -98,6 +98,9 @@ class RepoTest {
         assertTrue(RepoChanges.diff(listOf(web), listOf(committed)).none { it is RepoChange.Pushed })
         val pushed = committed.copy(upstreamHead = committed.head)
         assertEquals(listOf(RepoChange.Pushed("/w/web", "c".repeat(40), "origin/main")), RepoChanges.diff(listOf(committed), listOf(pushed)))
+        // A pull moves HEAD to the upstream: not a push.
+        val pulled = web.copy(head = b)
+        assertTrue(RepoChanges.diff(listOf(web), listOf(pulled)).none { it is RepoChange.Pushed })
         // Roots added and removed.
         assertEquals(listOf(RepoChange.Removed("/w/api"), RepoChange.Added("/w/lib")), RepoChanges.diff(listOf(api), listOf(lib)))
     }

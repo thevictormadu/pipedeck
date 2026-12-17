@@ -85,6 +85,15 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     /** Finds pipelines that build this project's repositories (suggestions only; the user links them). */
     val discovery = dev.pipedeck.application.correlation.ProjectDiscovery(scope, { provider.gitResources(it) }, { touch() })
 
+    /** Follows the user's pushes until Concourse detects them (bounded; read-only `resource-versions`). */
+    val commits = dev.pipedeck.application.correlation.CommitTracker(
+        scope,
+        { p, r -> provider.resourceVersions(p, r, dev.pipedeck.application.correlation.CommitTracker.VERSION_WINDOW) },
+        { touch() },
+        paused = { state.monitoringPaused },
+    )
+    private var repoStates: List<dev.pipedeck.domain.model.RepoState>? = null
+
     @Volatile
     var state = MonitorState(monitoringPaused = !AppSettings.getInstance().state.monitoringEnabled)
         private set
@@ -116,6 +125,28 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         started = true
         restoreLastKnown()
         scope.launch { loop() }
+        ApplicationManager.getApplication().invokeLater({
+            repoStates = dev.pipedeck.infrastructure.vcs.ProjectBranches.states(project)
+            dev.pipedeck.infrastructure.vcs.ProjectBranches.subscribe(project, this) { onRepositoryChanged() }
+        }, project.disposed)
+    }
+
+    /** Starts following a commit only on a real push (HEAD unchanged, upstream moved to it); never on pull/fetch. */
+    private fun onRepositoryChanged() {
+        val now = dev.pipedeck.infrastructure.vcs.ProjectBranches.states(project)
+        val before = repoStates
+        repoStates = now
+        if (before == null) return
+        dev.pipedeck.domain.model.RepoChanges.diff(before, now).filterIsInstance<dev.pipedeck.domain.model.RepoChange.Pushed>().forEach { push ->
+            val root = now.firstOrNull { it.rootPath == push.rootPath } ?: return@forEach
+            if (prefs.state.linkedPipelines.isEmpty()) return@forEach
+            val instances = state.pipelines.groupBy({ PipelinePresentation.pipelineGroupKey(it) }, { it.key })
+            val (targets, unbound) = dev.pipedeck.application.correlation.CommitTargets.select(
+                push.rootPath, now.size == 1, push.upstream.substringAfter('/'), bindings(), instances,
+            )
+            if (targets.isEmpty() && unbound.isEmpty()) return@forEach
+            commits.start(push.rootPath, root.rootName, push.revision, push.upstream, targets, unbound)
+        }
     }
 
     /** Tool window shown/hidden: hidden windows poll less often; showing it refreshes stale data at once. */
@@ -221,6 +252,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
             publish(MonitorState(monitoringPaused = state.monitoringPaused))
         }
         discovery.reset()
+        commits.reset()
         restoreLastKnown()
         scope.launch { refreshOnce() }
     }
