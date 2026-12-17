@@ -119,7 +119,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         if (v == null) {
             val name = r.missingId!!.split('|').drop(3).joinToString(" ")
             return RowContent(
-                AllIcons.General.Warning, name, titleExtra = "unavailable",
+                Badge("Unavailable", AllIcons.General.Warning, java.awt.Color(0xE0A030)), name,
                 detail = "This favourite is no longer visible to you. It is kept, not remapped.",
                 accessibleName = "$name, favourite no longer available",
                 trailingIcon = AllIcons.Nodes.Favorite, trailingTooltip = "Remove from favourites",
@@ -138,16 +138,17 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val detail = extras.joinToString("  ·  ")
         val fav = service.isFavourite(v.key)
         val isUnread = v.key.stableId in unread
-        val lead = when (s.primary) {
-            BuildStatus.FAILED, BuildStatus.ERRORED -> SimpleTextAttributes.ERROR_ATTRIBUTES
-            BuildStatus.RUNNING, BuildStatus.PENDING -> SimpleTextAttributes.REGULAR_ATTRIBUTES
-            else -> SimpleTextAttributes.GRAYED_ATTRIBUTES
+        val tint = when (s.primary) {
+            BuildStatus.FAILED, BuildStatus.ERRORED -> java.awt.Color(0xDB5860)
+            BuildStatus.RUNNING, BuildStatus.PENDING -> java.awt.Color(0x548AF7)
+            BuildStatus.SUCCEEDED -> java.awt.Color(0x5FAD65)
+            else -> java.awt.Color(0x8C8C8C)
         }
         val time = s.lastActivityAt?.let { StatusUi.relative(it) }
         return RowContent(
-            StatusUi.icon(s.primary), v.key.displayName,
+            Badge(s.primary.label, StatusUi.icon(s.primary), tint), v.key.displayName,
             if (isUnread) SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES else SimpleTextAttributes.REGULAR_ATTRIBUTES,
-            detail = detail, detailLead = s.primary.label, detailLeadAttributes = lead,
+            detail = detail,
             unread = isUnread, trailingText = time,
             accessibleName = (if (isUnread) "Unread. " else "") + "${v.key.displayName}, ${s.primary.label}, $detail" + (time?.let { ", $it" } ?: "") + if (fav) ", favourite" else "",
             tooltip = "<html>${StringUtil.escapeXmlEntities(v.key.team)} / ${StringUtil.escapeXmlEntities(v.key.displayName)}<br>Observed ${StatusUi.absolute(s.observedAt)}${s.reason?.let { "<br>" + StringUtil.escapeXmlEntities(it) } ?: ""}</html>",

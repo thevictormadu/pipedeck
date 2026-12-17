@@ -17,74 +17,86 @@ import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.*
 
-/** Small filled circle marking unread rows (shape, not just colour, plus bold title and accessible text). */
-private class DotIcon(private val color: java.awt.Color, private val d: Int) : Icon {
-    override fun paintIcon(c: Component?, g: java.awt.Graphics, x: Int, y: Int) {
+/** Rounded status pill: icon plus text on a tinted background. Never colour alone. */
+data class Badge(val text: String, val icon: Icon, val tint: java.awt.Color)
+
+private class BadgeComponent : JComponent() {
+    var badge: Badge? = null
+    var selected = false
+    private val badgeFont get() = UIUtil.getLabelFont().deriveFont(UIUtil.getFontSize(UIUtil.FontSize.SMALL))
+
+    override fun getPreferredSize(): java.awt.Dimension {
+        val b = badge ?: return java.awt.Dimension(0, 0)
+        val fm = getFontMetrics(badgeFont)
+        val w = JBUI.scale(8) + b.icon.iconWidth + JBUI.scale(4) + fm.stringWidth(b.text) + JBUI.scale(8)
+        val h = maxOf(b.icon.iconHeight, fm.height) + JBUI.scale(4)
+        return java.awt.Dimension(w, h)
+    }
+
+    override fun paintComponent(g: java.awt.Graphics) {
+        val b = badge ?: return
         val g2 = g.create() as java.awt.Graphics2D
         try {
             g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
-            g2.color = color
-            g2.fillOval(x, y, d, d)
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+            g2.color = java.awt.Color(b.tint.red, b.tint.green, b.tint.blue, if (selected) 70 else 45)
+            val arc = height
+            g2.fillRoundRect(0, 0, width, height, arc, arc)
+            b.icon.paintIcon(this, g2, JBUI.scale(6), (height - b.icon.iconHeight) / 2)
+            g2.font = badgeFont
+            g2.color = foreground
+            val fm = g2.fontMetrics
+            g2.drawString(b.text, JBUI.scale(6) + b.icon.iconWidth + JBUI.scale(4), (height - fm.height) / 2 + fm.ascent)
         } finally { g2.dispose() }
     }
-    override fun getIconWidth() = d
-    override fun getIconHeight() = d
-}
-
-/** Status icon with a small unread dot at its top-left corner. */
-private class BadgedIcon(private val base: Icon, private val dot: Icon) : Icon {
-    override fun paintIcon(c: Component?, g: java.awt.Graphics, x: Int, y: Int) {
-        base.paintIcon(c, g, x, y)
-        val g2 = g.create()
-        try { dot.paintIcon(c, g2, x - JBUI.scale(5), y - JBUI.scale(3)) } finally { g2.dispose() }
-    }
-    override fun getIconWidth() = base.iconWidth
-    override fun getIconHeight() = base.iconHeight
 }
 
 /**
- * Two-line row. Left to right: status icon (with an unread dot badge), then [title, time and pin / detail].
- * The title line is a fixed height so icons, time and pin stay aligned across rows.
+ * Two-line row: [title, unread dot, time, pin] over [status badge, details]. Time and pin share the title line,
+ * so they line up across rows; rows with and without unread activity start at the same x.
  */
 class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer<T> {
-    private val dotSize = JBUI.scale(8)
-    private val dot = DotIcon(com.intellij.ui.JBColor.namedColor("Component.focusColor", com.intellij.ui.JBColor(0x3574F0, 0x548AF7)), dotSize)
-    private val panel = JPanel(BorderLayout(JBUI.scale(8), 0))
-    private val icon = JLabel()
+    private val unreadAttrs = com.intellij.ui.SimpleTextAttributes(
+        com.intellij.ui.SimpleTextAttributes.STYLE_BOLD,
+        com.intellij.ui.JBColor.namedColor("Component.focusColor", com.intellij.ui.JBColor(0x3574F0, 0x548AF7)),
+    )
+    private val panel = JPanel(BorderLayout())
     private val line1 = SimpleColoredComponent()
     private val line2 = SimpleColoredComponent()
+    private val badge = BadgeComponent()
     private val time = SimpleColoredComponent()
     private val trailing = JLabel()
+    private val detailRow = JPanel(BorderLayout(JBUI.scale(8), 0)).apply { isOpaque = false }
 
     init {
-        val left = JPanel(BorderLayout()).apply { isOpaque = false }
-        val iconBox = JPanel(java.awt.GridBagLayout()).apply { isOpaque = false; add(icon) }
-        left.add(iconBox, BorderLayout.CENTER)
-
         val titleRow = JPanel(BorderLayout(JBUI.scale(6), 0)).apply { isOpaque = false }
         titleRow.add(line1, BorderLayout.CENTER)
         val trailingBox = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, JBUI.scale(6), 0)).apply { isOpaque = false; add(time); add(trailing) }
         titleRow.add(trailingBox, BorderLayout.EAST)
+        val badgeBox = JPanel(java.awt.GridBagLayout()).apply { isOpaque = false; add(badge) }
+        detailRow.add(badgeBox, BorderLayout.WEST)
+        detailRow.add(line2, BorderLayout.CENTER)
         val text = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); isOpaque = false }
-        titleRow.alignmentX = 0f; line2.alignmentX = 0f
-        text.add(titleRow); text.add(Box.createVerticalStrut(JBUI.scale(2))); text.add(line2)
+        titleRow.alignmentX = 0f; detailRow.alignmentX = 0f
+        text.add(titleRow); text.add(Box.createVerticalStrut(JBUI.scale(4))); text.add(detailRow)
         for (c in listOf(line1, line2, time)) { c.isOpaque = false; c.ipad = JBUI.emptyInsets() }
-
-        panel.add(left, BorderLayout.WEST)
         panel.add(text, BorderLayout.CENTER)
-        panel.border = JBUI.Borders.empty(8, 10, 8, 6)
+        panel.border = JBUI.Borders.empty(8, 12, 8, 6)
     }
 
     override fun getListCellRendererComponent(list: JList<out T>, value: T, index: Int, selected: Boolean, focused: Boolean): Component {
         val c = describe(value)
-        icon.icon = if (c.unread) BadgedIcon(c.icon, dot) else c.icon
         trailing.icon = c.trailingIcon
         line1.clear(); line2.clear(); time.clear()
         line1.append(c.title, c.titleAttributes)
+        if (c.unread) line1.append("  ●", unreadAttrs)
         c.titleExtra?.let { line1.append("  $it", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES) }
-        c.detailLead?.let { line2.append(it, c.detailLeadAttributes); if (c.detail.isNotEmpty()) line2.append("  ·  ", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES) }
         line2.append(c.detail, com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
         c.trailingText?.let { time.append(it, com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES) }
+        badge.badge = c.badge
+        badge.selected = selected
+        badge.foreground = if (selected) list.selectionForeground else UIUtil.getListForeground()
+        badge.isVisible = c.badge != null
         panel.background = if (selected) list.selectionBackground else list.background
         line1.setForegroundOverride(selected, list)
         line2.setForegroundOverride(selected, list)
@@ -100,7 +112,7 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
 }
 
 data class RowContent(
-    val icon: Icon,
+    val badge: Badge?,
     val title: String,
     val titleAttributes: com.intellij.ui.SimpleTextAttributes = com.intellij.ui.SimpleTextAttributes.REGULAR_ATTRIBUTES,
     val titleExtra: String? = null,
@@ -112,9 +124,6 @@ data class RowContent(
     val unread: Boolean = false,
     /** Right-aligned on the title line, e.g. relative time. */
     val trailingText: String? = null,
-    /** Emphasised first segment of the detail line, e.g. the status word. */
-    val detailLead: String? = null,
-    val detailLeadAttributes: com.intellij.ui.SimpleTextAttributes = com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES,
 )
 
 /**
