@@ -413,6 +413,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         prefs.state.linkedRoots = bindings.filterValues { it.rootPath.isNotBlank() }.mapValues { it.value.rootPath }.toMutableMap()
         prefs.state.linkedResources = bindings.filterValues { it.resource.isNotBlank() }.mapValues { it.value.resource }.toMutableMap()
         update { it }
+        persist()
     }
 
     // ---- Fly login (user-started only) -----------------------------------------------------------------------
@@ -475,6 +476,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         val next = dev.pipedeck.application.workload.WorkloadBindingStore.upsert(all, b).getOrElse { return it.message }
         prefs.state.workloadBindings = next.map { dev.pipedeck.application.workload.WorkloadBindingStore.write(it) }.toMutableList()
         update { it }
+        persist()
         return null
     }
 
@@ -482,6 +484,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         prefs.state.workloadBindings.removeIf { it.id == id }
         workloads.forget(id)
         update { it }
+        persist()
     }
 
     /** Live observations of bound workloads, fetched only while a detail tab shows them (PD-062). */
@@ -524,11 +527,20 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     fun dismissWorkloadSuggestion(key: PipelineKey, id: String) {
         prefs.state.dismissedWorkloadSuggestions += "${PipelinePresentation.pipelineGroupKey(key)}|$id"
         update { it }
+        persist()
     }
 
     /** Asks for a fresh observation of [b]; ignored when Kubernetes is off. */
     fun requestWorkload(b: dev.pipedeck.application.workload.WorkloadBinding, force: Boolean = false) {
         if (kubernetesEnabled) workloads.request(b, force)
+    }
+
+    /**
+     * Writes project settings soon after a user change (links, favourites, subscriptions) instead of only on a clean
+     * IDE exit, so a crash or forced quit does not lose them.
+     */
+    private fun persist() {
+        if (!ApplicationManager.getApplication().isUnitTestMode) com.intellij.ide.SaveAndSyncHandler.getInstance().scheduleProjectSave(project)
     }
 
     /** Favourites are per pipeline (all its instances); subscriptions are per instance. */
@@ -541,6 +553,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         val p = prefs.state
         if (!p.favourites.remove(groupKey)) p.favourites += groupKey
         update { it }
+        persist()
     }
 
     /** Favourites saved per instance (before favourites moved to the pipeline level) become pipeline favourites. */
@@ -557,12 +570,14 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     fun removeFavouriteById(id: String) {
         prefs.state.favourites.remove(id)
         update { it }
+        persist()
     }
 
     fun toggleSubscribed(key: PipelineKey) {
         val p = prefs.state
         if (!p.subscribed.remove(key.stableId)) p.subscribed += key.stableId
         update { it }
+        persist()
     }
 
     /** Favourites whose pipeline is not visible any more; never silently remapped. */

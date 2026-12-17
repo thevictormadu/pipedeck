@@ -149,3 +149,7 @@ The plan and events API would give exact per-step status and logs, but `fly curl
 ## 63. RUNTIME below the pipeline (owner request)
 - The RUNTIME section moved from under the pipeline header to a bottom pane under jobs/builds/steps (vertical splitter, position remembered as `PipeDeck.detail.runtime`, own scrolling, wraps to the pane width). With Kubernetes off the pane is hidden and the jobs use the full height.
 - Owner decision: workload links stay **per pipeline group** (all instances), with multiple Deployments allowed; no migration.
+
+## 64. Save project settings right after user changes
+- Workload links, dismissed suggestions, favourites, subscriptions and repository links were only written when the IDE saved the project (clean exit or periodic save). A forced quit or a stopped sandbox lost them, so links had to be redone after a restart.
+- Each of these user changes now asks the IDE to save the project soon (`SaveAndSyncHandler.scheduleProjectSave`). It is skipped in unit-test mode, and the storage is still the per-machine `workspace.xml`.
