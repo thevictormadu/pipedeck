@@ -251,7 +251,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             filter.scope == PipelineScope.PROJECT && service.attention.links.isEmpty() -> if (d.fullScanDone) "none" else "offer"
             else -> null
         }
-        val sig = "$kind|$repo|$names|${if (kind == "scan") d.done / 10 else 0}|${d.phase}"
+        val sig = "$kind|$repo|$names|${d.fullScanDone}|${if (kind == "scan") d.done / 10 else 0}|${d.phase}"
         if (sig == discoverySig) return
         discoverySig = sig
         discoveryHolder.removeAll()
@@ -273,6 +273,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
                     filter = filter.copy(scope = PipelineScope.PROJECT); scopeChip.set(PipelineScope.PROJECT); refresh()
                 }
                 addAction("Review…") { LinkPipelinesDialog(project, found).show() }
+                // A monorepo can feed pipelines whose names don't resemble the repository or its folders.
+                if (!d.fullScanDone && d.phase != dev.pipedeck.application.correlation.DiscoveryPhase.CHECKING) addAction("Search for more…") { service.scanAllForProject() }
                 addAction("Dismiss") { service.dismissDiscovered(found) }
             }
             "offer" -> com.intellij.ui.InlineBanner("No pipeline named like ${esc(repo)} fetches it.", com.intellij.ui.EditorNotificationPanel.Status.Info).apply {

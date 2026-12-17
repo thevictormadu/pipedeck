@@ -22,7 +22,23 @@ class DiscoveryTest {
         assertEquals(0, NameShortlist.score("api", "t", "api-gateway")) // too short to trust containment
         assertEquals(0, NameShortlist.score("orders-exporter", "t", "billing"))
         val groups = mapOf(gk("billing") to key("billing"), gk("orders-exporter-pr") to key("orders-exporter-pr"), gk("orders-exporter") to key("orders-exporter"))
-        assertEquals(listOf(gk("orders-exporter"), gk("orders-exporter-pr")), NameShortlist.shortlist(groups, listOf(repo)))
+        assertEquals(listOf(gk("orders-exporter"), gk("orders-exporter-pr")), NameShortlist.shortlist(groups, listOf("team-x-orders-exporter")))
+    }
+
+    @Test fun monorepoSubprojectsAreShortlistedToo() = runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("pd-mono").toFile()
+        try {
+            listOf("orders-migrator" to "build.gradle", "Orders.Api" to "Orders.Api.csproj", "shared" to "build.gradle", "notes" to "readme.md", ".task" to "build.gradle")
+                .forEach { (d, f) -> java.io.File(dir, d).mkdirs(); java.io.File(dir, "$d/$f").writeText("") }
+            assertEquals(listOf("Orders.Api", "orders-migrator"), NameShortlist.subprojects(dir))
+            val calls = CopyOnWriteArrayList<String>()
+            val d = discovery(this, calls)
+            val mono = groups + (gk("orders-migrator") to ProjectDiscovery.Group(key("orders-migrator"), false))
+            d.quick(mono, listOf(root), emptySet(), NameShortlist.subprojects(dir))
+            withTimeout(5_000) { while (d.state.running) delay(10) }
+            assertEquals(setOf("orders-exporter", "orders-migrator"), calls.toSet())
+            assertEquals(2, d.state.found.size)
+        } finally { dir.deleteRecursively() }
     }
 
     @Test fun verifyNeedsTheSameRepositoryAndPrefersTheCheckedOutBranch() {

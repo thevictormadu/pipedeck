@@ -33,6 +33,18 @@ data class DiscoveryState(
 
 /** Cheap first pass: pipelines whose name looks like a project repository's name (no Fly calls). */
 object NameShortlist {
+    private val BUILD_FILES = listOf(
+        "build.gradle", "build.gradle.kts", "pom.xml", "package.json", "go.mod", "Cargo.toml", "pyproject.toml",
+        "setup.py", "Dockerfile", "Makefile", "pipeline.yml", "ci",
+    )
+    private val GENERIC = setOf("build", "buildsrc", "gradle", "src", "docs", "doc", "test", "tests", "scripts", "tools", "shared", "common", "lib", "libs", "ci", "deploy", "config", "node_modules", "target", "out", "bin", "obj")
+
+    /** Top-level folders of a Git root that look like sub-projects (contain a build file), excluding generic names. */
+    fun subprojects(root: java.io.File): List<String> =
+        root.listFiles { f -> f.isDirectory && !f.name.startsWith(".") && f.name.lowercase() !in GENERIC }.orEmpty()
+            .filter { d -> BUILD_FILES.any { java.io.File(d, it).exists() } || d.listFiles { f -> f.name.endsWith(".csproj") }.orEmpty().isNotEmpty() }
+            .map { it.name }.sorted().take(50)
+
     private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
 
     /** 0 = unrelated; 2 = same name (optionally with the team as a prefix); 1 = one name contains the other. */
@@ -46,9 +58,10 @@ object NameShortlist {
         }
     }
 
-    fun shortlist(groups: Map<String, PipelineKey>, repos: List<RepoId>, limit: Int = 12): List<String> =
+    /** [names]: repository names plus sub-project names (a monorepo often has one pipeline per sub-project). */
+    fun shortlist(groups: Map<String, PipelineKey>, names: List<String>, limit: Int = 20): List<String> =
         groups.mapNotNull { (k, p) ->
-            val s = repos.maxOfOrNull { score(it.path.substringAfterLast('/'), p.team, p.name) } ?: 0
+            val s = names.maxOfOrNull { score(it, p.team, p.name) } ?: 0
             if (s > 0) Triple(k, s, p.name.length) else null
         }.sortedWith(compareBy({ -it.second }, { it.third })).take(limit).map { it.first }
 
@@ -90,10 +103,11 @@ class ProjectDiscovery(
     }
 
     /** Runs once per scope, as soon as Git roots with remotes are known. */
-    @Synchronized fun quick(groups: Map<String, Group>, roots: List<RepoState>, exclude: Set<String>) {
+    @Synchronized fun quick(groups: Map<String, Group>, roots: List<RepoState>, exclude: Set<String>, subprojects: List<String> = emptyList()) {
         if (state.phase != DiscoveryPhase.IDLE) return
         val repos = roots.flatMap { it.repoIds }.distinct().takeIf { it.isNotEmpty() } ?: return
-        val keys = NameShortlist.shortlist(groups.mapValues { it.value.key }, repos).filter { it !in exclude }
+        val names = (repos.map { it.path.substringAfterLast('/') } + subprojects).distinct()
+        val keys = NameShortlist.shortlist(groups.mapValues { it.value.key }, names).filter { it !in exclude }
         run(DiscoveryPhase.CHECKING, keys, groups, roots, repos)
     }
 

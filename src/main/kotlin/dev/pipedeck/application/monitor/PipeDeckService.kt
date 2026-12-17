@@ -273,7 +273,12 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         notifyChanges(update.changed)
         if (discovery.state.phase == dev.pipedeck.application.correlation.DiscoveryPhase.IDLE) {
             ApplicationManager.getApplication().invokeLater({
-                discovery.quick(discoveryGroups(), dev.pipedeck.infrastructure.vcs.ProjectBranches.states(project), discoveryExcluded())
+                val roots = dev.pipedeck.infrastructure.vcs.ProjectBranches.states(project)
+                val groups = discoveryGroups(); val excluded = discoveryExcluded()
+                scope.launch(Dispatchers.IO) {
+                    val subs = roots.flatMap { dev.pipedeck.application.correlation.NameShortlist.subprojects(java.io.File(it.rootPath)) }
+                    discovery.quick(groups, roots, excluded, subs)
+                }
             }, project.disposed)
         }
     }
