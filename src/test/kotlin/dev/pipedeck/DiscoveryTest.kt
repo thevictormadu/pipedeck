@@ -28,9 +28,10 @@ class DiscoveryTest {
     @Test fun monorepoSubprojectsAreShortlistedToo() = runBlocking {
         val dir = java.nio.file.Files.createTempDirectory("pd-mono").toFile()
         try {
-            listOf("orders-migrator" to "build.gradle", "Orders.Api" to "Orders.Api.csproj", "shared" to "build.gradle", "notes" to "readme.md", ".task" to "build.gradle")
+            listOf("orders-migrator" to "build.gradle", "Orders.Api" to "Orders.Api.csproj", "shared" to "build.gradle", "notes" to "readme.md", ".task" to "build.gradle",
+                "orders-tool/orders-tool-it" to "build.gradle", "deep/a/b" to "build.gradle")
                 .forEach { (d, f) -> java.io.File(dir, d).mkdirs(); java.io.File(dir, "$d/$f").writeText("") }
-            assertEquals(listOf("Orders.Api", "orders-migrator"), NameShortlist.subprojects(dir))
+            assertEquals(listOf("Orders.Api", "orders-migrator", "orders-tool"), NameShortlist.subprojects(dir))
             val calls = CopyOnWriteArrayList<String>()
             val d = discovery(this, calls)
             val mono = groups + (gk("orders-migrator") to ProjectDiscovery.Group(key("orders-migrator"), false))

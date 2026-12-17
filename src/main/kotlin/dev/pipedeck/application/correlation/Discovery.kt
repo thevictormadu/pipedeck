@@ -39,10 +39,16 @@ object NameShortlist {
     )
     private val GENERIC = setOf("build", "buildsrc", "gradle", "src", "docs", "doc", "test", "tests", "scripts", "tools", "shared", "common", "lib", "libs", "ci", "deploy", "config", "node_modules", "target", "out", "bin", "obj")
 
-    /** Top-level folders of a Git root that look like sub-projects (contain a build file), excluding generic names. */
+    private fun hasBuildFile(d: java.io.File) =
+        BUILD_FILES.any { java.io.File(d, it).exists() } || d.listFiles { f -> f.name.endsWith(".csproj") }.orEmpty().isNotEmpty()
+
+    /**
+     * Top-level folders of a Git root that look like sub-projects: a build file in the folder or in one of its direct
+     * child folders (sub-projects often hold nested modules), excluding hidden and generic names.
+     */
     fun subprojects(root: java.io.File): List<String> =
         root.listFiles { f -> f.isDirectory && !f.name.startsWith(".") && f.name.lowercase() !in GENERIC }.orEmpty()
-            .filter { d -> BUILD_FILES.any { java.io.File(d, it).exists() } || d.listFiles { f -> f.name.endsWith(".csproj") }.orEmpty().isNotEmpty() }
+            .filter { d -> hasBuildFile(d) || d.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }.orEmpty().any(::hasBuildFile) }
             .map { it.name }.sorted().take(50)
 
     private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
