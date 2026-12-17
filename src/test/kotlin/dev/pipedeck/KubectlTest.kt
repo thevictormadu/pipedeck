@@ -40,6 +40,14 @@ class KubectlTest {
             s + listOf("get", "pods", "-w", "-o", "json"), s + listOf("logs", "p", "-f", "--since=1h"),
             s + listOf("get", "pods", "--raw", "/api"),
             s + listOf("get", "configmaps", "--selector=app=web", "-o", "json"), // ConfigMaps only by name
+            // All-pods logs: never --previous, always an explicit container and tail; prefix/concurrency only with a selector.
+            s + listOf("logs", "--selector=app=web", "-c", "app", "--tail=300", "--previous", "--prefix", "--max-log-requests=5"),
+            s + listOf("logs", "--selector=app=web", "--tail=300", "--follow", "--prefix"),
+            s + listOf("logs", "--selector=app=web", "-c", "app", "--follow", "--prefix"),
+            s + listOf("logs", "--selector=app in (web)", "-c", "app", "--tail=300", "--prefix"),
+            s + listOf("logs", "--selector=app=web", "-c", "app", "--tail=300", "--max-log-requests=500"),
+            s + listOf("logs", "--selector=app=web", "-c", "app", "--tail=300", "--all-containers"),
+            s + listOf("logs", "web-7d9-abc", "-c", "app", "--tail=200", "--prefix"),
             listOf("get", "pods", "-o", "json"), // no explicit scope
             listOf("--context", "dev-eks", "get", "pods", "-o", "json"), // no namespace
             listOf("config", "use-context", "dev-eks"), listOf("config", "set-context", "--current", "--namespace=x"),
@@ -54,6 +62,7 @@ class KubectlTest {
             s + listOf("get", "deployments", "-o", "json"), s + listOf("get", "deployments", "web", "-o", "json"),
             s + listOf("get", "leases.coordination.k8s.io", "-o", "json"), s + listOf("get", "configmaps", "app-config", "-o", "json"),
             s + listOf("logs", "web-7d9-abc", "-c", "app", "--tail=200", "--follow"), s + listOf("logs", "web-7d9-abc", "-c", "app", "--previous"),
+            s + listOf("logs", "--selector=app.kubernetes.io/name=web", "-c", "app", "--tail=300", "--follow", "--prefix", "--max-log-requests=20"),
         )) assertTrue("$args", KubeReadOnly.allows(args))
 
         // A name that looks like a flag is refused before any process starts.
@@ -146,6 +155,19 @@ class KubectlTest {
         assertEquals(before, runner.calls.size)
         assertThrows(IllegalArgumentException::class.java) { KubeLogRequest("p", "c", previous = true, follow = true, tail = 1) }
         Unit
+    }
+
+    @Test fun deploymentLogsFollowEveryPodBySelectorWithPrefixes() = runBlocking {
+        val runner = FakeRunner(listOf(StreamEvent.Output("[pod/web-a/app] hi\n"), StreamEvent.Exited(0, ""))) { ok("") }
+        val cli = KubectlCli(runner) { fakeKubectl.toString() }
+        val r = KubeLogRequest("web", "app", previous = false, follow = true, tail = 300, selector = "app=web", maxRequests = 7)
+        assertEquals(listOf(LogEvent.Chunk("[pod/web-a/app] hi\n"), LogEvent.Completed), cli.logs(scope, r).toList())
+        assertEquals(listOf("--context", "dev-eks", "--namespace", "team-a", "logs", "--selector=app=web", "-c", "app", "--tail=300", "--follow",
+            "--prefix", "--max-log-requests=7"), runner.calls.single().args)
+        assertThrows(IllegalArgumentException::class.java) { r.copy(previous = true, follow = false) }
+        val gone = KubectlCli(FakeRunner(listOf(StreamEvent.Exited(1, "Error from server (NotFound): pods \"web-a\" not found"))) { ok("") }) { fakeKubectl.toString() }
+            .logs(scope, r).toList()
+        assertTrue((gone.single() as LogEvent.Unavailable).reason.contains("Reconnect to read the current pods"))
     }
 
     @Test fun podLogEndingsAreExplainedAndNeverRetried() = runBlocking {

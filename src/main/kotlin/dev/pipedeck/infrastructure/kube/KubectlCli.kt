@@ -169,24 +169,46 @@ internal object KubeReadOnly {
         return tail == listOf("-o", "json")
     }
 
+    /**
+     * One pod (`POD [-c C] …`) or the pods of one Deployment (`--selector=… -c C … --prefix --max-log-requests=N`, never
+     * `--previous`, and always with an explicit container and tail).
+     */
     private fun logArgs(a: List<String>): Boolean {
-        if (a.isEmpty() || !KubeScope.validName(a[0])) return false
+        if (a.isEmpty()) return false
+        val bySelector = a[0].startsWith("--selector=")
+        if (bySelector) { if (!KubeScope.validSelector(a[0].removePrefix("--selector="))) return false }
+        else if (!KubeScope.validName(a[0])) return false
         var i = 1
+        var container = false
+        var tail = false
         while (i < a.size) {
             when {
-                a[i] == "-c" && i + 1 < a.size && KubeScope.validName(a[i + 1]) -> i += 2
-                a[i] in setOf("--previous", "--follow", "--timestamps") -> i++
-                Regex("""--tail=\d+""").matches(a[i]) -> i++
+                a[i] == "-c" && i + 1 < a.size && KubeScope.validName(a[i + 1]) -> { container = true; i += 2 }
+                a[i] == "--previous" && !bySelector -> i++
+                a[i] in setOf("--follow", "--timestamps") -> i++
+                Regex("""--tail=\d+""").matches(a[i]) -> { tail = true; i++ }
+                bySelector && a[i] == "--prefix" -> i++
+                bySelector && Regex("""--max-log-requests=\d{1,2}""").matches(a[i]) -> i++
                 else -> return false
             }
         }
-        return true
+        return !bySelector || (container && tail)
     }
 }
 
-/** One exact container log: never "latest pod"; a replaced pod is a different request. */
-data class KubeLogRequest(val pod: String, val container: String, val previous: Boolean, val follow: Boolean, val tail: Int, val timestamps: Boolean = false) {
-    init { require(!(previous && follow)) { "A previous container log cannot be followed" } }
+/**
+ * One exact container log: never "latest pod"; a replaced pod is a different request.
+ * With [selector] set it is instead the [container] of every pod matching the Deployment's selector at start
+ * (`--prefix`ed per pod, [tail] lines each); [pod] is then only a label.
+ */
+data class KubeLogRequest(
+    val pod: String, val container: String, val previous: Boolean, val follow: Boolean, val tail: Int, val timestamps: Boolean = false,
+    val selector: String? = null, val maxRequests: Int = 0,
+) {
+    init {
+        require(!(previous && follow)) { "A previous container log cannot be followed" }
+        require(selector == null || !previous) { "Previous logs are per pod" }
+    }
 }
 
 /**
@@ -209,7 +231,10 @@ object KubeLogs {
         }
     }
 
-    fun message(f: KubeFailure, scope: KubeScope, r: KubeLogRequest): String = when (f.kind) {
+    fun message(f: KubeFailure, scope: KubeScope, r: KubeLogRequest): String = if (r.selector != null) when (f.kind) {
+        KubeFailureKind.NOT_FOUND -> "No pod of ${r.pod} has a container ${r.container} in ${scope.namespace}, or the pods were replaced. Reconnect to read the current pods."
+        else -> "${f.kind.title}: ${f.message}" + (f.hint?.let { ". You can run: $it" } ?: "")
+    } else when (f.kind) {
         KubeFailureKind.NO_PREVIOUS -> "Container ${r.container} in ${r.pod} has not restarted, so there is no previous log."
         KubeFailureKind.NOT_FOUND -> "Pod ${r.pod} or container ${r.container} no longer exists in ${scope.namespace}. " +
             "PipeDeck does not switch to a replacement pod; open a current pod from the pipeline's RUNTIME section."
@@ -243,13 +268,15 @@ class KubectlCli(private val runner: CommandRunner, private val pathOverride: ()
         }
 
     /**
-     * `logs POD -c CONTAINER --tail=N [--previous | --follow] [--timestamps]` for exactly one pod and container.
+     * `logs POD -c CONTAINER --tail=N [--previous | --follow] [--timestamps]` for exactly one pod and container, or
+     * `logs --selector=… -c CONTAINER --tail=N [--follow] [--timestamps] --prefix --max-log-requests=N` for a Deployment's pods.
      * A follow stream has no request timeout (kubectl would cut the stream); cancelling the flow kills the process.
      */
     fun logs(scope: KubeScope, request: KubeLogRequest): Flow<LogEvent> {
         val args = listOf("--context", scope.context, "--namespace", scope.namespace) + (if (request.follow) emptyList() else listOf(TIMEOUT_FLAG)) +
-            listOf("logs", request.pod, "-c", request.container, "--tail=${request.tail}") +
-            listOfNotNull("--previous".takeIf { request.previous }, "--follow".takeIf { request.follow }, "--timestamps".takeIf { request.timestamps })
+            listOf("logs", request.selector?.let { "--selector=$it" } ?: request.pod, "-c", request.container, "--tail=${request.tail}") +
+            listOfNotNull("--previous".takeIf { request.previous }, "--follow".takeIf { request.follow }, "--timestamps".takeIf { request.timestamps }) +
+            (if (request.selector != null) listOf("--prefix", "--max-log-requests=${request.maxRequests}") else emptyList())
         if (!KubeReadOnly.allows(args)) return flowOf(LogEvent.Unavailable("PipeDeck only runs read-only kubectl commands with an explicit context and namespace"))
         val exe = when (val r = executable()) {
             is Executables.Resolution.Found -> r.path

@@ -97,6 +97,12 @@ class LogTest {
         plain.forEach { assertEquals(it, listOf(it), LogFormat.pretty(it)) }
         assertEquals(listOf("{truncated"), LogFormat.pretty("{truncated"))
 
+        // kubectl --prefix (all-pods logs) keeps the pod label on the first line and still formats the JSON.
+        val prefixed = LogFormat.pretty("[pod/web-7d9-abc/app] $stamped")
+        assertEquals("[pod/web-7d9-abc/app] 2026-12-17T09:50:04.446868700Z {", prefixed.first())
+        assertEquals(LogFormat.Kind.JSON, LogFormat.detect(listOf("[pod/web-a/app] $json", "[pod/web-b/app] $json")))
+        assertEquals(listOf("[pod/web-a/app] plain [1, abc]"), LogFormat.pretty("[pod/web-a/app] plain [1, abc]"))
+
         val p = LogFormat.pretty(stamped)
         assertEquals("2026-12-17T09:50:04.446868700Z {", p.first())
         assertTrue(p.contains("  \"message\": \"Accepted <TaskAck> for workflow\","))

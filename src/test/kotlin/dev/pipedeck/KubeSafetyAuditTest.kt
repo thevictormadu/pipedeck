@@ -70,6 +70,7 @@ class KubeSafetyAuditTest {
         WorkloadEvents.load(cli, EventScope.Pod(binding, "web-1", "web-1-uid"), now)
         cli.logs(binding.scope, KubeLogRequest("web-1", "app", previous = false, follow = true, tail = 1000, timestamps = true)).toList()
         cli.logs(binding.scope, KubeLogRequest("web-1", "app", previous = true, follow = false, tail = 1000)).toList()
+        cli.logs(binding.scope, KubeLogRequest("web", "app", previous = false, follow = true, tail = 300, selector = "app=web", maxRequests = 5)).toList()
         WorkloadConfigMaps.load(cli, binding.scope, "app-config")
 
         val calls = rec.calls.toList()

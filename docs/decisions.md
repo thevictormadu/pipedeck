@@ -217,3 +217,8 @@ The plan and events API would give exact per-step status and logs, but `fly curl
   - Each build row carries inline actions (`RowContent.actions`): View Logs, Copy Build ID, Open in Browser (only when a web URL exists). They sit right-aligned on the row's second line under the age, with hover highlight and tooltips; the row's context menu offers the same, and Space opens logs.
   - Logs use a notes-style icon (`AllIcons.FileTypes.Text`) everywhere, including pod logs.
   - The label stays "Recent builds": Concourse and Fly call them builds.
+73. **RUNTIME cards collapse; logs of all pods of a Deployment** (owner).
+  - Cards start collapsed in every new detail tab (session only, not persisted). Collapsed shows the header, summary line and warnings; the chevron or title toggles.
+  - "Logs of All Pods" (notes icon on the card header, ⋮ menu) opens one tab: `logs --selector=SEL -c MAIN --tail=300 --follow --prefix --max-log-requests=clamp(pods,5,20)`. MAIN is the linked container or the first app container.
+  - Refused for selectors with matchExpressions, before the Deployment is read, or with no pods. `--previous` is never combined with a selector.
+  - Pods are those present when the stream started; Reconnect reads the current pods again. Lines keep the `[pod/NAME/CONTAINER]` prefix; JSON formatting skips it.

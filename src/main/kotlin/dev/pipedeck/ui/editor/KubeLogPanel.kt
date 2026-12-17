@@ -137,7 +137,7 @@ class KubeLogPanel(
             addSeparator()
             add(action("Stop Stream", "Stops reading this log locally. The pod is not affected.", AllIcons.Actions.Suspend,
                 enabled = { session.state.active }) { session.stop() })
-            add(action("Reconnect", "Reload the last ${KubeLogFile.TAIL} lines of this same pod and container", AllIcons.Actions.Refresh,
+            add(action("Reconnect", if (key.allPods) "Reload the last ${file.tail} lines of each current pod" else "Reload the last ${KubeLogFile.TAIL} lines of this same pod and container", AllIcons.Actions.Refresh,
                 enabled = { !session.state.active }) { session.reconnect() })
             add(action("Clear Displayed Log", "Clears only what is shown here", AllIcons.Actions.GC) { session.clearDisplay() })
             add(action("Copy kubectl Command", "The equivalent read-only command, to run yourself", AllIcons.Actions.Copy) {
@@ -152,17 +152,27 @@ class KubeLogPanel(
         val title = JPanel(com.intellij.ui.components.panels.HorizontalLayout(0)).apply {
             isOpaque = false
             add(badge); add(Box.createHorizontalStrut(JBUI.scale(8)))
-            add(JBLabel(key.pod).apply { font = font.deriveFont(Font.BOLD) })
+            add(JBLabel(if (key.allPods) "${key.pod} · all pods" else key.pod).apply { font = font.deriveFont(Font.BOLD) })
             add(JBLabel(" › ").apply { foreground = UIUtil.getContextHelpForeground() })
             add(JBLabel(key.container).apply { font = font.deriveFont(Font.BOLD) })
             add(Box.createHorizontalStrut(JBUI.scale(8)))
-            add(JBLabel(if (key.previous) "previous container instance" else "current container instance").apply {
+            add(JBLabel(when {
+                key.allPods -> "lines prefixed by pod; pods present when the stream started"
+                key.previous -> "previous container instance"
+                else -> "current container instance"
+            }).apply {
                 foreground = UIUtil.getContextHelpForeground(); font = smallFont()
             })
             toolTipText = file.scopeText
         }
         val switches = JPanel(com.intellij.ui.components.panels.HorizontalLayout(0)).apply {
             isOpaque = false
+            if (key.allPods) {
+                add(ActionLink("Deployment events") {
+                    KubeEditorOpener.openEvents(project, dev.pipedeck.application.workload.EventScope.Deployment(file.binding), file.pipeline)
+                })
+                return@apply
+            }
             add(ActionLink(if (key.previous) "Open current log" else "Open previous log") { openSibling(key.container, !key.previous) })
             file.containers.filter { it != key.container }.forEach { c ->
                 add(Box.createHorizontalStrut(JBUI.scale(12)))
@@ -196,7 +206,10 @@ class KubeLogPanel(
         onSessionChanged()
     }
 
-    private fun command() = "kubectl --context ${key.context} -n ${key.namespace} logs ${key.pod} -c ${key.container} --tail=${KubeLogFile.TAIL}" +
+    private fun command() = if (key.allPods)
+        "kubectl --context ${key.context} -n ${key.namespace} logs --selector=${key.selector} -c ${key.container} --tail=${file.tail} --follow --prefix" +
+            " --max-log-requests=${file.request().maxRequests}" + (if (file.timestamps) " --timestamps" else "")
+    else "kubectl --context ${key.context} -n ${key.namespace} logs ${key.pod} -c ${key.container} --tail=${KubeLogFile.TAIL}" +
         (if (key.previous) " --previous" else " --follow") + (if (file.timestamps) " --timestamps" else "")
 
     private fun openSibling(container: String, previous: Boolean) =
@@ -222,7 +235,11 @@ class KubeLogPanel(
 
     private fun stateText(): String = when (session.state) {
         LogState.LIVE -> "following new lines"
-        LogState.COMPLETED -> if (key.previous) "log of the container instance before its last restart" else "stream ended (container stopped or the connection closed)"
+        LogState.COMPLETED -> when {
+            key.previous -> "log of the container instance before its last restart"
+            key.allPods -> "stream ended (pods stopped or the connection closed); Reconnect reads the current pods"
+            else -> "stream ended (container stopped or the connection closed)"
+        }
         LogState.STOPPED -> "stopped locally; the pod is not affected"
         else -> session.state.label.lowercase()
     }
@@ -235,7 +252,7 @@ class KubeLogPanel(
         metaLabel.text = listOf(
             "${key.context} / ${key.namespace}",
             "${file.binding.environment} · ${file.binding.name}",
-            "last ${KubeLogFile.TAIL} lines" + if (!key.previous) ", then live" else "",
+            (if (key.allPods) "last ${file.tail} lines per pod" else "last ${KubeLogFile.TAIL} lines") + if (!key.previous) ", then live" else "",
             stateText(),
             "${session.buffer.lineCount} lines",
         ).joinToString("  ·  ")
@@ -248,7 +265,7 @@ class KubeLogPanel(
         }
         truncationLabel.isVisible = session.buffer.truncated
         if (session.state == LogState.UNAVAILABLE) editor.setPlaceholder(session.message ?: "Log unavailable")
-        else if (session.state == LogState.COMPLETED && document.textLength == 0) editor.setPlaceholder("The container wrote no output.")
+        else if (session.state == LogState.COMPLETED && document.textLength == 0) editor.setPlaceholder(if (key.allPods) "The pods wrote no output." else "The container wrote no output.")
         newLinesLink.isVisible = newLines > 0 && !follow
         newLinesLink.text = "↓ $newLines new lines. Jump to end and follow"
         updateReplaced()
@@ -259,7 +276,7 @@ class KubeLogPanel(
      * and offer a current pod explicitly; never switch on the user's behalf.
      */
     private fun updateReplaced() {
-        if (disposed) return
+        if (disposed || key.allPods) return
         replacedHolder.removeAll()
         val snap = service.workloads.snapshot(file.binding.id)
         val pods = snap?.pods
@@ -360,8 +377,8 @@ class KubeLogPanel(
 
     /** Colours keys, strings, numbers and literals of a pretty-printed line with the editor scheme's colours. */
     private fun colourJson(offset: Int, text: String) {
-        val start = text.indexOfFirst { it == '{' || it == '[' }
-        if (start < 0) return
+        val skip = if (text.startsWith("[pod/")) text.indexOf("] ").let { if (it < 0) return else it + 2 } else 0
+        val start = (skip until text.length).firstOrNull { text[it] == '{' || text[it] == '[' } ?: return
         val scheme = editor.colorsScheme
         for (t in dev.pipedeck.application.logs.LogFormat.tokens(text.substring(start))) {
             if (jsonHighlighters.size >= MAX_JSON_MARKS) return

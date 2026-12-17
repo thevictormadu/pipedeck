@@ -232,3 +232,11 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 - Smoke workloads PNG shows TRAFFIC, LEADER and CONFIG.
 
 178 unit tests.
+
+## Collapsible cards and all-pods logs (decision 73)
+- `KubectlTest`: selector logs allowed only with `-c` and `--tail`; `--prefix`/`--max-log-requests` only in selector mode; selector with `--previous` refused.
+- `LogTest`: pod prefix is skipped before JSON parsing.
+- Smoke: `workloads-collapsed-900.png` shows header, summary and warning only.
+- Manual: chevron/title toggles; notes icon opens "NAME · all pods" with lines from every pod; Reconnect re-reads pods.
+
+179 unit tests.

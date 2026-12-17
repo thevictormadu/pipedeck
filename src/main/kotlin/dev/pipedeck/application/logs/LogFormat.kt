@@ -73,8 +73,10 @@ object LogFormat {
     private fun parse(line: String): Pair<String, com.google.gson.JsonElement>? {
         if (line.length > MAX_LINE) return null
         val end = line.trimEnd()
-        val start = end.indexOfFirst { it == '{' || it == '[' }
-        if (start < 0 || start > MAX_PREFIX) return null
+        // kubectl --prefix ("[pod/NAME/CONTAINER] ") comes before any timestamp; it is part of the prefix, not JSON.
+        val skip = if (end.startsWith("[pod/")) end.indexOf("] ").let { if (it < 0) return null else it + 2 } else 0
+        val start = end.indexOfFirst(skip) { it == '{' || it == '[' }
+        if (start < 0 || start - skip > MAX_PREFIX) return null
         val last = end.last()
         if (!(end[start] == '{' && last == '}') && !(end[start] == '[' && last == ']')) return null
         val text = end.substring(start)
@@ -85,4 +87,9 @@ object LogFormat {
             if (!element.isJsonObject && !element.isJsonArray) null else line.substring(0, start) to element
         }.getOrNull()
     }
+}
+
+private inline fun String.indexOfFirst(from: Int, predicate: (Char) -> Boolean): Int {
+    for (i in from until length) if (predicate(this[i])) return i
+    return -1
 }

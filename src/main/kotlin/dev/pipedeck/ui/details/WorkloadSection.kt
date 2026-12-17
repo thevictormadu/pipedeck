@@ -50,6 +50,8 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
     private var ticks = 0
     /** Pod lists the user toggled; otherwise pods are open unless the workload is Ready. */
     private val podsToggled = HashMap<String, Boolean>()
+    /** Cards the user expanded in this tab; every card starts collapsed (owner). */
+    private val expandedCards = HashSet<String>()
 
     val component = JPanel(BorderLayout()).apply {
         border = JBUI.Borders.empty(6, 12, 8, 8)
@@ -79,7 +81,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         val now = Instant.now()
         // Listing Deployments for suggestions runs kubectl, so only while the tab is visible.
         val suggestions = if (component.isShowing) service.workloadSuggestions(key) else null
-        val state = bindings.map { b -> Triple(b, service.workloads.snapshot(b.id), service.workloads.loading(b.id)) } to ciKey(bindings) to podsToggled.toMap() to suggestions
+        val state = bindings.map { b -> Triple(b, service.workloads.snapshot(b.id), service.workloads.loading(b.id)) } to ciKey(bindings) to podsToggled.toMap() to expandedCards.toSet() to suggestions
         if (state == shown) return
         shown = state
         rows.removeAll()
@@ -107,6 +109,9 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
                 watched = service.isWorkloadWatched(b.id),
                 toggleWatched = { service.setWorkloadWatched(b, !service.isWorkloadWatched(b.id)); shown = null; refresh() },
                 configMap = { ref -> dev.pipedeck.ui.editor.KubeConfigMapOpener.open(project, b, ref.name, ref.usages) },
+                expanded = b.id in expandedCards,
+                toggleExpanded = { if (!expandedCards.remove(b.id)) expandedCards += b.id; refresh() },
+                allLogs = { allLogs(b) },
             )))
         }
         rows.revalidate(); rows.repaint()
@@ -156,8 +161,12 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
 
     private fun ciKey(bindings: List<WorkloadBinding>) = bindings.map { ci(it) }
 
+    private fun allLogs(b: WorkloadBinding) =
+        KubeEditorOpener.openDeploymentLogs(project, b, key, service.workloads.snapshot(b.id)?.takeIf { it.binding == b })
+
     private fun menu(b: WorkloadBinding, c: java.awt.Component) {
         val menu = DefaultActionGroup().apply {
+            add(action("Logs of All Pods", "Main container of every pod, merged and prefixed by pod, live", dev.pipedeck.ui.details.PipelineDetailPanel.LOGS_ICON) { allLogs(b) })
             add(action("Deployment Events", "Recent events for the Deployment, its ReplicaSets and pods", AllIcons.General.Information) {
                 KubeEditorOpener.openEvents(project, EventScope.Deployment(b), key)
             })

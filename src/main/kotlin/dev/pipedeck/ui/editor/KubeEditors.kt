@@ -28,7 +28,10 @@ import dev.pipedeck.infrastructure.kube.KubeLogRequest
 import java.beans.PropertyChangeListener
 import javax.swing.JComponent
 
-/** Exact identity of a pod container log: context, namespace, pod (name and UID), container, current or previous instance. */
+/**
+ * Exact identity of a pod container log: context, namespace, pod (name and UID), container, current or previous instance.
+ * With [selector] set it is the merged log of a Deployment's pods ([pod] then holds the Deployment name, [podUid] is empty).
+ */
 data class KubeLogKey(
     val context: String,
     val namespace: String,
@@ -36,7 +39,10 @@ data class KubeLogKey(
     val podUid: String,
     val container: String,
     val previous: Boolean,
-)
+    val selector: String? = null,
+) {
+    val allPods: Boolean get() = selector != null
+}
 
 class KubeLogFile(
     val key: KubeLogKey,
@@ -49,13 +55,23 @@ class KubeLogFile(
 ) : LightVirtualFile(title, PlainTextFileType.INSTANCE, ""), PipeDeckTabFile {
     /** Display option, not identity: changing it reloads the same stream with `--timestamps`. */
     @Volatile var timestamps = false
+    /** All-pods mode: how many pods kubectl may stream at once (set from the latest observation on each (re)connect). */
+    @Volatile var podCount = 1
 
     init { isWritable = false }
 
-    fun request(): KubeLogRequest = KubeLogRequest(key.pod, key.container, previous = key.previous, follow = !key.previous, tail = TAIL, timestamps = timestamps)
+    val tail: Int get() = if (key.allPods) ALL_PODS_TAIL else TAIL
+
+    fun request(): KubeLogRequest = KubeLogRequest(key.pod, key.container, previous = key.previous, follow = !key.previous, tail = tail,
+        timestamps = timestamps, selector = key.selector, maxRequests = podCount.coerceIn(MIN_STREAMS, MAX_STREAMS))
 
     companion object {
         const val TAIL = 1_000
+        /** Per pod, so a 3-replica Deployment shows up to 900 recent lines. */
+        const val ALL_PODS_TAIL = 300
+        /** kubectl's default concurrency; the upper bound keeps a large Deployment from opening dozens of streams. */
+        const val MIN_STREAMS = 5
+        const val MAX_STREAMS = 20
     }
 }
 
@@ -103,6 +119,52 @@ object KubeEditorOpener {
             LogSession(key, title, {
                 val r = file.request()
                 LogStreamInfo(if (r.follow) LogMode.LIVE else LogMode.HISTORICAL, service.kubectl.logs(binding.scope, r))
+            }, service.scope, lines, retryDelaysMs = emptyList())
+        }
+        if (session == null) {
+            NotificationGroupManager.getInstance().getNotificationGroup("PipeDeck")
+                .createNotification("Too many active log streams", "Stop or close another live log tab first.", NotificationType.WARNING)
+                .notify(project)
+            return
+        }
+        registry.put(key, file)
+        com.intellij.openapi.fileEditor.OpenFileDescriptor(project, file).navigate(true)
+    }
+
+    /**
+     * The [container] (the link's default, else each pod's first app container) of every pod matching the Deployment's
+     * selector, merged and prefixed by pod. kubectl reads the pods present when the stream starts; Reconnect re-reads them.
+     * Refused when the selector uses matchExpressions, since the labels alone could match other pods.
+     */
+    fun openDeploymentLogs(project: Project, binding: WorkloadBinding, pipeline: PipelineKey?, snapshot: dev.pipedeck.application.workload.WorkloadSnapshot?) {
+        val d = snapshot?.deployment
+        val selector = d?.takeIf { !it.selectorHasExpressions }?.let { dev.pipedeck.infrastructure.kube.KubeScope.selector(it.selector) }
+        val pods = snapshot?.pods.orEmpty().filter { !it.deleting }
+        val container = binding.container ?: pods.firstNotNullOfOrNull { it.app.firstOrNull()?.name }
+        val problem = when {
+            d == null -> "The Deployment has not been read yet. Refresh it and try again."
+            selector == null -> "This Deployment's selector uses expressions, so PipeDeck cannot read all its pods safely. Open logs per pod instead."
+            pods.isEmpty() -> "${binding.name} has no running pods."
+            container == null -> "No container found in the pods of ${binding.name}."
+            else -> null
+        }
+        if (problem != null) {
+            NotificationGroupManager.getInstance().getNotificationGroup("PipeDeck")
+                .createNotification("Logs of all pods unavailable", problem, NotificationType.INFORMATION).notify(project)
+            return
+        }
+        val key = KubeLogKey(binding.context, binding.namespace, binding.name, "", container!!, previous = false, selector = selector)
+        val registry = KubeFileRegistry.getInstance(project)
+        registry.get(key)?.let { com.intellij.openapi.fileEditor.OpenFileDescriptor(project, it).navigate(true); return }
+        val service = PipeDeckService.getInstance(project)
+        val title = "${binding.name} · all pods"
+        val scopeText = "${binding.context} / ${binding.namespace} › Deployment ${binding.name} › pods matching $selector › container $container › live · ${binding.environment}"
+        val file = KubeLogFile(key, binding, pipeline, listOf(container), title, scopeText)
+        val manager = LogSessionManager.getInstance(project)
+        val session = manager.getOrCreate(key) { lines ->
+            LogSession(key, title, {
+                file.podCount = service.workloads.snapshot(binding.id)?.pods?.count { !it.deleting } ?: pods.size
+                LogStreamInfo(LogMode.LIVE, service.kubectl.logs(binding.scope, file.request()))
             }, service.scope, lines, retryDelaysMs = emptyList())
         }
         if (session == null) {

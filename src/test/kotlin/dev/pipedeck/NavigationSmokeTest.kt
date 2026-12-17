@@ -113,6 +113,7 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         val gone = dev.pipedeck.application.workload.WorkloadSnapshot(b, now, failure =
             dev.pipedeck.infrastructure.kube.KubeFailure(dev.pipedeck.infrastructure.kube.KubeFailureKind.AUTH, "Not signed in", "kubelogin get-token"))
         val actions = dev.pipedeck.ui.details.WorkloadCard.Actions({}, {}, {}, {})
+        val collapsed = dev.pipedeck.ui.details.WorkloadCard.Actions({}, {}, {}, {}, expanded = false)
         val panel = javax.swing.JPanel(com.intellij.ui.components.panels.VerticalLayout(0))
         listOf(ready to dev.pipedeck.domain.model.BuildStatus.SUCCEEDED, rolling to dev.pipedeck.domain.model.BuildStatus.RUNNING,
             degraded to dev.pipedeck.domain.model.BuildStatus.SUCCEEDED, forbidden to null, gone to null).forEach { (snap, ci) ->
@@ -120,6 +121,14 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             panel.add(javax.swing.Box.createVerticalStrut(12))
         }
         for (width in listOf(320, 900)) paint(panel, width, "workloads", 1800)
+        // Collapsed cards (the default): header, summary line and warnings only.
+        val folded = javax.swing.JPanel(com.intellij.ui.components.panels.VerticalLayout(0))
+        listOf(ready to dev.pipedeck.domain.model.BuildStatus.FAILED, degraded to dev.pipedeck.domain.model.BuildStatus.SUCCEEDED).forEach { (snap, ci) ->
+            folded.add(dev.pipedeck.ui.details.WorkloadCard.build(b, snap, false, ci, true, now.plusSeconds(20), collapsed))
+        }
+        fun texts(c: java.awt.Container): List<java.awt.Component> = c.components.flatMap { listOf(it) + ((it as? java.awt.Container)?.let(::texts) ?: emptyList()) }
+        assertTrue(texts(folded).filterIsInstance<com.intellij.ui.components.ActionLink>().none { it.text.startsWith("Pods") })
+        paint(folded, 900, "workloads-collapsed", 400)
 
         // Clicking the card's icon buttons and a pod's "Logs" link anchors popups on a component (regression: ClassCastException).
         val anchors = mutableListOf<java.awt.Component>()

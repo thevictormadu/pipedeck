@@ -46,6 +46,11 @@ internal object WorkloadCard {
         val toggleWatched: () -> Unit = {},
         /** Open a referenced ConfigMap in a read-only editor tab. */
         val configMap: (ConfigMapRef) -> Unit = {},
+        /** Collapsed cards show only the header, the summary line and warnings. */
+        val expanded: Boolean = true,
+        val toggleExpanded: () -> Unit = {},
+        /** Merged live logs of every pod's main container. */
+        val allLogs: () -> Unit = {},
     )
 
     fun build(
@@ -63,22 +68,29 @@ internal object WorkloadCard {
             border = JBUI.Borders.empty(6, 0, 4, 0)
         }
         card.add(header(binding, snapshot, loading, now, actions))
+        // Everything under the header lines up with the pill, after the chevron.
+        val body = JPanel(VerticalLayout(0)).apply { isOpaque = false; alignmentX = 0f; border = JBUI.Borders.emptyLeft(CHEVRON_INDENT) }
+        card.add(body)
         val d = snapshot?.deployment
-        card.add(muted(listOfNotNull(
+        body.add(muted(listOfNotNull(
             snapshot?.let { WorkloadRules.summary(it) } ?: if (loading) "Reading status…" else "Not observed yet",
             d?.revision?.let { "revision $it" },
             "${binding.namespace} · ${binding.context}",
             binding.job?.let { "job $it" },
         ).joinToString("  ·  ")))
 
-        if (snapshot != null) notices(snapshot, ci, actions).forEach { card.add(it) }
-        if (snapshot?.pods != null) pods(snapshot, podsExpanded, now, actions).forEach { card.add(it) }
+        if (snapshot != null) notices(snapshot, ci, actions, collapsed = !actions.expanded).forEach { body.add(it) }
+        if (!actions.expanded) return card
+        if (snapshot?.pods != null) pods(snapshot, podsExpanded, now, actions).forEach { body.add(it) }
         if (d != null) {
-            extras(snapshot).forEach { card.add(it) }
-            sections(snapshot, now, actions).forEach { card.add(it) }
+            extras(snapshot).forEach { body.add(it) }
+            sections(snapshot, now, actions).forEach { body.add(it) }
         }
         return card
     }
+
+    /** Left inset of the lines under the header, so they align with the pill after the chevron. */
+    private val CHEVRON_INDENT get() = JBUI.scale(22)
 
     fun badge(h: WorkloadHealth): Badge = when (h) {
         WorkloadHealth.READY -> Badge(h.label, StatusUi.icon(BuildStatus.SUCCEEDED), RowColors.success)
@@ -91,7 +103,15 @@ internal object WorkloadCard {
     private fun header(b: WorkloadBinding, s: WorkloadSnapshot?, loading: Boolean, now: Instant, actions: Actions): JPanel {
         val health = s?.health ?: WorkloadHealth.UNKNOWN
         val pill = BadgeComponent().apply { update(badge(health), false, false) }
-        val west = flow(pill, JBLabel("<html><b>${esc(b.environment)}</b>&nbsp;&nbsp;${esc(b.name)}</html>"))
+        val chevron = icon(if (actions.expanded) AllIcons.General.ArrowDown else AllIcons.General.ArrowRight,
+            if (actions.expanded) "Collapse" else "Expand") { actions.toggleExpanded() }
+        val name = JBLabel("<html><b>${esc(b.environment)}</b>&nbsp;&nbsp;${esc(b.name)}</html>")
+        val west = flow(chevron, pill, name)
+        // The whole title (not just the chevron) toggles, like a tree node.
+        val toggle = object : java.awt.event.MouseAdapter() {
+            override fun mouseClicked(e: java.awt.event.MouseEvent) { if (e.button == java.awt.event.MouseEvent.BUTTON1) actions.toggleExpanded() }
+        }
+        for (c in listOf(west, pill, name)) { c.addMouseListener(toggle); c.cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR) }
         val observed = when {
             loading -> JBLabel(AnimatedIcon.Default.INSTANCE).apply { toolTipText = "Reading from the cluster…" }
             s != null -> JBLabel(StatusUi.relative(s.observedAt, now)).apply {
@@ -104,6 +124,7 @@ internal object WorkloadCard {
             observed,
             icon(if (actions.watched) StatusUi.bellFilled else StatusUi.bell,
                 if (actions.watched) "Health notifications on: click to stop" else "Notify me when this workload's health changes (reads it every minute)") { actions.toggleWatched() },
+            icon(PipelineDetailPanel.LOGS_ICON, "Logs of all pods (main container, live, prefixed by pod)") { actions.allLogs() },
             icon(AllIcons.Actions.Refresh, "Refresh now (read-only)") { actions.refresh() },
             icon(AllIcons.Actions.More, "More actions") { actions.more(it) },
         ).toTypedArray())
@@ -117,7 +138,7 @@ internal object WorkloadCard {
         }
     }
 
-    private fun notices(s: WorkloadSnapshot, ci: BuildStatus?, actions: Actions): List<JComponent> {
+    private fun notices(s: WorkloadSnapshot, ci: BuildStatus?, actions: Actions, collapsed: Boolean): List<JComponent> {
         val out = mutableListOf<JComponent>()
         s.failure?.let { out += failure(it, null, actions, error = true) }
         if (s.recreated) out += notice(AllIcons.General.Warning,
@@ -131,7 +152,7 @@ internal object WorkloadCard {
             ci != null && ci in setOf(BuildStatus.FAILED, BuildStatus.ERRORED) && health == WorkloadHealth.READY ->
                 out += notice(AllIcons.General.Information, "The workload is ready, but the latest ${if (s.binding.job != null) "deploy job" else "CI"} build did not succeed.")
         }
-        if (health == WorkloadHealth.READY) out += muted("Observed ready; not verified to be running a particular build (no digest or revision evidence from CI).")
+        if (health == WorkloadHealth.READY && !collapsed) out += muted("Observed ready; not verified to be running a particular build (no digest or revision evidence from CI).")
         if (d.paused) out += notice(AllIcons.General.Information, "Rollouts are paused for this Deployment.")
         d.conditions.filter { c -> (c.type == "ReplicaFailure" && c.status == "True") || (c.type != "ReplicaFailure" && c.status != "True") }.forEach { c ->
             out += notice(AllIcons.General.Warning, "${c.type}: ${c.status}" + (c.reason?.let { " · $it" } ?: "") + (c.message?.let { " — $it" } ?: ""))
