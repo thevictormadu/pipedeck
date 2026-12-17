@@ -25,12 +25,15 @@ private class BadgeComponent : JComponent() {
     var selected = false
     private val badgeFont get() = UIUtil.getLabelFont().deriveFont(UIUtil.getFontSize(UIUtil.FontSize.SMALL))
 
-    override fun getPreferredSize(): java.awt.Dimension {
-        val b = badge ?: return java.awt.Dimension(0, 0)
+    /** Sizes the pill for its current text. Setting the size explicitly invalidates the cached layout of the reused renderer. */
+    fun update(b: Badge?, isSelected: Boolean) {
+        badge = b
+        selected = isSelected
         val fm = getFontMetrics(badgeFont)
-        val w = JBUI.scale(8) + b.icon.iconWidth + JBUI.scale(4) + fm.stringWidth(b.text) + JBUI.scale(8)
-        val h = maxOf(b.icon.iconHeight, fm.height) + JBUI.scale(4)
-        return java.awt.Dimension(w, h)
+        preferredSize = if (b == null) java.awt.Dimension(0, 0) else java.awt.Dimension(
+            JBUI.scale(6) + b.icon.iconWidth + JBUI.scale(4) + fm.stringWidth(b.text) + JBUI.scale(10),
+            maxOf(b.icon.iconHeight, fm.height) + JBUI.scale(4),
+        )
     }
 
     override fun paintComponent(g: java.awt.Graphics) {
@@ -93,8 +96,7 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
         c.titleExtra?.let { line1.append("  $it", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES) }
         line2.append(c.detail, com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES)
         c.trailingText?.let { time.append(it, com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES) }
-        badge.badge = c.badge
-        badge.selected = selected
+        badge.update(c.badge, selected)
         badge.foreground = if (selected) list.selectionForeground else UIUtil.getListForeground()
         badge.isVisible = c.badge != null
         panel.background = if (selected) list.selectionBackground else list.background

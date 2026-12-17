@@ -15,8 +15,8 @@ import javax.swing.Icon
 object StatusUi {
     fun icon(s: BuildStatus): Icon = when (s) {
         BuildStatus.SUCCEEDED -> AllIcons.RunConfigurations.TestPassed
-        BuildStatus.FAILED -> AllIcons.RunConfigurations.TestFailed
-        BuildStatus.ERRORED -> AllIcons.RunConfigurations.TestError
+        BuildStatus.FAILED -> AllIcons.General.Error
+        BuildStatus.ERRORED -> AllIcons.General.Error
         BuildStatus.ABORTED -> AllIcons.RunConfigurations.TestTerminated
         BuildStatus.RUNNING -> AllIcons.Process.Step_4
         BuildStatus.PENDING -> AllIcons.RunConfigurations.TestNotRan
@@ -25,8 +25,8 @@ object StatusUi {
 
     fun icon(s: StepStatus): Icon = when (s) {
         StepStatus.SUCCEEDED -> AllIcons.RunConfigurations.TestPassed
-        StepStatus.FAILED -> AllIcons.RunConfigurations.TestFailed
-        StepStatus.ERRORED -> AllIcons.RunConfigurations.TestError
+        StepStatus.FAILED -> AllIcons.General.Error
+        StepStatus.ERRORED -> AllIcons.General.Error
         StepStatus.ABORTED -> AllIcons.RunConfigurations.TestTerminated
         StepStatus.RUNNING -> AllIcons.Process.Step_4
         StepStatus.PENDING -> AllIcons.RunConfigurations.TestNotRan
