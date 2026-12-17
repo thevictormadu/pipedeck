@@ -291,6 +291,17 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         }
     }
 
+    fun testContextComboOpensSearchablePopupOnClick() {
+        val box = dev.pipedeck.ui.common.SearchableComboBox(com.intellij.ui.CollectionComboBoxModel(mutableListOf("a", "b")), "Context")
+            .apply { isEditable = true }
+        assertFalse("arrow click must open the searchable popup, not the plain list", box.lafListReachableByMouse())
+        box.updateUI()
+        assertFalse("still rewired after a theme change", box.lafListReachableByMouse())
+        val buttons = box.components.filterIsInstance<javax.swing.JButton>()
+        assertTrue("combo has an arrow button", buttons.isNotEmpty())
+        assertTrue(buttons.all { b -> b.mouseListeners.count { it.javaClass.name.endsWith("OpenOnPress") } == 1 })
+    }
+
     fun testNamespacePillsAcceptOneValueAtATime() {
         var changes = 0
         val input = dev.pipedeck.ui.common.PillInput("Type a namespace and press Enter",
