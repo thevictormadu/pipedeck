@@ -31,6 +31,14 @@ class FlyCli(private val runner: CommandRunner, private val pathOverride: () -> 
     suspend fun version(): FlyCall<String> =
         call(listOf("--version"), target = "", timeout = Duration.ofSeconds(10)) { it.trim().takeIf { v -> v.matches(Regex("""\d+\.\d+\.\d+.*""")) } }
 
+    /** Un-timed text stream (e.g. `fly watch`); cancelling the flow kills the process. */
+    fun stream(args: List<String>): kotlinx.coroutines.flow.Flow<dev.pipedeck.infrastructure.cli.StreamEvent> =
+        when (val r = executable()) {
+            is FlyExecutable.Resolution.Found -> runner.stream(CommandSpec(r.path, args, timeout = Duration.ZERO))
+            is FlyExecutable.Resolution.NotFound ->
+                kotlinx.coroutines.flow.flowOf(dev.pipedeck.infrastructure.cli.StreamEvent.LaunchFailed(r.message))
+        }
+
     internal suspend fun <T> call(
         args: List<String>,
         target: String,

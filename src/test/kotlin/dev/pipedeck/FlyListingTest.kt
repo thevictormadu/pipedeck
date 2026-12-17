@@ -7,7 +7,11 @@ import dev.pipedeck.infrastructure.cli.CommandSpec
 import dev.pipedeck.infrastructure.cli.StreamEvent
 import dev.pipedeck.infrastructure.fly.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import dev.pipedeck.domain.ports.LogEvent
+import dev.pipedeck.domain.ports.LogMode
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -92,10 +96,10 @@ class FlyListingTest {
 
     // ---- provider ---------------------------------------------------------------------------------------------
 
-    private class Runner(val answer: (List<String>) -> CommandResult) : CommandRunner {
+    private class Runner(val streamed: List<StreamEvent> = emptyList(), val answer: (List<String>) -> CommandResult) : CommandRunner {
         val calls = mutableListOf<List<String>>()
         override suspend fun run(spec: CommandSpec): CommandResult = synchronized(calls) { calls += spec.args }.let { answer(spec.args) }
-        override fun stream(spec: CommandSpec): Flow<StreamEvent> = emptyFlow()
+        override fun stream(spec: CommandSpec): Flow<StreamEvent> { synchronized(calls) { calls += spec.args }; return streamed.asFlow() }
         fun sub(name: String) = synchronized(calls) { calls.filter { name in it } }
     }
 
@@ -108,7 +112,7 @@ class FlyListingTest {
         return FlyCiProvider(cli, FlyConnection(cli, clock), { "ci-main" }, { "" }, clock)
     }
 
-    private fun standard(builds: () -> CommandResult = { ok(fixture("builds.json")) }) = Runner { args ->
+    private fun standard(streamed: List<StreamEvent> = emptyList(), builds: () -> CommandResult = { ok(fixture("builds.json")) }) = Runner(streamed) { args ->
         when {
             "targets" in args -> ok(fixture("targets.txt"))
             "userinfo" in args -> ok(fixture("userinfo.json"))
@@ -188,5 +192,41 @@ class FlyListingTest {
         val exact = (p.pipeline(snaps[0].key) as CiResult.Success).data
         assertTrue(exact.jobsComplete)
         assertEquals(5, r.sub("jobs").size)
+    }
+
+    // ---- logs -------------------------------------------------------------------------------------------------
+
+    private val versionWarning = "WARNING:\n\nfly version (8.3.1) is out of sync with the target (8.3.4). to sync up, run the following:\n\n    fly -t ci-main sync\n"
+
+    private fun logs(vararg e: StreamEvent) = runBlocking { FlyLogs.events(flowOf(*e), "ci-main").toList() }
+
+    @Test fun watchExitCodeIsNotABuildStatus() {
+        val out = logs(StreamEvent.Output("running tests\r\n"), StreamEvent.Output("failed\r\n"), StreamEvent.Exited(201, versionWarning))
+        assertEquals(listOf(LogEvent.Chunk("running tests\r\n"), LogEvent.Chunk("failed\r\n"), LogEvent.Completed), out)
+    }
+
+    @Test fun watchDiagnosticsBecomeUnavailableOrDisconnected() {
+        val auth = logs(StreamEvent.Exited(1, versionWarning + "not authorized. run the following to log in:\n\n    fly -t ci-main login\n")).single()
+        assertTrue(auth is LogEvent.Unavailable && "fly -t ci-main login" in auth.reason && "sync" !in auth.reason)
+
+        val lost = logs(StreamEvent.Output("step 1\n"), StreamEvent.Exited(1, "could not reach the Concourse server called ci-main: connection refused")).last()
+        assertTrue(lost is LogEvent.Disconnected && "Server unreachable" in lost.reason)
+
+        assertTrue(logs(StreamEvent.LaunchFailed("no such file")).single() is LogEvent.Unavailable)
+    }
+
+    @Test fun logsWatchTheBuildReadOnly() = runBlocking {
+        val r = standard(streamed = listOf(StreamEvent.Output("hello\n"), StreamEvent.Exited(0, "")))
+        val p = provider(r)
+        val snaps = (p.pipelines() as CiResult.Success).data
+        val tests = snaps[0].jobs.single { it.key.name == "tests" }
+
+        val finished = p.logs(tests.lastCompleted!!.key)
+        assertEquals(LogMode.HISTORICAL, finished.mode)
+        assertEquals(listOf(LogEvent.Chunk("hello\n"), LogEvent.Completed), finished.events.toList())
+        assertEquals(listOf("-t", "ci-main", "watch", "-b", "70002"), r.calls.last())
+
+        assertEquals(LogMode.LIVE, p.logs(tests.latest!!.key).mode)
+        assertTrue("never aborts or hijacks", r.calls.flatten().none { it in setOf("abort-build", "hijack", "intercept", "execute") })
     }
 }

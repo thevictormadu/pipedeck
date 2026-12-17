@@ -40,12 +40,12 @@ class FlyCiProvider(
 
     private val lock = Mutex()
     private var scopeKey: String? = null
-    private var scope: FlyScope? = null
+    @Volatile private var scope: FlyScope? = null
     private var scopeCheckedAt: Instant = Instant.EPOCH
     private var pipelines: List<FlyPipeline> = emptyList()
-    private val feed = HashMap<Long, FlyBuild>()
+    private val feed = java.util.concurrent.ConcurrentHashMap<Long, FlyBuild>()
     private var feedLoadedAt: Instant? = null
-    private val jobsCache = HashMap<Long, JobsEntry>()
+    private val jobsCache = java.util.concurrent.ConcurrentHashMap<Long, JobsEntry>()
 
     override suspend fun pipelines(): CiResult<List<PipelineSnapshot>> = lock.withLock {
         val sc = when (val r = scope()) {
@@ -112,8 +112,19 @@ class FlyCiProvider(
     override suspend fun steps(build: BuildKey): StepsResult =
         StepsResult.Unsupported("Fly does not report structured steps; use the full build log.")
 
-    override fun logs(build: BuildKey): LogStreamInfo =
-        LogStreamInfo(LogMode.HISTORICAL, flowOf(LogEvent.Unavailable("Build logs from Fly are not available yet.")))
+    /**
+     * The whole log of a build via `fly watch -b ID` (replayed from the start, then followed while it runs). Mode is
+     * Live unless the build is known to be finished; the build's status always comes from the API, not the stream.
+     */
+    override fun logs(build: BuildKey): LogStreamInfo {
+        val sc = scope ?: return LogStreamInfo(LogMode.HISTORICAL, flowOf(LogEvent.Unavailable("Not connected yet. Refresh the pipeline list first.")))
+        val id = build.id.toLongOrNull()
+            ?: return LogStreamInfo(LogMode.HISTORICAL, flowOf(LogEvent.Unavailable("Unknown build id.")))
+        val known = feed[id] ?: jobsCache.values.asSequence().flatMap { it.jobs }.flatMap { listOfNotNull(it.next, it.finished) }.firstOrNull { it.id == id }
+        val finished = known?.let { StatusNormalizer.build(it.status).isCompleted } == true
+        val args = listOf("-t", sc.target.name, "watch", "-b", id.toString()) + teamFlag(sc)
+        return LogStreamInfo(if (finished) LogMode.HISTORICAL else LogMode.LIVE, FlyLogs.events(cli.stream(args), sc.target.name))
+    }
 
     // ---- internals ------------------------------------------------------------------------------------------
 
