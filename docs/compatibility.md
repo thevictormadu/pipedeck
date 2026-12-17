@@ -12,6 +12,9 @@
 | Plugin range | `sinceBuild=251` (2025.1), no `untilBuild`; Java 21 bytecode, Kotlin API 2.1 (decision 80) | plugin verifier on 2025.1–2026.3; IC 2025.1 runtime via `runIde251` |
 | Plugin dependencies | `com.intellij.modules.platform` only (no Rider/Java modules) | `plugin.xml` |
 
+## Plugin verifier, 1.0.1 (17 Dec 2026)
+All **Compatible** with only the 263 `com.intellij.dvcs.repo` ignore: `IC-251.23774.435` (2 deprecated, 2 experimental), `IC-252.23892.409` (2), `IU-253.28294.334` (2), `RD-262.10315.191` (4), `IU-263.8311.190` (5). The reworked Terminal packages are no longer referenced (decision 81); 1.0.0 was flagged "Package not found (2)" by the Marketplace on IU-251.29188.72 and IU-252.28539.187.
+
 ## Plugin verifier, 1.0.0 with 2025.1+ range (17 Dec 2026)
 All **Compatible**, 0 internal API:
 - `IC-251.23774.435` (2 deprecated, 2 experimental), `IC-252.23892.409` (2 deprecated),

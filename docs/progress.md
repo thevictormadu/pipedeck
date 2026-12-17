@@ -15,6 +15,7 @@ Scope: Phase 0 and Phase 1A done (gate confirmed 2026-12-17). Phase 1B: PD-020 s
 | PD-015 settings + states | Done; confirmed manually by owner on Rider | |
 | PD-016 accessibility/themes/layout | Done for 1A: accessible names, text+icon status, narrow layouts; owner checklist passed | |
 | PD-017 tests | Done: 46 unit + 3 platform smoke (IDEA only, incl. offscreen detail/list/log render) | testing.md |
+| Release 1.0.1 (Marketplace verifier fix) | Done | decision 81; verifier Compatible on 251/252/253/262/263 with no terminal ignore |
 
 ## Phase 1A gate
 **Confirmed 2026-12-17.** The owner ran the manual checklist in testing.md in the sandbox Rider (RD-262.10315.191) and it

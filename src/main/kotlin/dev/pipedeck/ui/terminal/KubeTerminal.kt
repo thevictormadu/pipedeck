@@ -26,6 +26,8 @@ object KubeTerminal {
             if (reworked) TerminalTabs.open(project, tabName, command) else ClassicTerminalTabs.open(project, tabName, command)
         } catch (e: LinkageError) {
             logger<KubeTerminal>().warn("Terminal API not available", e)
+        } catch (e: ReflectiveOperationException) {
+            logger<KubeTerminal>().warn("Terminal API not available", e)
         }
     }
 }

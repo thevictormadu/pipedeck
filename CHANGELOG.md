@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.1
+- Marketplace compatibility fix for 2025.1–2025.2: the reworked Terminal API (2025.3+) is now called through reflection, so the plugin no longer references `com.intellij.terminal.frontend.*` packages that older IDEs lack (decision 81). No functional changes.
+
 ## 1.0.0 (first public release, JetBrains Marketplace)
 Published as "PipeDeck for Concourse CI" (MIT).
 - Pipelines tab only (inbox = "Recently updated" order), status/favourites/team filters, closable detail tabs.

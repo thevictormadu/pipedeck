@@ -18,6 +18,7 @@
         the Concourse project.</p>
     ]]></description>
     <change-notes><![CDATA[
+        <p><b>1.0.1</b>: fixes the Marketplace compatibility report for IntelliJ-based IDEs 2025.1–2025.2 (Terminal API). No functional changes.</p>
         <p><b>1.0.0</b>: first public release.</p>
         <ul>
           <li>Pipelines tab for Concourse via <code>fly</code>: several teams, status and favourites filters, "recently updated" order.</li>
