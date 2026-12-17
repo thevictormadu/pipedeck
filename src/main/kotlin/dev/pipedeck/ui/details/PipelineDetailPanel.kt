@@ -128,7 +128,19 @@ class PipelineDetailPanel(
 
     private fun buildHeader() {
         val group = DefaultActionGroup().apply {
-            add(object : ToggleAction("Pin", "Add to or remove from favourites", AllIcons.Nodes.NotFavoriteOnHover) {
+            add(object : ToggleAction("Subscribe", "Notify me about failures of this pipeline", StatusUi.bell) {
+                override fun getActionUpdateThread() = ActionUpdateThread.EDT
+                override fun isSelected(e: AnActionEvent) = service.isSubscribed(key)
+                override fun setSelected(e: AnActionEvent, state: Boolean) = service.toggleSubscribed(key)
+                override fun update(e: AnActionEvent) {
+                    super.update(e)
+                    val on = service.isSubscribed(key)
+                    // Same outlined/filled bell as the list row.
+                    e.presentation.icon = if (on) StatusUi.bellFilled else StatusUi.bell
+                    e.presentation.text = if (on) "Unsubscribe" else "Subscribe"
+                }
+            })
+            add(object : ToggleAction("Add to Favourites", "Add to or remove from favourites", AllIcons.Nodes.NotFavoriteOnHover) {
                 override fun getActionUpdateThread() = ActionUpdateThread.EDT
                 override fun isSelected(e: AnActionEvent) = service.isFavourite(key)
                 override fun setSelected(e: AnActionEvent, state: Boolean) = service.toggleFavourite(key)
@@ -136,16 +148,7 @@ class PipelineDetailPanel(
                     super.update(e)
                     val on = service.isFavourite(key)
                     e.presentation.icon = if (on) AllIcons.Nodes.Favorite else AllIcons.Nodes.NotFavoriteOnHover
-                    e.presentation.text = if (on) "Unpin" else "Pin"
-                }
-            })
-            add(object : ToggleAction("Subscribe", "Notify me about failures of this pipeline", AllIcons.Toolwindows.Notifications) {
-                override fun getActionUpdateThread() = ActionUpdateThread.EDT
-                override fun isSelected(e: AnActionEvent) = service.isSubscribed(key)
-                override fun setSelected(e: AnActionEvent, state: Boolean) = service.toggleSubscribed(key)
-                override fun update(e: AnActionEvent) {
-                    super.update(e)
-                    e.presentation.text = if (service.isSubscribed(key)) "Unsubscribe" else "Subscribe"
+                    e.presentation.text = if (on) "Remove from Favourites" else "Add to Favourites"
                 }
             })
             add(action("Refresh", "Refresh this pipeline now", AllIcons.Actions.Refresh) { service.refreshNow(); reloadHistory(keepSelection = true) })

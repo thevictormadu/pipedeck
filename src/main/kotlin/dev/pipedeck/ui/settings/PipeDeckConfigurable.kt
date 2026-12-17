@@ -32,7 +32,6 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
                     comboBox(NotificationMode.values().toList()).bindItem({ s.notificationMode }, { s.notificationMode = it ?: NotificationMode.FAILURES })
                         .applyToComponent { renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer { it.label } }
                 }
-                row { checkBox("Subscribe to a pipeline when pinning it").bindSelected(s::subscribeWhenPinning) }
                 row("Max retained log lines:") { intTextField(1_000..100_000).bindIntText(s::maxRetainedLines) }
                 row("Max concurrent live logs:") { intTextField(1..10).bindIntText(s::maxLiveSessions) }
             }

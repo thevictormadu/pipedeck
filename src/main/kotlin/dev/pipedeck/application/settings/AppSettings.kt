@@ -30,7 +30,6 @@ class AppSettings : PersistentStateComponent<AppSettings.State> {
         var monitoringEnabled: Boolean = true
         var refreshSeconds: Int = 30
         var notificationMode: NotificationMode = NotificationMode.FAILURES
-        var subscribeWhenPinning: Boolean = true
         var maxRetainedLines: Int = 10_000
         var maxLiveSessions: Int = 3
         var scenario: DemoScenario = DemoScenario.NORMAL

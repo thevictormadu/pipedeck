@@ -35,6 +35,9 @@ object StatusUi {
     }
 
     val pipeDeckIcon: Icon get() = IconLoader.getIcon("/icons/pipedeck.svg", StatusUi::class.java)
+    /** Outlined vs filled bell, so subscription state is carried by shape and not only by colour. */
+    val bell: Icon get() = IconLoader.getIcon("/icons/bell.svg", StatusUi::class.java)
+    val bellFilled: Icon get() = IconLoader.getIcon("/icons/bellFilled.svg", StatusUi::class.java)
 
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val absolute = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z")

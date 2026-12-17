@@ -234,10 +234,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
 
     fun toggleFavourite(key: PipelineKey) {
         val p = prefs.state
-        if (!p.favourites.remove(key.stableId)) {
-            p.favourites += key.stableId
-            if (settings.state.subscribeWhenPinning && key.stableId !in p.subscribed) p.subscribed += key.stableId
-        }
+        if (!p.favourites.remove(key.stableId)) p.favourites += key.stableId
         update { it }
     }
 

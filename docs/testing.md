@@ -19,14 +19,14 @@
 2. Click a pipeline row (it is marked read): a pipeline tab opens **inside the tool window**, not the editor; click the same pipeline again: same tab is focused. Open a second pipeline: two tabs. Each detail tab has a close "x" on the tab and a "Close" link in its header.
 3. In a failed build, use "Jump to first failed step", then "View logs": a read-only tab opens in the **main editor**; repeating focuses it.
 4. In the log: Follow toggle, scroll up (stops following, "N new lines" link), search (Aa/regex), next/prev error, Stop stream, Save (confirmation), notification-service log simulates a disconnect.
-5. Resize tool window to ~300px: no horizontal scrolling; Light and Dark themes; keyboard (Tab, Enter, Space on pin).
+5. Resize tool window to ~300px: no horizontal scrolling; Light and Dark themes; keyboard (Tab, Enter, Space on bell).
 6. Title action "Simulate Activity", Pause, Refresh; Settings > Tools > PipeDeck: pick scenarios (empty, partial, auth expired, CLI missing, offline) and see banners.
 
 ### Pipelines list rows (manual)
-- Rows at 280–360px: name shortens in the middle, tags disappear first, time and star stay aligned.
+- Rows at 280–360px: name shortens in the middle, tags disappear first, time and bell stay aligned.
 - Failed row: red pill, left accent strip, "job #N · step: X" lead text; job marks show a cross.
 - Running row: elapsed time updates within ~5s; "+N more" when several jobs run.
-- Star hidden on unpinned rows until hover/selection; Space and star click still pin.
+- Bell hidden on unsubscribed rows until hover/selection; filled blue when subscribed; Space and bell click toggle the subscription; favourites via the row menu.
 - Group: Status/Team shows headers that are skipped by arrow keys and ignore clicks.
 - Settings › Appearance › Compact list switches to one-line rows immediately.
 

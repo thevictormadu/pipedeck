@@ -65,7 +65,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
 
     private val list = RowList(
         CollectionListModel<Row>(), ::describe, { it.view?.key?.displayName ?: it.missingId ?: "" },
-        { open(it) }, ::menu, { togglePin(it) },
+        { open(it) }, ::menu, { toggleBell(it) },
     )
     private val count = JBLabel().apply { foreground = com.intellij.util.ui.UIUtil.getContextHelpForeground() }
     private val demoTag = TagStrip().apply { tags = listOf(Tag("DEMO", null)); toolTipText = "Demo mode: synthetic data" }
@@ -276,7 +276,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
         list.emptyText.text = when {
             state.lastSuccess == null && state.failure == null -> "Loading…"
             state.lastSuccess == null -> "No data: see the message above"
-            filter.scope == PipelineScope.FAVOURITES && attention.favourites.isEmpty() -> "No favourites yet. Click the star on a pipeline to pin it"
+            filter.scope == PipelineScope.FAVOURITES && attention.favourites.isEmpty() -> "No favourites yet. Right-click a pipeline and choose Add to Favourites"
+            filter.scope == PipelineScope.SUBSCRIBED && attention.subscribed.isEmpty() -> "No subscriptions yet. Click the bell on a pipeline to be notified about it"
             filter.scope == PipelineScope.PROJECT && attention.links.isEmpty() -> "No pipelines are linked to this project yet"
             filter.branch != null && shown.isEmpty() -> "No linked pipeline is known to build ${filter.branch}"
             state.pipelines.isEmpty() -> "No pipelines are visible to this team (this is a valid empty result)"
@@ -341,6 +342,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val detail = extras.joinToString("  ·  ")
 
         val fav = service.isFavourite(v.key)
+        val subscribed = service.isSubscribed(v.key)
         val isUnread = v.key.stableId in unread
         val time = s.lastActivityAt?.let { StatusUi.relative(it, now) }
         val tags = instanceChips(v.key.instanceVars)
@@ -366,7 +368,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
                 if (isUnread) "Unread" else null,
                 v.key.displayName, s.primary.label, detailLead, detail.ifEmpty { null },
                 if (jobs.isNotEmpty()) "${jobs.size} jobs: $jobSummary" else null,
-                time, if (fav) "favourite" else null,
+                time, if (fav) "favourite" else null, if (subscribed) "subscribed" else null,
             ).joinToString(", "),
             bold = isUnread, unread = isUnread, tags = tags,
             badge = statusBadge(s.primary),
@@ -375,15 +377,22 @@ class PipelinesPanel(private val project: Project) : Disposable {
             accent = if (s.primary.isProblem) RowColors.failure else null,
             tooltip = tooltip,
             trailingText = time,
-            trailingIcon = if (fav) AllIcons.Nodes.Favorite else AllIcons.Nodes.NotFavoriteOnHover,
-            trailingAlwaysVisible = fav,
-            trailingTooltip = if (fav) "Unpin (Space)" else "Pin (Space)",
+            trailingIcon = if (subscribed) StatusUi.bellFilled else StatusUi.bell,
+            trailingAlwaysVisible = subscribed,
+            trailingTooltip = if (subscribed) "Subscribed: you are notified about this pipeline. Click or Space to unsubscribe"
+                else "Subscribe to notifications (Space)",
         )
     }
 
     private fun open(r: Row) {
         if (r.isHeader) { r.groupKey?.let { toggleGroup(it) }; return }
         r.view?.let { nav.openPipeline(it.key) }
+    }
+
+    /** The row's bell; a missing favourite has no pipeline to subscribe to, so its trailing icon removes it. */
+    private fun toggleBell(r: Row) {
+        if (r.isHeader) return
+        if (r.view != null) service.toggleSubscribed(r.view.key) else service.removeFavouriteById(r.missingId!!)
     }
 
     private fun togglePin(r: Row) {
