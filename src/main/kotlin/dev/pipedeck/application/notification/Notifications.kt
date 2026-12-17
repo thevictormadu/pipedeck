@@ -35,8 +35,40 @@ object NotificationCoalescer {
     private val InboxItem.isFailure get() = status == BuildStatus.FAILED || status == BuildStatus.ERRORED
 }
 
+/**
+ * Wording for builds related to the user's push (decision 54). Only EXACT evidence may say "your changes"; candidates
+ * always say "possibly related" and why. Finished builds only, each at most once.
+ */
+object RelatedNotifications {
+    fun due(related: List<dev.pipedeck.application.correlation.RelatedBuild>, done: Set<String>) =
+        related.filter { it.build.status.isCompleted && it.build.key.stableId !in done }
+
+    fun title(rb: dev.pipedeck.application.correlation.RelatedBuild): String {
+        val what = "${rb.pipeline.displayName}: ${rb.build.key.title} ${rb.build.status.label.lowercase()}"
+        return if (rb.confidence == dev.pipedeck.application.correlation.Confidence.EXACT) {
+            if (rb.build.status == BuildStatus.SUCCEEDED) "Your changes built · $what" else "Build with your changes ${rb.build.status.label.lowercase()} · $what"
+        } else "Possibly related to your push · $what"
+    }
+
+    fun content(rb: dev.pipedeck.application.correlation.RelatedBuild): String =
+        if (rb.confidence == dev.pipedeck.application.correlation.Confidence.EXACT) "The CI provider reports this build used commit ${rb.track.short}."
+        else "Started after Concourse detected ${rb.track.short} on ${rb.track.branch}. Fly does not report which commit a build used, so it may have built a different change."
+}
+
 object PipeDeckNotifier {
     private const val GROUP = "PipeDeck"
+
+    fun notifyRelated(project: Project, items: List<dev.pipedeck.application.correlation.RelatedBuild>) {
+        val group = NotificationGroupManager.getInstance().getNotificationGroup(GROUP)
+        val nav = PipeDeckNavigator.getInstance(project)
+        for (rb in items.take(NotificationCoalescer.MAX_BALLOONS)) {
+            val type = if (rb.build.status.isProblem) NotificationType.WARNING else NotificationType.INFORMATION
+            group.createNotification(RelatedNotifications.title(rb), RelatedNotifications.content(rb), type)
+                .addAction(NotificationAction.createSimpleExpiring("View build") { nav.openPipeline(rb.pipeline, rb.build.key.job.name, rb.build.key.id) })
+                .addAction(NotificationAction.createSimpleExpiring("View logs") { nav.openLogs(rb.build.key) })
+                .notify(project)
+        }
+    }
 
     fun notify(project: Project, items: List<InboxItem>) {
         val group = NotificationGroupManager.getInstance().getNotificationGroup(GROUP)

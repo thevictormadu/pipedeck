@@ -148,3 +148,7 @@ Adapter (`ProjectBranches.states`) reads only public Git4Idea API (verifier clea
 
 ## PD-054 Related to your push (decision 53)
 `CommitTrackerTest.relatedBuildsComeOnlyFromDetectionWindows`: only builds that started in the detection window are related, one per job, unrelated pipelines and waiting tracks give nothing, a build after a newer version is excluded while the job's earlier candidate remains. Unit tests: 116. Manual (owner): push from the sandbox project; after Concourse detects the commit, the "Related to your push" group appears in This project and the rows say "possibly related".
+
+## PD-055 Push notifications and source links (decision 54)
+`CommitTrackerTest.relatedNotificationsNeverClaimTheCommitWithoutExactEvidence`: candidate wording says "Possibly related" and why; "Your changes built" only for EXACT; only finished builds, once. `SourceLinksTest`: .NET, Python, MSBuild, Go and `file://` locations found; URLs, bare names and over-long lines ignored; container paths map by longest existing suffix; same path in two roots, `..`, missing files and bare names are not linked. Unit tests: 119. Manual (owner): open a failed .NET build log whose stack trace mentions a project file and click the location (or F4 at the caret); after a push, wait for the "Possibly related" balloon.
+

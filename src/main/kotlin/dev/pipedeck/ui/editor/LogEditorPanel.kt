@@ -12,6 +12,10 @@ import com.intellij.openapi.actionSystem.IdeActions
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.editor.*
+import com.intellij.openapi.editor.colors.CodeInsightColors
+import com.intellij.openapi.editor.colors.EditorColorsManager
+import dev.pipedeck.application.correlation.SourceLinks
+import dev.pipedeck.application.settings.AppSettings
 import com.intellij.openapi.editor.ex.EditorEx
 import com.intellij.openapi.editor.ex.EditorMarkupModel
 import com.intellij.openapi.editor.markup.HighlighterLayer
@@ -58,7 +62,8 @@ import javax.swing.JPanel
 
 /**
  * Purpose-built read-only log view backed by a platform viewer editor. Text is untrusted: the buffer strips escape
- * sequences, and nothing in the log is ever interpreted, linked or executed.
+ * sequences and nothing in the log is executed. The only links are source locations that map to exactly one existing
+ * file in this project (optional setting, decision 54); URLs in the log are never linked.
  */
 class LogEditorPanel(
     private val project: Project,
@@ -76,6 +81,14 @@ class LogEditorPanel(
     private var newLines = 0
     private var epoch = -1
     private val errorHighlighters = ArrayList<RangeHighlighter>()
+    private val sourceLinks = ArrayList<Pair<RangeHighlighter, SourceTarget>>()
+    private val resolved = HashMap<String, java.io.File?>()
+    private val linkRoots: List<java.io.File> by lazy {
+        (dev.pipedeck.infrastructure.vcs.ProjectBranches.states(project).map { java.io.File(it.rootPath) } +
+            com.intellij.openapi.roots.ProjectRootManager.getInstance(project).contentRoots.mapNotNull { it.takeIf { f -> f.isInLocalFileSystem }?.path?.let { p -> java.io.File(p) } } +
+            listOfNotNull(project.basePath?.let { java.io.File(it) })).distinct()
+    }
+    private data class SourceTarget(val file: java.io.File, val line: Int)
     private var summary: BuildSummary? = null
     private var fetchingSummary = false
 
@@ -130,6 +143,22 @@ class LogEditorPanel(
             val atBottom = va.y + va.height >= editor.contentComponent.height - JBUI.scale(4)
             if (atBottom != follow) { follow = atBottom; if (atBottom) clearNewLines() }
         }
+
+        editor.addEditorMouseListener(object : com.intellij.openapi.editor.event.EditorMouseListener {
+            override fun mouseClicked(e: com.intellij.openapi.editor.event.EditorMouseEvent) {
+                if (e.mouseEvent.button != java.awt.event.MouseEvent.BUTTON1 || e.mouseEvent.clickCount != 1 || !e.isOverText) return
+                linkAt(e.offset)?.let { e.consume(); openSource(it) }
+            }
+        }, this)
+        editor.addEditorMouseMotionListener(object : com.intellij.openapi.editor.event.EditorMouseMotionListener {
+            override fun mouseMoved(e: com.intellij.openapi.editor.event.EditorMouseEvent) {
+                val hand = e.isOverText && linkAt(e.offset) != null
+                editor.setCustomCursor(this@LogEditorPanel, if (hand) java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR) else null)
+            }
+        }, this)
+        action("Open Source Location", "Open the local file of the source location at the caret", null) {
+            linkAt(editor.caretModel.offset)?.let(::openSource)
+        }.registerCustomShortcutSet(ActionManager.getInstance().getAction(IdeActions.ACTION_EDIT_SOURCE).shortcutSet, editor.contentComponent)
 
         val find = action("Find in Log", "Search this log with the editor find bar", AllIcons.Actions.Find) { openFind() }
         find.registerCustomShortcutSet(ActionManager.getInstance().getAction(IdeActions.ACTION_FIND).shortcutSet, component)
@@ -320,7 +349,7 @@ class LogEditorPanel(
         if (d.epoch != epoch) {
             epoch = d.epoch
             runWrite { document.setText("") }
-            errorHighlighters.clear(); clearNewLines()
+            errorHighlighters.clear(); sourceLinks.clear(); clearNewLines()
         }
         if (d.added.isEmpty() && d.droppedFromHead == 0) return
         val startOffset = document.textLength
@@ -339,6 +368,7 @@ class LogEditorPanel(
                             lineMarkerRenderer = ERROR_GUTTER
                         }
                     }
+                    addSourceLinks(line, off)
                     off += line.length + 1
                 }
             }
@@ -348,7 +378,33 @@ class LogEditorPanel(
             }
         }
         errorHighlighters.removeAll { !it.isValid }
+        sourceLinks.removeAll { !it.first.isValid }
         if (follow) scrollToEnd() else newLines += d.added.size
+    }
+
+    // ---- source locations ------------------------------------------------------------------------------
+
+    private fun addSourceLinks(line: String, lineStart: Int) {
+        if (!AppSettings.getInstance().state.linkSourceLocations || sourceLinks.size >= MAX_SOURCE_LINKS) return
+        for (ref in SourceLinks.find(line)) {
+            val file = resolved.getOrPut(ref.path) {
+                if (resolved.size >= MAX_RESOLVED_PATHS) null else SourceLinks.resolve(ref.path, linkRoots)
+            } ?: continue
+            val h = editor.markupModel.addRangeHighlighter(
+                lineStart + ref.start, lineStart + ref.end, HighlighterLayer.HYPERLINK,
+                EditorColorsManager.getInstance().globalScheme.getAttributes(CodeInsightColors.HYPERLINK_ATTRIBUTES),
+                HighlighterTargetArea.EXACT_RANGE,
+            )
+            sourceLinks += h to SourceTarget(file, ref.line)
+        }
+    }
+
+    private fun linkAt(offset: Int): SourceTarget? =
+        sourceLinks.firstOrNull { (h, _) -> h.isValid && offset >= h.startOffset && offset < h.endOffset }?.second
+
+    private fun openSource(t: SourceTarget) {
+        val vf = com.intellij.openapi.vfs.LocalFileSystem.getInstance().findFileByIoFile(t.file) ?: return
+        com.intellij.openapi.fileEditor.OpenFileDescriptor(project, vf, t.line - 1, 0).navigate(true)
     }
 
     private fun runWrite(block: () -> Unit) = com.intellij.openapi.command.CommandProcessor.getInstance()
@@ -404,6 +460,8 @@ class LogEditorPanel(
 
     companion object {
         const val MAX_ERROR_MARKS = 2_000
+        const val MAX_SOURCE_LINKS = 2_000
+        const val MAX_RESOLVED_PATHS = 300
         private const val SUMMARY_LOOKUP_LIMIT = 50
         private val ERROR_GUTTER = LineMarkerRenderer { _, g, r ->
             g.color = RowColors.failure

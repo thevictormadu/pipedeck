@@ -140,4 +140,19 @@ class CommitTrackerTest {
         assertEquals(listOf("11"), RelatedBuilds.find(listOf(superseded), snaps2).map { it.build.key.number })
         assertTrue("waiting track relates nothing", RelatedBuilds.find(listOf(track(TrackTarget(ci, "src"))), snaps).isEmpty())
     }
+
+    @Test fun relatedNotificationsNeverClaimTheCommitWithoutExactEvidence() {
+        val ci = p("app")
+        val tr = track(TrackTarget(ci, "src"))
+        fun rb(status: BuildStatus, c: Confidence) = RelatedBuild(ci,
+            BuildSummary(BuildKey(JobKey(ci, "unit"), "7", "7"), status, at(5), at(9), at(9)), c, tr)
+        val candidate = rb(BuildStatus.SUCCEEDED, Confidence.CANDIDATE)
+        assertEquals("Possibly related to your push · app: unit #7 succeeded", dev.pipedeck.application.notification.RelatedNotifications.title(candidate))
+        assertTrue(dev.pipedeck.application.notification.RelatedNotifications.content(candidate).contains("does not report"))
+        assertEquals("Your changes built · app: unit #7 succeeded", dev.pipedeck.application.notification.RelatedNotifications.title(rb(BuildStatus.SUCCEEDED, Confidence.EXACT)))
+        val running = rb(BuildStatus.RUNNING, Confidence.CANDIDATE)
+        val done = rb(BuildStatus.FAILED, Confidence.CANDIDATE)
+        assertEquals(listOf(done), dev.pipedeck.application.notification.RelatedNotifications.due(listOf(running, done), emptySet()))
+        assertTrue("once only", dev.pipedeck.application.notification.RelatedNotifications.due(listOf(done), setOf(done.build.key.stableId)).isEmpty())
+    }
 }

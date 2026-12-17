@@ -64,6 +64,10 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
             }.visibleIf(demoSelected)
             group("Appearance") {
                 row { checkBox("Compact pipeline list (one line per pipeline)").bindSelected(s::compactList) }
+                row {
+                    checkBox("Link source locations in build logs to project files").bindSelected(s::linkSourceLocations)
+                        .comment("Only when exactly one existing file in this project matches, e.g. <code>src/App/File.cs:line 42</code>. Applies to newly loaded log lines.")
+                }
             }
             group("Diagnostics") {
                 row {

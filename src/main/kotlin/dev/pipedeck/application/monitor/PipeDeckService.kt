@@ -307,7 +307,8 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
             ),
         )
         saveLastKnown(snaps, at)
-        notifyChanges(update.changed)
+        val related = notifyRelated()
+        notifyChanges(update.changed.filter { it.build.key.stableId !in related })
         if (discovery.state.phase == dev.pipedeck.application.correlation.DiscoveryPhase.IDLE) {
             ApplicationManager.getApplication().invokeLater({
                 val roots = dev.pipedeck.infrastructure.vcs.ProjectBranches.states(project)
@@ -352,6 +353,23 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         p.demoSeeded = true
         snaps.map { it.key }.filter { it.name in FakeCiProvider.DEFAULT_SUBSCRIPTIONS }
             .forEach { if (it.stableId !in p.subscribed) p.subscribed += it.stableId }
+    }
+
+    private val relatedNotified = HashSet<String>()
+
+    /**
+     * Notifies finished builds related to a followed push (any outcome: following a push is an explicit request) unless
+     * notifications are off. Returns the ids of all finished related builds so the generic balloon is not repeated.
+     */
+    private fun notifyRelated(): Set<String> {
+        val related = relatedBuilds()
+        val finished = related.filter { it.build.status.isCompleted }.mapTo(HashSet()) { it.build.key.stableId }
+        if (settings.state.notificationMode == dev.pipedeck.application.settings.NotificationMode.OFF) return finished
+        val due = synchronized(relatedNotified) {
+            dev.pipedeck.application.notification.RelatedNotifications.due(related, relatedNotified).also { d -> d.forEach { relatedNotified += it.build.key.stableId } }
+        }
+        if (due.isNotEmpty()) PipeDeckNotifier.notifyRelated(project, due)
+        return finished
     }
 
     private fun notifyChanges(changed: List<InboxItem>) {
@@ -505,6 +523,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
             update { st ->
                 st.copy(pipelines = st.pipelines.map { if (it.key.stableId == snap.key.stableId) PipelineView(snap, PipelineSummary.of(snap)) else it })
             }
+            notifyRelated()
         }
     }
 

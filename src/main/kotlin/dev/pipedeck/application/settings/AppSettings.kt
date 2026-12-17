@@ -50,6 +50,8 @@ class AppSettings : PersistentStateComponent<AppSettings.State> {
         var scenario: DemoScenario = DemoScenario.NORMAL
         var simulateTransitions: Boolean = true
         var compactList: Boolean = false
+        /** Link source locations in build logs to local project files (only exact, unambiguous matches). */
+        var linkSourceLocations: Boolean = true
     }
 
     private var state = State()
