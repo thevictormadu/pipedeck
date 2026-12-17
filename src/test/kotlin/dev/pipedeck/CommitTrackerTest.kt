@@ -108,4 +108,36 @@ class CommitTrackerTest {
             assertEquals(TrackPhase.NOT_FOLLOWED, none.phase)
         } finally { scope.cancel() }
     }
+
+    /** Related group: one row per job, only for detected targets, newest track wins, nothing for unrelated pipelines. */
+    @Test fun relatedBuildsComeOnlyFromDetectionWindows() {
+        val ci = p("app", "phase" to "ci")
+        val other = p("other")
+        var tr = track(TrackTarget(ci, "src"))
+        tr = CommitTracker.update(tr, mapOf(0 to ok(v(old))), null, at(1))
+        tr = CommitTracker.update(tr, mapOf(0 to ok(v(revA), v(old))), at(1), at(21))
+        fun job(key: PipelineKey, name: String, latest: BuildSummary?, completed: BuildSummary? = latest) =
+            JobSnapshot(JobKey(key, name), latest = latest, lastCompleted = completed)
+        fun b(key: PipelineKey, job: String, n: Int, start: Instant, status: BuildStatus = BuildStatus.SUCCEEDED) =
+            BuildSummary(BuildKey(JobKey(key, job), "$n", "$n"), status, start, null, start)
+        val unitRunning = b(ci, "unit", 12, at(30), BuildStatus.RUNNING)
+        val unitDone = b(ci, "unit", 11, at(10))
+        val snaps = listOf(
+            PipelineSnapshot(ci, false, false, listOf(
+                job(ci, "unit", unitRunning, unitDone),
+                job(ci, "lint", b(ci, "lint", 3, t0)), // started before detection
+            ), true, at(30)),
+            PipelineSnapshot(other, false, false, listOf(job(other, "x", b(other, "x", 1, at(30)))), true, at(30)),
+        )
+        val related = RelatedBuilds.find(listOf(tr), snaps)
+        assertEquals(listOf(unitRunning.key), related.map { it.build.key })
+        assertEquals(Confidence.CANDIDATE, related.single().confidence)
+
+        // Once B supersedes A at 40s, a build starting later is not related, but the job's earlier candidate is.
+        val later = b(ci, "unit", 13, at(50))
+        val superseded = CommitTracker.update(tr, mapOf(0 to ok(v(revB), v(revA))), at(40), at(60))
+        val snaps2 = listOf(snaps[0].copy(jobs = listOf(job(ci, "unit", later, unitDone.copy(startedAt = at(25))))))
+        assertEquals(listOf("11"), RelatedBuilds.find(listOf(superseded), snaps2).map { it.build.key.number })
+        assertTrue("waiting track relates nothing", RelatedBuilds.find(listOf(track(TrackTarget(ci, "src"))), snaps).isEmpty())
+    }
 }

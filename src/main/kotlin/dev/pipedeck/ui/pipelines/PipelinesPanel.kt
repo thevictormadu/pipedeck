@@ -51,12 +51,15 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val view: PipelineView?, val missingId: String?, val header: String? = null,
         val groupKey: String? = null, val inGroup: Boolean = false, val lastInGroup: Boolean = false,
         val count: Int = 0, val failing: Int = 0, val running: Int = 0,
+        /** Set for rows of the "Related to your push" group: the build that may relate to the pushed commit. */
+        val related: dev.pipedeck.application.correlation.RelatedBuild? = null,
     ) {
-        val id: String get() = view?.key?.stableId ?: missingId ?: "header:${groupKey ?: header}"
+        val id: String get() = related?.let { "related:" + it.build.key.stableId } ?: view?.key?.stableId ?: missingId ?: "header:${groupKey ?: header}"
         val isHeader: Boolean get() = header != null
     }
 
     private var grouping = RowGrouping.PIPELINE
+    private var relatedRevisions: List<String> = emptyList()
     private val collapsed = mutableSetOf<String>()
     private var knownProblems: Set<String>? = null
     private var facets: List<VarFacet> = emptyList()
@@ -276,7 +279,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             dev.pipedeck.application.correlation.TrackPhase.DETECTED -> {
                 val already = detected.all { it.detectedAfter == null }
                 (if (already) "Concourse already had ${t.short} in ${esc(names(detected))} when you pushed; PipeDeck cannot tell which builds used it"
-                else "Concourse detected ${t.short} in ${esc(names(detected))}. New builds of these pipelines are possibly related (Fly does not report which commit a build used)") to
+                else "Concourse detected ${t.short} in ${esc(names(detected))}. New builds of these pipelines are possibly related and listed under “Related to your push” in This project (Fly does not report which commit a build used)") to
                     com.intellij.ui.EditorNotificationPanel.Status.Success
             }
             dev.pipedeck.application.correlation.TrackPhase.TIMED_OUT ->
@@ -379,6 +382,19 @@ class PipelinesPanel(private val project: Project) : Disposable {
             service.missingFavourites().map { Row(null, it) }
         } else emptyList()
         val rows = mutableListOf<Row>()
+        if (filter.scope == PipelineScope.PROJECT) {
+            val byId = visible.associateBy { it.key.stableId }
+            val related = service.relatedBuilds().filter { it.pipeline.stableId in byId }
+            if (related.isNotEmpty()) {
+                val revisions = related.map { it.track.short }.distinct()
+                rows += Row(null, null, "Related to your push", RELATED_GROUP, count = related.size,
+                    failing = related.count { it.build.status.isProblem }, running = related.count { it.build.status.isActive })
+                if (RELATED_GROUP !in collapsed) related.forEachIndexed { i, rb ->
+                    rows += Row(byId[rb.pipeline.stableId], null, groupKey = RELATED_GROUP, inGroup = true, lastInGroup = i == related.lastIndex, related = rb)
+                }
+                relatedRevisions = revisions
+            }
+        }
         if (grouping == RowGrouping.NONE) {
             visible.mapTo(rows) { Row(it, null) }
             rows += missing
@@ -402,8 +418,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
             }
             if (missing.isNotEmpty()) { rows += Row(null, null, "Unavailable (${missing.size})"); rows += missing }
         }
-        shown = rows.filterNot { it.isHeader }
-        val hidden = rows.filter { it.isHeader && it.groupKey in collapsed }.sumOf { it.count }
+        shown = rows.filterNot { it.isHeader || it.related != null }
+        val hidden = rows.filter { it.isHeader && it.groupKey in collapsed && it.groupKey != RELATED_GROUP }.sumOf { it.count }
         list.replace(rows) { it.id }
 
         demoTag.isVisible = service.isDemo
@@ -440,6 +456,11 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private fun describe(r: Row): RowContent {
         r.header?.let { h ->
             if (r.groupKey == null) return RowContent(h, h, header = h)
+            if (r.groupKey == RELATED_GROUP) return RowContent(
+                h, "$h, ${r.count} builds", header = h, headerCollapsed = r.groupKey in collapsed,
+                headerDetail = buildList { add(relatedRevisions.joinToString(", ")); add("${r.count}"); if (r.running > 0) add("${r.running} running") }.joinToString(" · "),
+                headerAlert = if (r.failing > 0) "${r.failing} failing" else null,
+            )
             val fav = r.groupKey in service.attention.favourites
             return RowContent(
                 h, h, header = h, headerCollapsed = r.groupKey in collapsed,
@@ -450,6 +471,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
                 trailingTooltip = if (fav) "Favourite pipeline (all instances). Click or Space to remove" else "Add pipeline to Favourites (Space)",
             )
         }
+        r.related?.let { return describeRelated(r, it) }
         val v = r.view
         if (v == null) {
             val name = r.missingId!!.split('|').drop(3).joinToString(" ")
@@ -537,8 +559,39 @@ class PipelinesPanel(private val project: Project) : Disposable {
         )
     }
 
+    /** A build that may relate to the pushed commit; never claims more than the evidence shows (decision 53). */
+    private fun describeRelated(r: Row, rb: dev.pipedeck.application.correlation.RelatedBuild): RowContent {
+        val b = rb.build
+        val now = Instant.now()
+        val exact = rb.confidence == dev.pipedeck.application.correlation.Confidence.EXACT
+        val label = if (exact) "built ${rb.track.short}" else "possibly related"
+        val why = if (exact) "Concourse reports this build used commit ${rb.track.short}."
+            else "Started after Concourse detected commit ${rb.track.short} on ${rb.track.branch} and before any newer version. " +
+                "Fly does not report which commit a build used, so this is a candidate, not a confirmation."
+        val time = (b.startedAt ?: b.changedAt).let { StatusUi.relative(it, now) }
+        val verb = when {
+            b.status == BuildStatus.PENDING -> "pending"
+            b.status.isActive -> "running ${StatusUi.duration(b.duration(now))}"
+            else -> b.duration(now)?.let { StatusUi.duration(it) }
+        }
+        return RowContent(
+            title = rb.pipeline.name,
+            accessibleName = listOfNotNull(rb.pipeline.displayName, b.key.title, b.status.label, label, time).joinToString(", "),
+            indent = JBUI.scale(28),
+            guide = if (r.lastInGroup) GroupGuide.LAST else GroupGuide.MIDDLE,
+            tags = instanceChips(rb.pipeline.instanceVars) + Tag(label, if (exact) RowColors.success else null),
+            badge = statusBadge(b.status),
+            detailLead = b.key.title, detail = verb.orEmpty(),
+            accent = if (b.status.isProblem) RowColors.failure else null,
+            tooltip = "<html><b>${StringUtil.escapeXmlEntities(b.key.title)}</b> in ${StringUtil.escapeXmlEntities(rb.pipeline.displayName)}<br>" +
+                StringUtil.escapeXmlEntities(why) + "</html>",
+            trailingText = time,
+        )
+    }
+
     private fun open(r: Row) {
         if (r.isHeader) { r.groupKey?.let { toggleGroup(it) }; return }
+        r.related?.let { nav.openPipeline(it.pipeline, it.build.key.job.name, it.build.key.id); return }
         r.view?.let { nav.openPipeline(it.key) }
     }
 
@@ -547,12 +600,13 @@ class PipelinesPanel(private val project: Project) : Disposable {
      * no pipeline to subscribe to, so its trailing icon removes it.
      */
     private fun toggleBell(r: Row) {
-        if (r.isHeader) { r.groupKey?.takeIf { grouping == RowGrouping.PIPELINE }?.let { service.toggleFavouriteGroup(it) }; return }
+        if (r.isHeader) { r.groupKey?.takeIf { grouping == RowGrouping.PIPELINE && it != RELATED_GROUP }?.let { service.toggleFavouriteGroup(it) }; return }
+        if (r.related != null) return
         if (r.view != null) service.toggleSubscribed(r.view.key) else service.removeFavouriteById(r.missingId!!)
     }
 
     private fun togglePin(r: Row) {
-        if (r.isHeader) return
+        if (r.isHeader || r.related != null) return
         if (r.view != null) service.toggleFavourite(r.view.key) else service.removeFavouriteById(r.missingId!!)
     }
 
@@ -561,7 +615,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         else action("Link to This Project") { service.setLinked(groupKey, true) }
 
     private fun menu(r: Row): DefaultActionGroup? = if (r.isHeader) {
-        r.groupKey?.takeIf { grouping == RowGrouping.PIPELINE }?.let { g ->
+        r.groupKey?.takeIf { grouping == RowGrouping.PIPELINE && it != RELATED_GROUP }?.let { g ->
             DefaultActionGroup(
                 action(if (g in service.attention.favourites) "Remove Pipeline from Favourites" else "Add Pipeline to Favourites") { service.toggleFavouriteGroup(g) },
                 linkAction(g),
@@ -586,5 +640,9 @@ class PipelinesPanel(private val project: Project) : Disposable {
     override fun dispose() {
         ticker.stop()
         search.dispose()
+    }
+
+    private companion object {
+        const val RELATED_GROUP = "related-to-push"
     }
 }

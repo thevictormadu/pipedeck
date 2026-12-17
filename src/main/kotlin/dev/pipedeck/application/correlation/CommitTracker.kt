@@ -4,6 +4,7 @@ import dev.pipedeck.application.presentation.PipelinePresentation
 import dev.pipedeck.domain.model.BuildSummary
 import dev.pipedeck.domain.model.CiResult
 import dev.pipedeck.domain.model.PipelineKey
+import dev.pipedeck.domain.model.PipelineSnapshot
 import dev.pipedeck.domain.model.ResourceVersion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -97,6 +98,33 @@ object BuildMatcher {
     }
 }
 
+/** A build of a followed pipeline that relates to a pushed commit, with how sure we are. */
+data class RelatedBuild(val pipeline: PipelineKey, val build: BuildSummary, val confidence: Confidence, val track: CommitTrack)
+
+object RelatedBuilds {
+    /**
+     * Builds of followed pipelines that relate to [tracks], newest track first per pipeline, at most one per job
+     * (its latest build if related, otherwise its last completed one). Exact before candidate, then newest first.
+     */
+    fun find(tracks: List<CommitTrack>, snapshots: List<PipelineSnapshot>): List<RelatedBuild> {
+        val byId = snapshots.associateBy { it.key.stableId }
+        val seen = HashSet<String>()
+        val out = mutableListOf<RelatedBuild>()
+        for (track in tracks.asReversed()) {
+            for (target in track.targets.filter { it.state == TargetState.DETECTED }) {
+                val snap = byId[target.pipeline.stableId] ?: continue
+                if (!seen.add(snap.key.stableId)) continue
+                snap.jobs.forEach { job ->
+                    listOfNotNull(job.latest, job.lastCompleted).distinctBy { it.key.stableId }.firstNotNullOfOrNull { b ->
+                        BuildMatcher.classify(snap.key, b, track)?.let { RelatedBuild(snap.key, b, it, track) }
+                    }?.let(out::add)
+                }
+            }
+        }
+        return out.sortedWith(compareBy<RelatedBuild> { it.confidence }.thenByDescending { it.build.startedAt })
+    }
+}
+
 /**
  * Follows pushed commits until Concourse detects them, with bounded waiting ([timeout]) and cancellation. Polls
  * read-only `resource-versions` every [poll]; keeps polling detected targets until the deadline to notice newer
@@ -107,6 +135,8 @@ class CommitTracker(
     private val versions: suspend (PipelineKey, String) -> CiResult<List<ResourceVersion>>,
     private val onChange: () -> Unit,
     private val paused: () -> Boolean = { false },
+    /** Called after each poll with the pipelines whose builds may now relate to a commit (narrow refresh). */
+    private val onDetected: (List<PipelineKey>) -> Unit = {},
     private val clock: () -> Instant = Instant::now,
     private val poll: Duration = Duration.ofSeconds(20),
     val timeout: Duration = Duration.ofMinutes(10),
@@ -160,6 +190,8 @@ class CommitTracker(
                     val now = clock()
                     edit(id) { tr -> update(tr, polled, previous, now) }
                     previous = now
+                    current(id)?.targets?.filter { it.state == TargetState.DETECTED }?.map { it.pipeline }
+                        ?.takeIf { it.isNotEmpty() }?.let(onDetected)
                     if (current(id)?.active != true) break
                 }
                 delay(poll.toMillis())

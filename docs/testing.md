@@ -145,3 +145,6 @@ Adapter (`ProjectBranches.states`) reads only public Git4Idea API (verifier clea
 
 ## PD-052/053 Following a push (decision 52)
 `CommitTrackerTest`: target selection (root binding, single-root fallback, PR and other-branch instances skipped, unbound pipelines listed); spec acceptance example A vs B (build in A's window CANDIDATE; after B detected, before A detected, other pipeline, no start time: none; reported revision gives EXACT or none); already-known commit has no window; resource on another branch = not followed; Fly failure keeps waiting with a note; waiting stops at the deadline with no further polls, Cancel, newer push replaces older. `RepoTest`: a pull is not a push. Unit tests: 115. Manual (owner): push from the sandbox project and watch the banner.
+
+## PD-054 Related to your push (decision 53)
+`CommitTrackerTest.relatedBuildsComeOnlyFromDetectionWindows`: only builds that started in the detection window are related, one per job, unrelated pipelines and waiting tracks give nothing, a build after a newer version is excluded while the job's earlier candidate remains. Unit tests: 116. Manual (owner): push from the sandbox project; after Concourse detects the commit, the "Related to your push" group appears in This project and the rows say "possibly related".

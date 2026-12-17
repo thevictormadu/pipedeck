@@ -91,7 +91,12 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         { p, r -> provider.resourceVersions(p, r, dev.pipedeck.application.correlation.CommitTracker.VERSION_WINDOW) },
         { touch() },
         paused = { state.monitoringPaused },
+        onDetected = { keys -> keys.forEach(::refreshPipeline) },
     )
+
+    /** Builds of linked pipelines that may relate to the user's recent pushes (decision 53). */
+    fun relatedBuilds(): List<dev.pipedeck.application.correlation.RelatedBuild> =
+        dev.pipedeck.application.correlation.RelatedBuilds.find(commits.tracks, state.pipelines.map { it.snapshot })
     private var repoStates: List<dev.pipedeck.domain.model.RepoState>? = null
 
     @Volatile
