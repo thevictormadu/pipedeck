@@ -11,7 +11,7 @@
 
 ## Automated (last run: all green)
 - Unit (40): row presentation (job states, running/failed build, grouping, middle ellipsis), identity/instance vars, status normalisation, pipeline aggregation, inbox reducer (baseline, dedupe, unread transitions, retention, scope), filters, log buffer (ANSI, partial chunks, CRLF, caps, UTF-8, epoch), log search (case, regex, invalid, time-bounded), fake provider (scenarios, determinism, large).
-- Platform smoke (1): opening the same log twice yields one main-editor tab. Passes on IDEA 2026.3 only; **cannot run on Rider** (backend needs a Solution), so it is excluded from default runs.
+- Platform smoke (2): opening the same log twice yields one main-editor tab; the detail panel loads a build and steps and the detail/list panels paint at 320 and 900px without exceptions (add `-Ppipedeck.snapshotDir=/tmp/shots` to save PNGs). Passes on IDEA 2026.3 only; **cannot run on Rider** (backend needs a Solution), so it is excluded from default runs.
 - `runIde` on Rider: IDE started, plugin loaded, no ERROR lines in idea.log. This does not exercise the UI.
 
 ## NOT automated (manual checklist for Rider sandbox)
@@ -29,3 +29,10 @@
 - Star hidden on unpinned rows until hover/selection; Space and star click still pin.
 - Group: Status/Team shows headers that are skipped by arrow keys and ignore clicks.
 - Settings › Appearance › Compact list switches to one-line rows immediately.
+
+### Detail view checklist (manual, Rider)
+- Open a failing pipeline: failed job and its failed step are preselected; header shows pill + summary.
+- Close the tab with its ✕; reopen it from the list (one tab per pipeline).
+- Narrow the tool window (<520px): jobs stack above the build pane and fit their rows; dragging the divider sticks.
+- Build picker lists history; a newer build shows a banner; "Jump to failed step" selects it; Enter on a step opens logs.
+- Running build: elapsed time and the timeline update every ~5s.

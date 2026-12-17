@@ -41,6 +41,8 @@ intellijPlatform {
 tasks.test {
     val ide = providers.gradleProperty("pipedeck.ideDir").orElse("/Applications/Rider.app").get()
     if (ide.contains("Rider")) exclude("**/NavigationSmokeTest*")
+    // -Ppipedeck.snapshotDir=/tmp/shots makes the smoke test save offscreen renders of the panels as PNGs.
+    providers.gradleProperty("pipedeck.snapshotDir").orNull?.let { systemProperty("pipedeck.snapshotDir", it) }
 }
 
 // Open the bundled sample folder in the sandbox IDE (override with -Ppipedeck.project=/path).

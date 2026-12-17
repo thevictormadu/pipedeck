@@ -31,17 +31,26 @@ object RowColors {
     val hover: Color get() = JBUI.CurrentTheme.List.Hover.background(true)
 }
 
+fun statusTint(s: BuildStatus): Color = when (s) {
+    BuildStatus.FAILED, BuildStatus.ERRORED -> RowColors.failure
+    BuildStatus.RUNNING, BuildStatus.PENDING -> RowColors.running
+    BuildStatus.SUCCEEDED -> RowColors.success
+    else -> RowColors.neutral
+}
+
+fun statusBadge(s: BuildStatus): Badge = Badge(s.label, StatusUi.icon(s), statusTint(s))
+
 /** Rounded status pill: icon plus text on a tinted background. Never colour alone. */
 data class Badge(val text: String, val icon: Icon, val tint: Color)
 
-private fun smallFont(): Font = UIUtil.getLabelFont().deriveFont(UIUtil.getFontSize(UIUtil.FontSize.SMALL))
+fun smallFont(): Font = UIUtil.getLabelFont().deriveFont(UIUtil.getFontSize(UIUtil.FontSize.SMALL))
 
-private fun Graphics.smooth(): Graphics2D = (create() as Graphics2D).apply {
+internal fun Graphics.smooth(): Graphics2D = (create() as Graphics2D).apply {
     setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
     setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
 }
 
-private class BadgeComponent : JComponent() {
+class BadgeComponent : JComponent() {
     private var badge: Badge? = null
     private var selected = false
     private var iconOnly = false
@@ -183,6 +192,10 @@ private class JobDotsComponent : JComponent() {
 private class RowPanel : JPanel(BorderLayout()) {
     var accent: Color? = null
     var separator = true
+
+    // A small preferred width keeps the list from growing wider than its viewport (which would push the
+    // right-aligned time and star out of sight); content shrinks or truncates instead.
+    override fun getPreferredSize(): Dimension = super.getPreferredSize().also { it.width = JBUI.scale(120) }
 
     override fun paintComponent(g: Graphics) {
         g.color = background

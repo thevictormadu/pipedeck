@@ -179,12 +179,6 @@ class PipelinesPanel(private val project: Project) : Disposable {
 
         val fav = service.isFavourite(v.key)
         val isUnread = v.key.stableId in unread
-        val tint = when (s.primary) {
-            BuildStatus.FAILED, BuildStatus.ERRORED -> RowColors.failure
-            BuildStatus.RUNNING, BuildStatus.PENDING -> RowColors.running
-            BuildStatus.SUCCEEDED -> RowColors.success
-            else -> RowColors.neutral
-        }
         val time = s.lastActivityAt?.let { StatusUi.relative(it, now) }
         val tags = v.key.instanceVars.toSortedMap().map { (k, value) -> "$k: ${value.display}" }
         val jobSummary = jobs.groupingBy { it.status?.label ?: "never run" }.eachCount()
@@ -210,7 +204,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
                 time, if (fav) "favourite" else null,
             ).joinToString(", "),
             bold = isUnread, unread = isUnread, tags = tags,
-            badge = Badge(s.primary.label, StatusUi.icon(s.primary), tint),
+            badge = statusBadge(s.primary),
             detailLead = detailLead, detail = detail,
             jobDots = jobs.map { it.status },
             accent = if (s.primary.isProblem) RowColors.failure else null,
