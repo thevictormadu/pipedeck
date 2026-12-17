@@ -210,11 +210,10 @@ class PipelineDetailPanel(
             isOpaque = false
             add(buildBadge, BorderLayout.WEST); add(buildMeta, BorderLayout.CENTER)
         }
-        val actions = JPanel().apply {
-            layout = BoxLayout(this, BoxLayout.X_AXIS)
+        val actions = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0)).apply {
             isOpaque = false
+            alignmentX = java.awt.Component.LEFT_ALIGNMENT
             add(logsButton); add(Box.createHorizontalStrut(JBUI.scale(12))); add(jumpLink); add(Box.createHorizontalStrut(JBUI.scale(10))); add(copyLink); add(Box.createHorizontalStrut(JBUI.scale(6))); add(webLink)
-            add(Box.createHorizontalGlue())
         }
         val top = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
