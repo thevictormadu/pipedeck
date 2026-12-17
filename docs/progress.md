@@ -49,3 +49,4 @@ Fixed log tab Disposer leak (panel now parented to its FileEditor; reported at I
 Several teams per target (decision 45), amber clock / grey dashed ring status icons, searchable instance-variable filters, View Options in the filter bar (decision 46). 96 unit tests.
 PD-040 spike done (docs/fly-capability.md): plan + events give exact step attribution; needs owner decision on fly curl token-in-argv exposure before PD-041.
 Decision 47: fly curl rejected; PD-041/042 deferred; release = job/build monitor beta. Next: PD-043..045.
+PD-044/045 done (decision 48): allowlist guard, internal APIs removed, capability report, verifier on Rider 262 + IDEA 263, 0.1.0-beta.1 ZIP, docs/install.md. Remaining owner checks: ZIP install from disk, Phase 1C gate.

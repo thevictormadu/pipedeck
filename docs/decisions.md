@@ -49,3 +49,9 @@
 
 ## 47. No `fly curl`; release as a job/build monitor beta (PD-040 outcome)
 The plan and events API would give exact per-step status and logs, but `fly curl` puts the bearer token in curl's process arguments. The owner chose not to use it. PD-041/042 (structured step adapter, per-step log filter) are deferred. Fly builds keep "Fly does not report structured steps" and the full build log via `fly watch`. The release is labelled a job/build monitor beta as the spec gate requires. The fixtures from the spike stay in `src/test/resources/fly/8.3/` for a future adapter that does not expose the token (for example, a native HTTP client reading `~/.flyrc`, which would need its own decision).
+
+## 48. Read-only command allowlist enforced in code; internal beta packaging (PD-044/045)
+- `FlyCli` refuses any subcommand outside `targets`, `userinfo`, `pipelines`, `builds`, `jobs`, `watch` (and `--version`) before a process starts. `curl` is excluded because of decision 47. Tested.
+- Internal API usage removed so the verifier passes: the Git plugin check is done by class visibility, `ActionToolbar.setMinimumButtonSize`, and the banner action is added once.
+- Settings → Diagnostics → Copy Capability Report: versions and features; target, team names and custom paths only if the user opts in. Nothing is sent anywhere.
+- Version `0.1.0-beta.1`. Install docs are in `docs/install.md`. Not published to Marketplace.

@@ -89,7 +89,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         .createActionToolbar("PipeDeckViewOptions", DefaultActionGroup(viewOptions()), true).apply {
             component.isOpaque = false
             component.border = JBUI.Borders.empty()
-            (this as? com.intellij.openapi.actionSystem.impl.ActionToolbarImpl)?.setMinimumButtonSize(JBUI.size(20, 20))
+            setMinimumButtonSize(JBUI.size(20, 20))
         }
     private val status = JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(6), 0)).apply {
         isOpaque = false; add(demoTag); add(count); add(viewToolbar.component)

@@ -77,7 +77,7 @@ class PipelineDetailPanel(
     private val buildBoxHolder = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply { isOpaque = false; border = JBUI.Borders.emptyTop(6) }
     private val buildBadge = BadgeComponent()
     private val buildMeta = JBLabel().apply { foreground = UIUtil.getContextHelpForeground() }
-    private val newerBanner = InlineBanner("", EditorNotificationPanel.Status.Info).apply { isVisible = false; showCloseButton(false) }
+    private val newerBanner = InlineBanner("", EditorNotificationPanel.Status.Info).apply { isVisible = false; showCloseButton(false); addAction("Show it") { followLatest() } }
     private val historyMessage = JBLabel().apply { foreground = UIUtil.getContextHelpForeground() }
     private val stepList = StepList({ viewLogs() }, ::stepMenu)
     private val stepsHeader = JBLabel("STEPS").apply { font = smallFont().deriveFont(java.awt.Font.BOLD); foreground = UIUtil.getContextHelpForeground() }
@@ -597,8 +597,6 @@ class PipelineDetailPanel(
         newerBanner.isVisible = newer
         if (newer) {
             newerBanner.setMessage("Newer build #${latest!!.key.number} (${latest.status.label.lowercase()}) is available.")
-            newerBanner.removeAllActions()
-            newerBanner.addAction("Show it") { followLatest() }
         }
         capabilityNote.isVisible = !service.provider.capabilities.stepLogAttribution
         capabilityNote.text = "Full build log only, no per-step logs"

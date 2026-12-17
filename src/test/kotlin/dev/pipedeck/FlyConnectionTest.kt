@@ -38,6 +38,43 @@ class FlyConnectionTest {
 
     private fun connection(runner: FakeRunner) = FlyConnection(FlyCli(runner) { fakeFly }) { now }
 
+    @Test fun onlyReadOnlyFlyCommandsAreLaunched() = runBlocking {
+        val runner = FakeRunner(mapOf("--version" to ok("8.3.1")))
+        val cli = FlyCli(runner) { fakeFly }
+        for (args in listOf(
+            listOf("-t", "x", "curl", "/api/v1/builds/1/events"), listOf("-t", "x", "login"), listOf("-t", "x", "sync"),
+            listOf("-t", "x", "trigger-job", "-j", "p/j"), listOf("-t", "x", "set-pipeline"), listOf("-t", "x", "--team", "pipelines"),
+            listOf("-t", "pipelines", "destroy-pipeline"), emptyList(),
+        )) {
+            val r = cli.call(args, "x") { it }
+            assertTrue("$args", r is FlyCall.Failed && "read-only" in r.failure.message)
+        }
+        assertTrue(runner.calls.isEmpty())
+        assertEquals(setOf("targets", "userinfo", "pipelines", "builds", "jobs", "watch"), ReadOnly.SUBCOMMANDS)
+        assertTrue(ReadOnly.allows(listOf("-t", "pipelines", "builds", "--json")))
+        assertTrue(cli.version() is FlyCall.Ok)
+    }
+
+    @Test fun errorsAndReportsAreRedacted() {
+        val raw = "error: Get \"https://user:pw@ci.example.com/api/v1/teams/x?token=abc\": Authorization: Bearer eyJsecret Token abc123"
+        val clean = FlyErrors.sanitize(raw)
+        assertTrue(clean, "https://ci.example.com" in clean)
+        for (secret in listOf("user:pw", "/api/v1", "eyJsecret", "abc123", "token=abc")) assertFalse(secret, secret in clean)
+
+        val settings = dev.pipedeck.application.settings.AppSettings.State().apply {
+            dataSource = dev.pipedeck.application.settings.DataSource.FLY
+            flyTarget = "corp-target"; flyTeam = "team-a, team-b"; flyPath = "/Users/someone/bin/fly"
+        }
+        val input = dev.pipedeck.application.diagnostics.CapabilityReport.Input(
+            "0.1.0", "RD-262.1", "Mac OS X", "25", settings, dev.pipedeck.domain.ports.ProviderCapabilities(false, false), "8.3.1",
+        )
+        val safe = dev.pipedeck.application.diagnostics.CapabilityReport.build(input, includeIdentities = false)
+        for (identity in listOf("corp-target", "team-a", "someone")) assertFalse(identity, identity in safe)
+        assertTrue(safe, "Teams: 2 selected" in safe && "8.3.1" in safe && "Structured steps: no" in safe)
+        val full = dev.pipedeck.application.diagnostics.CapabilityReport.build(input, includeIdentities = true)
+        assertTrue(full, "corp-target" in full && "team-a, team-b" in full)
+    }
+
     @Test fun targetsTableIsParsedByHeaderOffsets() {
         val t = FlyParsers.targets(fixture("targets.txt"))!!
         assertEquals(listOf("ci-main", "old-target", "local"), t.map { it.name })

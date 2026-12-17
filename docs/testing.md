@@ -115,3 +115,17 @@ Fly process counts per refresh stay bounded by the per-refresh job limits; real-
 - Settings › Teams › Choose…: lists your teams; pick two, Test Connection names both.
 - List shows the Team filter, team on headers/rows; Group by Team works; a pipeline opens with logs from the second team.
 - Target filter lists real values; typing narrows the popup. View Options sits at the right of the filter bar.
+
+## PD-044 end-to-end review (17 Dec 2026)
+| Area | Result |
+|---|---|
+| Platform theme | Dark (Rider sandbox, owner screenshots) and light (offscreen smoke PNGs) inspected; status colours follow Concourse (decision 44). Detail action-row icons fixed (they stretched in BoxLayout). |
+| Tool-window navigation | Smoke test: list → detail tab → build → log editor; closable detail tabs; owner verified in sandbox (Phase 1A/1C). |
+| Read-only safety | Allowlist enforced in `FlyCli` (`onlyReadOnlyFlyCommandsAreLaunched`); no `fly curl`/login/sync. |
+| Auth handling | Typed AUTH_EXPIRED/TARGET_MISSING/CLI_MISSING with copyable hints (`failuresAreTypedWithCopyableHints`); session failures fail the refresh, keep last-known data. |
+| Stale/unknown | Demo scenarios (stale, partial, auth, CLI missing) and the last-known cache; unknown statuses map to UNKNOWN. |
+| Diagnostics redaction | `errorsAndReportsAreRedacted`: URL credentials/paths/queries and bearer tokens removed; capability report hides identities by default. The plugin writes nothing to idea.log itself. |
+| Installer/verification | `buildPlugin` → `pipedeck-0.1.0-beta.1.zip`; `verifyPlugin` compatible on RD-262 and IU-263 (see compatibility.md). Sandbox: no new errors. |
+| Not covered | Manual ZIP install via "Install Plugin from Disk" in a non-sandbox IDE (owner step); Windows/Linux. |
+
+Unit tests: 98.

@@ -32,8 +32,10 @@ intellijPlatform {
         }
     }
     pluginVerification {
+        ignoredProblemsFile = layout.projectDirectory.file("verifier-ignored-problems.txt")
         ides {
             local("/Applications/Rider.app")
+            if (file("/Applications/IntelliJ IDEA.app").exists()) local("/Applications/IntelliJ IDEA.app")
         }
     }
 }

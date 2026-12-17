@@ -4,7 +4,20 @@ import com.intellij.openapi.options.BoundSearchableConfigurable
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.ui.DialogPanel
 import com.intellij.ui.dsl.builder.*
+import com.intellij.openapi.application.ApplicationInfo
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.ide.CopyPasteManager
+import com.intellij.openapi.ui.Messages
+import com.intellij.openapi.util.SystemInfo
+import dev.pipedeck.application.diagnostics.CapabilityReport
 import dev.pipedeck.application.monitor.PipeDeckService
+import dev.pipedeck.domain.ports.ProviderCapabilities
+import dev.pipedeck.infrastructure.cli.ProcessCommandRunner
+import dev.pipedeck.infrastructure.fly.FlyCall
+import dev.pipedeck.infrastructure.fly.FlyCli
+import java.awt.datatransfer.StringSelection
+import kotlinx.coroutines.runBlocking
 import dev.pipedeck.application.settings.AppSettings
 import dev.pipedeck.application.settings.DataSource
 import dev.pipedeck.application.settings.DemoScenario
@@ -58,11 +71,42 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
                         ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).clearActivityHistory() }
                     }
                 }
-                row("Version:") { label("PipeDeck 0.1.0 (Phase 1B in progress)") }
+                row("Version:") { label("PipeDeck ${CapabilityReport.pluginVersion()} (job/build monitor beta)") }
                 row("Capabilities:") {
-                    text("Demo: synthetic data, structured steps. Fly: read-only commands only; never logs in, syncs or changes pipelines.", MAX_LINE_LENGTH_WORD_WRAP)
+                    text("Demo: synthetic data, structured steps. Fly: read-only commands only; never logs in, syncs or changes pipelines. " +
+                        "Fly builds show the full build log; structured steps are not available.", MAX_LINE_LENGTH_WORD_WRAP)
+                }
+                row {
+                    button("Copy Capability Report") { copyReport() }
+                        .comment("Versions and enabled features for support requests. Target and team names are included only if you choose.")
                 }
             }
+        }
+    }
+
+    private fun copyReport() {
+        val settings = AppSettings.getInstance().state
+        ApplicationManager.getApplication().executeOnPooledThread {
+            val fly = if (settings.dataSource == DataSource.FLY)
+                runBlocking { (FlyCli(ProcessCommandRunner(maxConcurrent = 1)) { settings.flyPath }.version() as? FlyCall.Ok)?.value } else null
+            ApplicationManager.getApplication().invokeLater({
+                val include = settings.dataSource == DataSource.FLY && Messages.showYesNoDialog(
+                    "Include the Fly target and team names in the report?", "Capability Report",
+                    "Include Names", "Leave Out", Messages.getQuestionIcon(),
+                ) == Messages.YES
+                val capabilities = ProjectManager.getInstance().openProjects.firstOrNull()
+                    ?.let { PipeDeckService.getInstance(it).provider.capabilities } ?: ProviderCapabilities(false, false)
+                val report = CapabilityReport.build(
+                    CapabilityReport.Input(
+                        CapabilityReport.pluginVersion(), ApplicationInfo.getInstance().build.asString(),
+                        "${SystemInfo.OS_NAME} ${SystemInfo.OS_VERSION} ${SystemInfo.OS_ARCH}", SystemInfo.JAVA_RUNTIME_VERSION,
+                        settings, capabilities, fly,
+                    ),
+                    include,
+                )
+                CopyPasteManager.getInstance().setContents(StringSelection(report))
+                Messages.showInfoMessage("Copied to the clipboard:\n\n$report", "Capability Report")
+            }, ModalityState.any())
         }
     }
 

@@ -33,7 +33,8 @@ class FlyCli(private val runner: CommandRunner, private val pathOverride: () -> 
 
     /** Un-timed text stream (e.g. `fly watch`); cancelling the flow kills the process. */
     fun stream(args: List<String>): kotlinx.coroutines.flow.Flow<dev.pipedeck.infrastructure.cli.StreamEvent> =
-        when (val r = executable()) {
+        if (!ReadOnly.allows(args)) kotlinx.coroutines.flow.flowOf(dev.pipedeck.infrastructure.cli.StreamEvent.LaunchFailed(ReadOnly.message(args)))
+        else when (val r = executable()) {
             is FlyExecutable.Resolution.Found -> runner.stream(CommandSpec(r.path, args, timeout = Duration.ZERO))
             is FlyExecutable.Resolution.NotFound ->
                 kotlinx.coroutines.flow.flowOf(dev.pipedeck.infrastructure.cli.StreamEvent.LaunchFailed(r.message))
@@ -46,6 +47,7 @@ class FlyCli(private val runner: CommandRunner, private val pathOverride: () -> 
         maxBytes: Int = 8 * 1024 * 1024,
         parse: (String) -> T?,
     ): FlyCall<T> {
+        if (!ReadOnly.allows(args)) return FlyCall.Failed(FlyFailure(FailureReason.UNKNOWN, ReadOnly.message(args)))
         val exe = when (val r = executable()) {
             is FlyExecutable.Resolution.Found -> r.path
             is FlyExecutable.Resolution.NotFound -> return FlyCall.Failed(
@@ -59,4 +61,31 @@ class FlyCli(private val runner: CommandRunner, private val pathOverride: () -> 
             FlyFailure(FailureReason.INCOMPATIBLE_CLI, "Unrecognised output from 'fly ${args.firstOrNull { !it.startsWith("-") && it != target }}'. This Fly version may not be supported."),
         )
     }
+}
+
+/**
+ * The only Fly subcommands PipeDeck may run. All are read-only; `curl` is excluded because it puts the bearer token
+ * in curl's process arguments (decision 47). Checked before any process starts.
+ */
+internal object ReadOnly {
+    val SUBCOMMANDS = setOf("targets", "userinfo", "pipelines", "builds", "jobs", "watch")
+
+    fun subcommand(args: List<String>): String? {
+        var i = 0
+        while (i < args.size) {
+            val a = args[i]
+            when {
+                a == "-t" || a == "--target" -> i += 2
+                a.startsWith("-") -> return null
+                else -> return a
+            }
+        }
+        return null
+    }
+
+    fun allows(args: List<String>): Boolean =
+        args == listOf("--version") || subcommand(args) in SUBCOMMANDS
+
+    fun message(args: List<String>) =
+        "PipeDeck only runs read-only Fly commands; refused 'fly ${subcommand(args) ?: args.firstOrNull().orEmpty()}'."
 }

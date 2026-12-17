@@ -1,9 +1,7 @@
 package dev.pipedeck.infrastructure.vcs
 
-import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.project.Project
 import git4idea.repo.GitRepository
 import git4idea.repo.GitRepositoryChangeListener
@@ -18,7 +16,8 @@ data class RepoBranch(val rootPath: String, val rootName: String, val branch: St
  */
 object ProjectBranches {
     private val gitEnabled: Boolean by lazy {
-        PluginManagerCore.getPlugin(PluginId.getId("Git4Idea"))?.let { !PluginManagerCore.isDisabled(it.pluginId) } == true
+        // Git4Idea is an optional dependency: its classes are visible to this plugin's class loader only when it is enabled.
+        runCatching { Class.forName("git4idea.repo.GitRepository", false, ProjectBranches::class.java.classLoader) }.isSuccess
     }
 
     fun current(project: Project): List<RepoBranch> = if (gitEnabled) GitBranches.current(project) else emptyList()
