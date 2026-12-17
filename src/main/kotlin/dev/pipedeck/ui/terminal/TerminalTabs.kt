@@ -5,7 +5,7 @@ import com.intellij.terminal.frontend.toolwindow.TerminalToolWindowTabsManager
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Touches Terminal plugin classes; loaded only when [KubeTerminal.available]. */
+/** Reworked Terminal API (2025.3+); loaded only when [KubeTerminal] finds it. */
 internal object TerminalTabs {
     private const val SHELL_READY_MS = 5_000L
 

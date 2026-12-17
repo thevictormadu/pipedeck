@@ -6,7 +6,7 @@ your existing login. It is not published to JetBrains Marketplace; share the ZIP
 ## 1. Requirements
 | | Supported in this beta |
 |---|---|
-| IDE | JetBrains Rider 2026.2+ (build 262+); verified on Rider 2026.2.2 (`RD-262.10315.191`). The plugin uses only platform APIs and also passes the verifier on IntelliJ IDEA 2026.3.1 (`IU-263.8311.190`), but runtime use has been tested only in Rider. |
+| IDE | Any IntelliJ-based IDE 2025.1 or later (build 251+), e.g. Rider, IntelliJ IDEA, WebStorm, PyCharm, GoLand. Verified on Rider 2026.2.2 (main manual testing); the verifier passes on 2025.1, 2025.2, 2025.3, 2026.2 and 2026.3, and it loads on IntelliJ IDEA Community 2025.1. |
 | OS | macOS (Apple silicon) tested. Windows/Linux untested. |
 | Fly CLI | 8.3.x tested (against Concourse 8.3.4). Must already be logged in: `fly -t <target> login`. |
 | Network | Whatever `fly` can reach; PipeDeck itself opens no connections. |

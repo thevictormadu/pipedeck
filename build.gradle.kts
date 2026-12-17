@@ -1,4 +1,8 @@
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -7,6 +11,19 @@ plugins {
 
 kotlin {
     jvmToolchain(25)
+    // Oldest supported IDE is 2025.1 (build 251): it runs on Java 21 and bundles the Kotlin 2.1 standard library
+    // (decision 80). Build with JDK 25, but emit Java 21 bytecode and use only Kotlin 2.1 library APIs.
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_21
+        apiVersion = KotlinVersion.KOTLIN_2_1
+        // No compatibility stubs for platform interface defaults (some are @Internal in 2025.1–2025.2).
+        jvmDefault = JvmDefaultMode.NO_COMPATIBILITY
+    }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
 }
 
 dependencies {
@@ -30,7 +47,7 @@ intellijPlatform {
         name = "PipeDeck for Concourse CI"
         version = project.version.toString()
         ideaVersion {
-            sinceBuild = "262"
+            sinceBuild = "251"
             untilBuild = provider { null }
         }
     }
@@ -39,6 +56,10 @@ intellijPlatform {
         ides {
             local("/Applications/Rider.app")
             if (file("/Applications/IntelliJ IDEA.app").exists()) local("/Applications/IntelliJ IDEA.app")
+            // Oldest supported releases (downloaded once into the Gradle cache).
+            create(IntelliJPlatformType.IntellijIdeaCommunity, "2025.1")
+            create(IntelliJPlatformType.IntellijIdeaCommunity, "2025.2")
+            create(IntelliJPlatformType.IntellijIdeaUltimate, "2025.3")
         }
     }
 }
@@ -57,4 +78,13 @@ tasks.test {
 // Open the bundled sample folder in the sandbox IDE (override with -Ppipedeck.project=/path).
 tasks.runIde {
     args = listOf(providers.gradleProperty("pipedeck.project").orElse(layout.projectDirectory.dir("sample-project").asFile.absolutePath).get())
+}
+
+// Manual check on the oldest supported IDE: ./gradlew runIde251 (IntelliJ IDEA Community 2025.1).
+intellijPlatformTesting.runIde.register("runIde251") {
+    type = IntelliJPlatformType.IntellijIdeaCommunity
+    version = "2025.1"
+    task {
+        args = listOf(layout.projectDirectory.dir("sample-project").asFile.absolutePath)
+    }
 }

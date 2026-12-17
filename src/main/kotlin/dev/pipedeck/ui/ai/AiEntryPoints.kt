@@ -1,6 +1,5 @@
 package dev.pipedeck.ui.ai
 
-import com.intellij.icons.AllIcons
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.actionSystem.AnAction
@@ -15,6 +14,7 @@ import dev.pipedeck.application.workload.EventScope
 import dev.pipedeck.application.workload.KubeEventInfo
 import dev.pipedeck.domain.model.BuildKey
 import dev.pipedeck.domain.model.BuildStatus
+import dev.pipedeck.ui.common.StatusUi
 import dev.pipedeck.ui.common.action
 import dev.pipedeck.ui.editor.KubeEventsFile
 import dev.pipedeck.ui.editor.KubeLogFile
@@ -26,7 +26,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** The "Summarise with AI" entry points (decision 76); all hidden while the feature is off. */
 object AiEntryPoints {
     const val TEXT = "Summarise with AI"
-    val ICON = AllIcons.Actions.AiIntentionBulb
+    val ICON get() = StatusUi.aiSummary
     private const val LOG_WAIT_MS = 90_000L
 
     /** Toolbar action for a log or events tab; disabled while there is nothing to send. */

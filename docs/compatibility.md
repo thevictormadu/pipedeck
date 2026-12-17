@@ -9,8 +9,15 @@
 | Gradle | 9.9.2 via wrapper | wrapper |
 | Kotlin | 2.4.21 | build |
 | IntelliJ Platform Gradle Plugin | 2.20.1 | build |
-| Plugin range | `sinceBuild=262`, no `untilBuild` | plugin verifier |
+| Plugin range | `sinceBuild=251` (2025.1), no `untilBuild`; Java 21 bytecode, Kotlin API 2.1 (decision 80) | plugin verifier on 2025.1–2026.3; IC 2025.1 runtime via `runIde251` |
 | Plugin dependencies | `com.intellij.modules.platform` only (no Rider/Java modules) | `plugin.xml` |
+
+## Plugin verifier, 1.0.0 with 2025.1+ range (17 Dec 2026)
+All **Compatible**, 0 internal API:
+- `IC-251.23774.435` (2 deprecated, 2 experimental), `IC-252.23892.409` (2 deprecated),
+  `IU-253.28294.334` (2 / 22), `RD-262.10315.191` (4 / 22), `IU-263.8311.190` (5 / 22).
+- Ignored: the 263 `com.intellij.dvcs.repo` false positive (below) and, on 2025.1–2025.2, the reworked Terminal packages referenced only by the runtime-guarded `TerminalTabs` (decision 80).
+- Runtime: IntelliJ IDEA Community 2025.1 (`./gradlew runIde251`) loads "PipeDeck for Concourse CI (1.0.0)" and its project settings with no errors in idea.log.
 
 ## Plugin verifier, 0.1.0-beta.1 (17 Dec 2026)
 `./gradlew verifyPlugin` checks Rider and, when installed, IntelliJ IDEA:
@@ -33,5 +40,5 @@ Against `RD-262.10315.191`: **Compatible**. No compatibility problems. Remaining
 
 ## Not verified
 - Anything against a live Concourse server, Kubernetes or Git integration (Phase 1B+).
-- Other IDEs/versions (only Rider 262 for runtime; IDEA 263 only for tests).
+- Runtime use beyond loading on IDEA 2025.1 (full manual checks were done in Rider 262; IDEA 263 only for tests). The classic Terminal fallback (2025.1–2025.2) is verifier-checked but not tried by hand.
 - Light platform tests cannot run on Rider (its backend requires a Solution): see `testing.md`.

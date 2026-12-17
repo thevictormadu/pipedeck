@@ -8,6 +8,7 @@ Published as "PipeDeck for Concourse CI" (MIT).
 - Optional read-only Kubernetes view: Deployments (collapsible), pods, logs of all pods, events, HTTPRoutes, ConfigMaps and Secrets; kubectl terminal shortcuts (decisions 73–75).
 - Optional "Summarise with AI" using your own AI CLI on a masked excerpt (decision 76).
 - Settings in tabs; Demo data source removed; Concourse-first name and logo (decisions 77–79).
+- Works in any IntelliJ-based IDE 2025.1 or later (decision 80).
 
 ## 0.1.0-beta.1 (internal beta, not published)
 Job/build monitor beta for Concourse via the Fly CLI.

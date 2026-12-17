@@ -2,3 +2,6 @@
 # (git4idea.repo.GitRepository extends com.intellij.dvcs.repo.Repository, which moved to the bundled platform-vcs-plugin).
 # PipeDeck does not reference com.intellij.dvcs directly; the IDE loads it with Git4Idea at runtime. See docs/compatibility.md.
 dev.pipedeck::Package 'com.intellij.dvcs.repo' is not found.*
+# 2025.1–2025.2 have no reworked Terminal tab API. dev.pipedeck.ui.terminal.TerminalTabs is only loaded when
+# KubeTerminal finds that API at runtime; otherwise ClassicTerminalTabs is used (decision 80).
+dev.pipedeck::Package 'com.intellij.terminal.frontend.(toolwindow|view)' is not found.*

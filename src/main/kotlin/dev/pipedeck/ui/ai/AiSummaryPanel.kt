@@ -41,7 +41,7 @@ class AiSummaryPanel(private val project: Project, private val file: AiSummaryFi
     private var job: Job? = null
     private var disposed = false
     private var startedAt = LocalTime.now()
-    private val titleLabel = JBLabel("", AllIcons.Actions.AiIntentionBulb, JBLabel.LEFT).apply { font = font.deriveFont(Font.BOLD) }
+    private val titleLabel = JBLabel("", AiEntryPoints.ICON, JBLabel.LEFT).apply { font = font.deriveFont(Font.BOLD) }
     private val metaLabel = JBLabel().apply { foreground = UIUtil.getContextHelpForeground(); font = smallFont() }
     private val statusLabel = JBLabel().apply { font = smallFont() }
     private val note = JBLabel("AI-generated from a masked excerpt; check it before acting on it.").apply {

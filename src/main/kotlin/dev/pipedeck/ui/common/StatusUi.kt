@@ -41,6 +41,8 @@ object StatusUi {
     /** Outlined vs filled bell, so subscription state is carried by shape and not only by colour. */
     val bell: Icon get() = IconLoader.getIcon("/icons/bell.svg", StatusUi::class.java)
     val bellFilled: Icon get() = IconLoader.getIcon("/icons/bellFilled.svg", StatusUi::class.java)
+    /** Own icon: the platform's AiIntentionBulb only exists from 2026.1. */
+    val aiSummary: Icon get() = IconLoader.getIcon("/icons/aiSummary.svg", StatusUi::class.java)
 
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val absolute = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z")

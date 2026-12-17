@@ -24,6 +24,7 @@
           <li>Pipeline details with jobs and builds, notifications for followed pipelines, live build logs in editor tabs.</li>
           <li>Optional build actions (trigger, rerun with same inputs, abort), each confirmed.</li>
           <li>Optional read-only Kubernetes view and "Summarise with AI" using your own AI CLI.</li>
+          <li>Works in IntelliJ-based IDEs 2025.1 and later (Rider, IntelliJ IDEA, WebStorm, PyCharm, GoLand…).</li>
         </ul>
     ]]></change-notes>
 

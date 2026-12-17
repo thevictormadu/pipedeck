@@ -5,6 +5,7 @@ import com.intellij.openapi.fileEditor.*
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.UserDataHolderBase
+import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.fileEditor.impl.EditorTabTitleProvider
@@ -54,4 +55,8 @@ class LogFileEditor(private val project: Project, private val vFile: LogVirtualF
 class LogTabTitleProvider : EditorTabTitleProvider {
     override fun getEditorTabTitle(project: Project, file: VirtualFile): String? = (file as? PipeDeckTabFile)?.title
     override fun getEditorTabTooltipText(project: Project, virtualFile: VirtualFile): String? = (virtualFile as? PipeDeckTabFile)?.scopeText
+
+    // Explicit so no super call to this 2026.1+ default method is compiled in; older IDEs just never call it.
+    override fun getEditorTabTooltipHtml(project: Project, virtualFile: VirtualFile): HtmlChunk? =
+        getEditorTabTooltipText(project, virtualFile)?.let { HtmlChunk.text(it) }
 }
