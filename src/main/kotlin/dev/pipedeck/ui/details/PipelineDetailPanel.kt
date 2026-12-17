@@ -58,7 +58,7 @@ class PipelineDetailPanel(
 
     // header
     private val title = JBLabel().apply { font = JBFont.label().biggerOn(2f).asBold() }
-    private val tagsLabel = JBLabel().apply { font = smallFont(); foreground = UIUtil.getContextHelpForeground() }
+    private val tagStrip = TagStrip()
     private val subtitle = JBLabel().apply { font = smallFont(); foreground = UIUtil.getContextHelpForeground() }
     private val statusBadge = BadgeComponent()
     private val statusText = JBLabel()
@@ -87,9 +87,21 @@ class PipelineDetailPanel(
     private val jumpLink = ActionLink("Jump to failed step") { jumpToFailed() }
     private val copyLink = InplaceButton(com.intellij.openapi.ui.popup.IconButton("Copy build ID", AllIcons.Actions.Copy)) { copyBuildId() }
     private val capabilityNote = JBLabel().apply { font = smallFont(); foreground = UIUtil.getContextHelpForeground(); icon = AllIcons.General.Information }
+    private val buildsList = RowList(CollectionListModel<BuildSummary>(), ::describeBuild, { "#${it.key.number}" }, { pickBuild(it) }, { null }, { openLogs(it) })
+        .apply { accessibleContext.accessibleName = "Recent builds"; emptyText.text = "No builds" }
+    private val buildsPane = JPanel(BorderLayout()).apply {
+        add(JBLabel("RECENT BUILDS").apply {
+            font = smallFont().deriveFont(java.awt.Font.BOLD); foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.empty(12, 12, 4, 12)
+        }, BorderLayout.NORTH)
+        add(JBScrollPane(buildsList).apply { border = JBUI.Borders.empty() }, BorderLayout.CENTER)
+    }
+    private val buildsSplitter = OnePixelSplitter(false, 0.4f)
+    private lateinit var right: JPanel
+    /** Wide layout: build history is a visible column instead of the dropdown. */
+    private var wide = false
     private val splitter = OnePixelSplitter(false, 0.38f)
     private var lastAutoProportion: Float? = null
-    private val ticker = Timer(5_000) { if (component.isShowing) { stepList.repaint(); jobsList.repaint(); currentBuild()?.let { updateBuildMeta(it) } } }
+    private val ticker = Timer(5_000) { if (component.isShowing) { stepList.repaint(); jobsList.repaint(); buildsList.repaint(); currentBuild()?.let { updateBuildMeta(it) } } }
 
     init {
         buildHeader()
@@ -104,6 +116,7 @@ class PipelineDetailPanel(
                     splitter.proportion = 0.38f
                     lastAutoProportion = null
                 }
+                setWide(component.width >= JBUI.scale(WIDE_WIDTH))
             }
         })
         splitter.addComponentListener(object : ComponentAdapter() {
@@ -145,7 +158,7 @@ class PipelineDetailPanel(
         }
         val titleRow = JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
             isOpaque = false
-            add(JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply { isOpaque = false; add(title); add(Box.createHorizontalStrut(JBUI.scale(8))); add(tagsLabel) }, BorderLayout.CENTER)
+            add(title, BorderLayout.CENTER)
             add(toolbar.component, BorderLayout.EAST)
         }
         val statusRow = JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
@@ -155,13 +168,16 @@ class PipelineDetailPanel(
         val header = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             border = JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(8, 12, 10, 6))
-            titleRow.alignmentX = 0f; subtitle.alignmentX = 0f; statusRow.alignmentX = 0f
-            add(titleRow); add(subtitle); add(Box.createVerticalStrut(JBUI.scale(8))); add(statusRow)
+            for (c in listOf<JComponent>(titleRow, tagStrip, gap(4), subtitle, gap(8), statusRow)) { c.alignmentX = 0f; add(c) }
         }
         component.add(header, BorderLayout.NORTH)
     }
 
     private fun buildBody() {
+        buildsList.addListSelectionListener { e ->
+            if (syncing || e.valueIsAdjusting) return@addListSelectionListener
+            buildsList.selectedValue?.let { pickBuild(it) }
+        }
         jobsList.addListSelectionListener { e ->
             if (syncing || e.valueIsAdjusting) return@addListSelectionListener
             jobsList.selectedValue?.job?.let { userSelectJob(it) }
@@ -177,9 +193,7 @@ class PipelineDetailPanel(
         buildBox.addActionListener {
             if (syncing) return@addActionListener
             val b = buildBox.selectedItem as? BuildSummary ?: return@addActionListener
-            pinnedBuildId = b.key.id
-            wantedBuild = b.key.id
-            showBuild(b)
+            pickBuild(b)
         }
         buildTitleRow.isOpaque = false
         buildTitleRow.add(jobTitle, BorderLayout.CENTER)
@@ -201,7 +215,7 @@ class PipelineDetailPanel(
                 c.alignmentX = 0f; add(c)
             }
         }
-        val right = JPanel(BorderLayout()).apply {
+        right = JPanel(BorderLayout()).apply {
             add(top, BorderLayout.NORTH)
             add(stepCards, BorderLayout.CENTER)
         }
@@ -221,6 +235,32 @@ class PipelineDetailPanel(
             buildTitleRow.add(buildBox, BorderLayout.EAST)
         }
         buildTitleRow.revalidate()
+    }
+
+    private fun setWide(w: Boolean) {
+        if (w == wide) return
+        wide = w
+        if (w) {
+            splitter.secondComponent = null
+            buildsSplitter.firstComponent = buildsPane
+            buildsSplitter.secondComponent = right
+            splitter.secondComponent = buildsSplitter
+            splitter.proportion = 0.3f
+        } else {
+            buildsSplitter.secondComponent = null
+            splitter.secondComponent = right
+            splitter.proportion = 0.38f
+        }
+        buildBox.isVisible = !w && history.isNotEmpty()
+        jobsList.repaint()
+        currentBuild()?.let { updateJobTitle(it) }
+        component.revalidate(); component.repaint()
+    }
+
+    private fun updateJobTitle(b: BuildSummary?) {
+        val job = selectedJob ?: return
+        // With the history column the dropdown is hidden, so the title names the build.
+        jobTitle.text = if (wide && b != null) "${job.name}  #${b.key.number}" else job.name
     }
 
     private fun gap(h: Int): JComponent = Box.createRigidArea(java.awt.Dimension(0, JBUI.scale(h))) as JComponent
@@ -245,7 +285,7 @@ class PipelineDetailPanel(
         val state = service.state
         val view = service.view(key)
         title.text = key.name
-        tagsLabel.text = key.instanceVars.toSortedMap().entries.joinToString("  ·  ") { "${it.key}: ${it.value.display}" }
+        tagStrip.tags = instanceChips(key.instanceVars)
         val fresh = when {
             state.lastSuccess == null -> "not refreshed yet"
             state.stale -> "STALE: last successful refresh ${StatusUi.clock(state.lastSuccess)}"
@@ -345,8 +385,9 @@ class PipelineDetailPanel(
         val prevFailed = latest?.status?.isActive == true && j.lastCompleted?.status?.isProblem == true
         val trailing = when {
             latest == null -> "no builds"
-            latest.status.isActive -> "#${latest.key.number} · ${StatusUi.duration(latest.duration(now))}"
-            else -> "#${latest.key.number} · ${StatusUi.relative(latest.changedAt, now)}"
+            // With the history column visible the build number is already shown there.
+            latest.status.isActive -> (if (wide) "" else "#${latest.key.number} · ") + StatusUi.duration(latest.duration(now))
+            else -> (if (wide) "" else "#${latest.key.number} · ") + StatusUi.relative(latest.changedAt, now)
         }
         val text = when {
             latest == null -> "no builds"
@@ -357,7 +398,7 @@ class PipelineDetailPanel(
             title = j.key.name,
             accessibleName = "${j.key.name}, $text, ${latest?.let { StatusUi.relative(it.changedAt, now) } ?: ""}",
             bold = status.isProblem,
-            tags = if (prevFailed) listOf("prev. failed") else emptyList(),
+            tags = if (prevFailed) listOf(Tag("prev. failed")) else emptyList(),
             badge = statusBadge(status),
             accent = if (status.isProblem) RowColors.failure else null,
             tooltip = "<html><b>${StringUtil.escapeXmlEntities(j.key.name)}</b>: ${StringUtil.escapeXmlEntities(text)}" +
@@ -396,6 +437,7 @@ class PipelineDetailPanel(
     private fun setNoJobSelected(msg: String = "Select a job to see its builds and steps.") {
         selectedJob = null
         jobTitle.text = ""; jobTitle.icon = null
+        buildsList.replace(emptyList()) { it.key.id }; buildsList.emptyText.text = "Select a job"
         buildBox.isVisible = false; setBuildMetaVisible(false); newerBanner.isVisible = false
         historyMessage.text = msg; historyMessage.isVisible = true
         setActionsVisible(false)
@@ -406,8 +448,10 @@ class PipelineDetailPanel(
     private fun selectJob(job: JobSnapshot) {
         selectedJob = job.key
         jobTitle.text = job.key.name
-        buildBox.isVisible = true
+        buildBox.isVisible = !wide
         history = emptyList()
+        syncing = true; buildsList.replace(emptyList()) { it.key.id }; syncing = false
+        buildsList.emptyText.text = "Loading builds…"
         loadedStepsFor = null
         reloadHistory(keepSelection = false)
     }
@@ -450,6 +494,7 @@ class PipelineDetailPanel(
                     is CiResult.Partial -> applyHistory(result.data, result.warnings.joinToString(" "), keepSelection)
                     is CiResult.Failure -> {
                         historyMessage.text = "Build history unavailable: ${result.reason.title}. ${result.message}"
+                        buildsList.emptyText.text = "Build history unavailable"
                         historyMessage.isVisible = true
                         if (history.isEmpty()) showStepMessage("Select a build to see its steps.")
                     }
@@ -465,14 +510,16 @@ class PipelineDetailPanel(
         syncing = true
         buildBox.removeAllItems()
         builds.forEach { buildBox.addItem(it) }
+        buildsList.replace(builds) { it.key.id }
         syncing = false
         setActionsVisible(builds.isNotEmpty())
         if (builds.isEmpty()) {
             buildBox.isVisible = false; setBuildMetaVisible(false); newerBanner.isVisible = false
+            buildsList.emptyText.text = "This job has no builds yet"
             showStepMessage("No builds, so there are no steps to show.")
             return
         }
-        buildBox.isVisible = true
+        buildBox.isVisible = !wide
         val wanted = (if (keepSelection) pinnedBuildId else null) ?: wantedBuild
         val chosen = builds.firstOrNull { it.key.id == wanted }
         if (wanted != null && chosen == null) {
@@ -481,18 +528,58 @@ class PipelineDetailPanel(
         }
         val b = chosen ?: builds.first()
         pinnedBuildId = b.key.id
-        syncing = true; buildBox.selectedItem = b; syncing = false
         showBuild(b)
     }
 
     private fun followLatest() {
         val latest = history.firstOrNull() ?: return
         pinnedBuildId = latest.key.id; wantedBuild = latest.key.id
-        syncing = true; buildBox.selectedItem = latest; syncing = false
         showBuild(latest)
     }
 
+    /** User chose a build in the dropdown or the history column. */
+    private fun pickBuild(b: BuildSummary) {
+        if (b.key.id == pinnedBuildId && loadedStepsFor == b.key.id) return
+        pinnedBuildId = b.key.id
+        wantedBuild = b.key.id
+        showBuild(b)
+    }
+
+    private fun syncPickers(b: BuildSummary) {
+        syncing = true
+        buildBox.selectedItem = b
+        buildsList.model.items.indexOfFirst { it.key.id == b.key.id }.takeIf { it >= 0 }?.let { buildsList.selectedIndex = it; buildsList.ensureIndexIsVisible(it) }
+        syncing = false
+    }
+
+    private fun openLogs(b: BuildSummary) = PipeDeckNavigator.getInstance(project).openLogs(b.key)
+
+    private fun describeBuild(b: BuildSummary): RowContent {
+        val now = Instant.now()
+        val timing = listOfNotNull(
+            b.startedAt?.let { StatusUi.clock(it) },
+            b.duration(now)?.let { (if (b.status.isActive) "running " else "") + StatusUi.duration(it) },
+        ).joinToString("  ·  ")
+        val age = StatusUi.relative(b.changedAt, now)
+        return RowContent(
+            title = "#${b.key.number}",
+            accessibleName = "Build ${b.key.number}, ${b.status.label}, $timing, $age",
+            bold = b.status.isProblem,
+            badge = statusBadge(b.status),
+            detail = timing,
+            accent = if (b.status.isProblem) RowColors.failure else null,
+            tooltip = "<html><b>#${b.key.number}</b> ${b.status.label}<br>Started ${b.startedAt?.let { StatusUi.absolute(it) } ?: "unknown"}" +
+                (b.finishedAt?.let { "<br>Finished ${StatusUi.absolute(it)}" } ?: "") + "</html>",
+            trailingText = age,
+            trailingIcon = AllIcons.Debugger.Console,
+            trailingAlwaysVisible = false,
+            trailingTooltip = "Open the log of #${b.key.number}",
+        )
+    }
+
     private fun showBuild(b: BuildSummary) {
+        syncPickers(b)
+        updateJobTitle(b)
         setBuildMetaVisible(true)
         updateBuildMeta(b)
         val latest = history.firstOrNull()
@@ -613,5 +700,6 @@ class PipelineDetailPanel(
     companion object {
         const val HISTORY_LIMIT = 20
         const val UNGROUPED = "Ungrouped"
+        const val WIDE_WIDTH = 900
     }
 }

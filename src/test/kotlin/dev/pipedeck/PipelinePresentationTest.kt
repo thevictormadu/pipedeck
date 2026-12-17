@@ -8,6 +8,7 @@ import dev.pipedeck.application.monitor.PipelineView
 import dev.pipedeck.application.presentation.AttentionGroup
 import dev.pipedeck.application.presentation.PipelinePresentation
 import dev.pipedeck.application.presentation.RowGrouping
+import dev.pipedeck.application.presentation.TagKind
 import dev.pipedeck.domain.model.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -65,5 +66,29 @@ class PipelinePresentationTest {
         assertEquals(10, r.length)
         assertTrue(r, r.startsWith("paym") && r.endsWith("ging") && "…" in r)
         assertEquals("…", PipelinePresentation.middleEllipsis("abc") { it.length <= 1 })
+    }
+
+    @Test
+    fun `pipeline grouping keeps instances of one pipeline together in first-seen order`() {
+        fun inst(name: String, vararg vars: Pair<String, JsonScalar>) = pipeline(name, vars = mapOf(*vars)).let { view(snapshot(it)) }
+        val a1 = inst("api", "pr" to JsonScalar.Num("1"))
+        val b = inst("web")
+        val a2 = inst("api", "pr" to JsonScalar.Num("2"))
+        val groups = PipelinePresentation.group(listOf(a1, b, a2), RowGrouping.PIPELINE) { it }
+        assertEquals(listOf("api", "web"), groups.map { it.title })
+        assertEquals(listOf(a1, a2), groups[0].items)
+        // Same name on another server is a different group.
+        val other = view(snapshot(pipeline("api", server = "srv-2")))
+        assertEquals(3, PipelinePresentation.group(listOf(a1, b, other), RowGrouping.PIPELINE) { it }.size)
+    }
+
+    @Test
+    fun `instance tags shorten well-known variables and put risk markers first`() {
+        val tags = PipelinePresentation.instanceTags(mapOf(
+            "shard" to JsonScalar.Num("2"), "pr" to JsonScalar.Num("40"), "env" to JsonScalar.Str("Production"), "phase" to JsonScalar.Str("ci"),
+        ))
+        assertEquals(listOf("CI", "PRODUCTION", "PR #40", "shard: 2"), tags.map { it.text })
+        assertEquals(listOf(TagKind.PHASE, TagKind.PRODUCTION, TagKind.PR, TagKind.NEUTRAL), tags.map { it.kind })
+        assertEquals(TagKind.NEUTRAL, PipelinePresentation.instanceTags(mapOf("env" to JsonScalar.Str("staging"))).single().kind)
     }
 }

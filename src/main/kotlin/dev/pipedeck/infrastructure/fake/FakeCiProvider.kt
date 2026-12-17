@@ -84,6 +84,30 @@ class FakeCiProvider(
             val r = key("reports", vars)
             pipelines += FakePipeline(r, false, listOf(job(r, "generate", null, build(30, BuildStatus.SUCCEEDED, 55))))
         }
+        // An instance group: one pipeline definition set per phase / pull request / environment.
+        fun phase(p: String, pr: Int? = null, env: String? = null) = buildMap<String, JsonScalar> {
+            put("phase", JsonScalar.Str(p))
+            pr?.let { put("pr", JsonScalar.Num(it.toString())) }
+            env?.let { put("env", JsonScalar.Str(it)) }
+        }
+        data class Inst(val vars: Map<String, JsonScalar>, val status: BuildStatus, val ago: Long)
+        listOf(
+            Inst(phase("ci"), BuildStatus.SUCCEEDED, 50),
+            Inst(phase("ci", pr = 40), BuildStatus.FAILED, 25),
+            Inst(phase("ci", pr = 77), BuildStatus.SUCCEEDED, 180),
+            Inst(phase("ci", pr = 79), BuildStatus.RUNNING, 2),
+            Inst(phase("et"), BuildStatus.SUCCEEDED, 240),
+            Inst(phase("cd", env = "prod"), BuildStatus.SUCCEEDED, 1440),
+        ).forEach { (vars, st, ago) ->
+            val k = key("checkout-api", vars)
+            val jobs = if (vars["phase"] == JsonScalar.Str("cd")) {
+                listOf(job(k, "deploy", null, build(31, st, ago), build(30, BuildStatus.SUCCEEDED, ago + 2000)))
+            } else listOf(
+                job(k, "build", null, build(12, BuildStatus.SUCCEEDED, ago + 5), build(11, BuildStatus.SUCCEEDED, ago + 900)),
+                job(k, "tests", null, build(12, st, ago, 140), build(11, BuildStatus.FAILED, ago + 900, 120), build(10, BuildStatus.SUCCEEDED, ago + 1800)),
+            )
+            pipelines += FakePipeline(k, false, jobs)
+        }
         val legacy = key("legacy-batch")
         pipelines += FakePipeline(legacy, true, listOf(job(legacy, "nightly", null, build(900, BuildStatus.SUCCEEDED, 1500))))
         val fresh = key("new-pipeline")

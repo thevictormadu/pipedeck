@@ -1,7 +1,9 @@
 package dev.pipedeck.application.filter
 
 import dev.pipedeck.application.monitor.PipelineView
+import dev.pipedeck.application.presentation.PipelinePresentation
 import dev.pipedeck.domain.model.BuildStatus
+import dev.pipedeck.domain.model.JsonScalar
 import dev.pipedeck.domain.model.PipelineSummary
 import java.time.Duration
 import java.time.Instant
@@ -59,6 +61,8 @@ data class PipelineFilter(
     val scope: PipelineScope = PipelineScope.ALL,
     val range: TimeRange = TimeRange.ANY,
     val sort: PipelineSort = PipelineSort.RECENT,
+    /** Instance-variable facets, by variable name. */
+    val vars: Map<String, VarChoice> = emptyMap(),
 ) {
     /** True when something narrows the list (sorting does not). */
     val isNarrowing: Boolean get() = copy(sort = PipelineSort.RECENT) != PipelineFilter()
@@ -74,7 +78,61 @@ data class PipelineFilter(
                 PipelineScope.SUBSCRIBED -> id in attention.subscribed
                 PipelineScope.UNREAD -> unread
             } &&
-            (range.window == null || (last != null && last.isAfter(now.minus(range.window))))
+            (range.window == null || (last != null && last.isAfter(now.minus(range.window)))) &&
+            vars.all { (k, c) -> c.matches(view.key.instanceVars[k]) }
+    }
+}
+
+/** One option of an instance-variable facet. */
+sealed interface VarChoice {
+    fun matches(value: JsonScalar?): Boolean
+
+    data class Is(val value: JsonScalar) : VarChoice {
+        override fun matches(value: JsonScalar?) = value == this.value
+    }
+
+    data object Present : VarChoice {
+        override fun matches(value: JsonScalar?) = value != null
+    }
+
+    data object Absent : VarChoice {
+        override fun matches(value: JsonScalar?) = value == null
+    }
+}
+
+data class VarFacet(val key: String, val options: List<VarChoice>) {
+    fun label(c: VarChoice): String {
+        val pr = PipelinePresentation.isPrKey(key)
+        return when (c) {
+            is VarChoice.Is -> c.value.display
+            VarChoice.Present -> if (pr) "Has PR" else "Any $key"
+            VarChoice.Absent -> if (pr) "No PR" else "No $key"
+        }
+    }
+}
+
+/** Filter chips derived from the instance variables actually present, so no team's naming is hardcoded. */
+object InstanceFacets {
+    const val MAX_VALUES = 6
+    const val MAX_FACETS = 3
+
+    fun compute(views: List<PipelineView>): List<VarFacet> {
+        val counts = views.flatMap { it.key.instanceVars.keys }.groupingBy { it }.eachCount()
+        return counts.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .mapNotNull { (key, n) ->
+                val values = views.mapNotNull { it.key.instanceVars[key] }.distinct()
+                val someMissing = n < views.size
+                // A facet that cannot narrow the list is noise.
+                if (values.size <= 1 && !someMissing) return@mapNotNull null
+                val options = if (values.size > MAX_VALUES || PipelinePresentation.isPrKey(key)) {
+                    listOf(VarChoice.Present, VarChoice.Absent)
+                } else {
+                    values.sortedBy { it.display.lowercase() }.map { VarChoice.Is(it) } + if (someMissing) listOf(VarChoice.Absent) else emptyList()
+                }
+                VarFacet(key, options)
+            }
+            .take(MAX_FACETS)
     }
 }
 

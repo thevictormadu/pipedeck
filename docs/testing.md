@@ -2,7 +2,7 @@
 
 ## Commands (run from `pipedeck/`)
 ```
-./gradlew test                 # 40 unit tests (pure logic), against local Rider
+./gradlew test                 # 43 unit tests (pure logic), against local Rider
 ./gradlew test -Ppipedeck.ideDir="/Applications/IntelliJ IDEA.app"   # also runs the platform smoke test
 ./gradlew buildPlugin          # build/distributions/pipedeck-0.1.0-SNAPSHOT.zip
 ./gradlew verifyPlugin         # plugin verifier vs. Rider 262
@@ -11,7 +11,7 @@
 
 ## Automated (last run: all green)
 - Unit (40): row presentation (job states, running/failed build, grouping, middle ellipsis), identity/instance vars, status normalisation, pipeline aggregation, inbox reducer (baseline, dedupe, unread transitions, retention, scope), filters, log buffer (ANSI, partial chunks, CRLF, caps, UTF-8, epoch), log search (case, regex, invalid, time-bounded), fake provider (scenarios, determinism, large).
-- Platform smoke (2): opening the same log twice yields one main-editor tab; the detail panel loads a build and steps and the detail/list panels paint at 320 and 900px without exceptions (add `-Ppipedeck.snapshotDir=/tmp/shots` to save PNGs). Passes on IDEA 2026.3 only; **cannot run on Rider** (backend needs a Solution), so it is excluded from default runs.
+- Platform smoke (2): opening the same log twice yields one main-editor tab; the detail panel loads a build and steps and the detail panels (plain and instanced pipeline) paint at 320 and 900px and the list at 320px without exceptions; snapshots: `detail-*`, `instanced-*`, `list-320` (add `-Ppipedeck.snapshotDir=/tmp/shots` to save PNGs). Passes on IDEA 2026.3 only; **cannot run on Rider** (backend needs a Solution), so it is excluded from default runs.
 - `runIde` on Rider: IDE started, plugin loaded, no ERROR lines in idea.log. This does not exercise the UI.
 
 ## NOT automated (manual checklist for Rider sandbox)
@@ -36,3 +36,9 @@
 - Narrow the tool window (<520px): jobs stack above the build pane and fit their rows; dragging the divider sticks.
 - Build picker lists history; a newer build shows a banner; "Jump to failed step" selects it; Enter on a step opens logs.
 - Running build: elapsed time and the timeline update every ~5s.
+
+### Instance groups checklist
+- checkout-api shows a header "6 · 1 running · 2 failing"; click/Enter/Left/Right collapse and expand it.
+- Collapse it, make a member fail → the group auto-expands.
+- Phase / Env / PR facet chips filter members; "Reset filters" clears them.
+- Detail at ≥900px shows a Recent builds column with a logs icon on hover; chips appear under the title.

@@ -26,3 +26,4 @@ UI revision: Inbox/Favourites tabs merged into one Pipelines list with chip filt
 Row redesign (decisions 17-19: job marks, lead text, tags, compact mode, group headers); unverified visually.
 Grouping of repeated failures, project/environment filters, ANSI colour, stack-trace links, persisted inbox, live Fly (Phase 1B).
 Detail view redesign (decisions 20-22): header toolbar, compact job list, build meta/actions, flat step list with timeline; layout checked offscreen, icons/toolbar unverified in Rider.
+Instance groups (decisions 23-26): Group by Pipeline default, instance chips, var facets, auto-expand, recent-builds column; checked offscreen, icons unverified in Rider.

@@ -1,5 +1,6 @@
 package dev.pipedeck.ui.common
 
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionPlaces
 import com.intellij.openapi.actionSystem.DefaultActionGroup
@@ -12,6 +13,7 @@ import com.intellij.util.ui.UIUtil
 import com.intellij.ui.JBColor
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.util.ui.EmptyIcon
+import dev.pipedeck.application.presentation.TagKind
 import dev.pipedeck.domain.model.BuildStatus
 import java.awt.*
 import java.awt.event.KeyAdapter
@@ -88,13 +90,78 @@ class BadgeComponent : JComponent() {
     }
 }
 
+/** A small chip. [tint] null = quiet grey; a tint never carries meaning on its own (the text does). */
+data class Tag(val text: String, val tint: Color? = null)
+
+fun tagTint(kind: TagKind): Color? = when (kind) {
+    TagKind.PHASE -> JBColor(0x5B57D1, 0x9C98F5)
+    TagKind.PR -> JBColor(0x1F7A99, 0x5BB4D2)
+    TagKind.PRODUCTION -> RowColors.failure
+    TagKind.NEUTRAL -> null
+}
+
+fun instanceChips(vars: Map<String, dev.pipedeck.domain.model.JsonScalar>): List<Tag> =
+    dev.pipedeck.application.presentation.PipelinePresentation.instanceTags(vars).map { Tag(it.text, tagTint(it.kind)) }
+
+private object TagPainter {
+    fun pad() = JBUI.scale(5)
+    fun width(fm: FontMetrics, t: Tag) = fm.stringWidth(t.text) + pad() * 2
+
+    /** Paints [t] with its left edge at [x], vertically centred in [h]; returns its width. */
+    fun paint(g2: Graphics2D, fm: FontMetrics, t: Tag, x: Int, h: Int, selectedFg: Color?): Int {
+        val w = width(fm, t)
+        val th = fm.height
+        val ty = (h - th) / 2
+        val c = selectedFg ?: t.tint ?: UIUtil.getContextHelpForeground()
+        g2.color = Color(c.red, c.green, c.blue, if (t.tint != null && selectedFg == null) 46 else 40)
+        g2.fillRoundRect(x, ty, w, th, JBUI.scale(6), JBUI.scale(6))
+        g2.color = c
+        g2.drawString(t.text, x + pad(), ty + fm.ascent)
+        return w
+    }
+}
+
+/** A row of chips, e.g. a pipeline's instance variables under its title. */
+class TagStrip : JComponent() {
+    var tags: List<Tag> = emptyList()
+        set(v) { field = v; isVisible = v.isNotEmpty(); revalidate(); repaint() }
+
+    override fun getPreferredSize(): Dimension {
+        val fm = getFontMetrics(smallFont())
+        val gap = JBUI.scale(6)
+        return Dimension(tags.sumOf { TagPainter.width(fm, it) + gap }, fm.height + JBUI.scale(2))
+    }
+
+    override fun getAccessibleContext(): javax.accessibility.AccessibleContext {
+        if (accessibleContext == null) accessibleContext = object : AccessibleJComponent() {
+            override fun getAccessibleRole() = javax.accessibility.AccessibleRole.LABEL
+            override fun getAccessibleName() = tags.joinToString(", ") { it.text }
+        }
+        return accessibleContext
+    }
+
+    override fun paintComponent(g: Graphics) {
+        val g2 = g.smooth()
+        try {
+            g2.font = smallFont()
+            val fm = g2.fontMetrics
+            var x = 0
+            for (t in tags) {
+                if (x + TagPainter.width(fm, t) > width) break
+                x += TagPainter.paint(g2, fm, t, x, height, null) + JBUI.scale(6)
+            }
+        } finally { g2.dispose() }
+    }
+}
+
 /**
- * Pipeline name, then an unread dot, then quiet tags (instance variables). When space runs out, tags are dropped
- * first and then the name is shortened in the middle, so the start and the distinguishing end stay visible.
+ * Pipeline name, then an unread dot, then chips (instance variables). When space runs out, chips are dropped
+ * from the end first and then the name is shortened in the middle, so the start and the distinguishing end stay
+ * visible. An empty name shows only the chips (rows inside a pipeline group).
  */
 private class TitleComponent : JComponent() {
     var text = ""
-    var tags: List<String> = emptyList()
+    var tags: List<Tag> = emptyList()
     var bold = false
     var unread = false
     var selectedFg: Color? = null
@@ -110,34 +177,25 @@ private class TitleComponent : JComponent() {
             val gap = JBUI.scale(6)
             val dot = JBUI.scale(7)
             val dotW = if (unread) gap + dot else 0
-            val tagPad = JBUI.scale(5)
-            fun tagW(t: String) = tfm.stringWidth(t) + tagPad * 2
             var shownTags = tags
-            fun tagsWidth() = shownTags.sumOf { gap + tagW(it) }
+            // Chips sit after the name with a gap; with no name the first chip starts at the left edge.
+            fun tagsWidth() = shownTags.sumOf { gap + TagPainter.width(tfm, it) } - if (text.isEmpty() && !unread && shownTags.isNotEmpty()) gap else 0
             while (shownTags.isNotEmpty() && fm.stringWidth(text) + dotW + tagsWidth() > width) shownTags = shownTags.dropLast(1)
             val nameRoom = width - dotW - tagsWidth()
-            val name = dev.pipedeck.application.presentation.PipelinePresentation.middleEllipsis(text) { fm.stringWidth(it) <= nameRoom }
+            val name = if (text.isEmpty()) "" else dev.pipedeck.application.presentation.PipelinePresentation.middleEllipsis(text) { fm.stringWidth(it) <= nameRoom }
             val base = (height - fm.height) / 2 + fm.ascent
             g2.font = font; g2.color = selectedFg ?: UIUtil.getListForeground()
             g2.drawString(name, 0, base)
             var x = fm.stringWidth(name)
             if (unread) {
                 g2.color = RowColors.unread
-                g2.fillOval(x + gap, (height - dot) / 2, dot, dot)
-                x += dotW
+                g2.fillOval(x + if (name.isEmpty()) 0 else gap, (height - dot) / 2, dot, dot)
+                x += if (name.isEmpty()) dot else dotW
             }
             g2.font = tagFont
-            val th = tfm.height
-            val ty = (height - th) / 2
-            for (t in shownTags) {
-                x += gap
-                val w = tagW(t)
-                val c = selectedFg ?: UIUtil.getContextHelpForeground()
-                g2.color = Color(c.red, c.green, c.blue, 40)
-                g2.fillRoundRect(x, ty, w, th, JBUI.scale(6), JBUI.scale(6))
-                g2.color = c
-                g2.drawString(t, x + tagPad, ty + tfm.ascent)
-                x += w
+            for ((i, t) in shownTags.withIndex()) {
+                if (i > 0 || x > 0) x += gap
+                x += TagPainter.paint(g2, tfm, t, x, height, selectedFg)
             }
         } finally { g2.dispose() }
     }
@@ -226,7 +284,7 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
     private val dotsBox = JPanel(GridBagLayout()).apply { isOpaque = false; add(dots) }
     private val text = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); isOpaque = false }
     private val headerPanel = JPanel(BorderLayout())
-    private val headerLabel = JLabel()
+    private val headerLabel = SimpleColoredComponent().apply { isOpaque = false; ipad = JBUI.emptyInsets() }
     private var layoutCompact: Boolean? = null
 
     init {
@@ -250,22 +308,42 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
         if (compact) {
             titleRow.add(badgeBox, BorderLayout.WEST)
             text.add(titleRow)
-            panel.border = JBUI.Borders.empty(5, 12, 5, 6)
         } else {
             detailRow.add(badgeBox, BorderLayout.WEST)
             text.add(titleRow); text.add(Box.createVerticalStrut(JBUI.scale(5))); text.add(detailRow)
-            panel.border = JBUI.Borders.empty(9, 12, 9, 6)
         }
     }
 
     override fun getListCellRendererComponent(list: JList<out T>, value: T, index: Int, selected: Boolean, focused: Boolean): Component {
         val c = describe(value)
         if (c.header != null) {
-            headerLabel.text = c.header.uppercase()
-            headerLabel.font = smallFont().deriveFont(Font.BOLD)
-            headerLabel.foreground = UIUtil.getContextHelpForeground()
-            headerPanel.background = list.background
-            headerPanel.accessibleContext.accessibleName = "Group ${c.header}"
+            headerLabel.clear()
+            val collapsible = c.headerCollapsed != null
+            val fg = if (selected) list.selectionForeground else null
+            if (collapsible) {
+                headerLabel.icon = if (c.headerCollapsed == true) AllIcons.General.ArrowRight else AllIcons.General.ArrowDown
+                headerLabel.iconTextGap = JBUI.scale(4)
+                headerLabel.font = UIUtil.getLabelFont()
+                headerLabel.append(c.header, SimpleTextAttributes(SimpleTextAttributes.STYLE_BOLD, fg))
+                c.headerDetail?.let { headerLabel.append("  $it", SimpleTextAttributes(SimpleTextAttributes.STYLE_SMALLER, fg ?: UIUtil.getContextHelpForeground())) }
+                c.headerAlert?.let { headerLabel.append("  ·  $it", SimpleTextAttributes(SimpleTextAttributes.STYLE_SMALLER, fg ?: RowColors.failure)) }
+                headerPanel.border = JBUI.Borders.empty(9, 8, 5, 12)
+            } else {
+                headerLabel.icon = null
+                headerLabel.font = smallFont().deriveFont(Font.BOLD)
+                headerLabel.append(c.header.uppercase(), SimpleTextAttributes(SimpleTextAttributes.STYLE_BOLD, UIUtil.getContextHelpForeground()))
+                headerPanel.border = JBUI.Borders.empty(12, 12, 4, 12)
+            }
+            val hovered = (list as? RowList<*>)?.hoverIndex == index
+            headerPanel.background = when {
+                selected && collapsible -> list.selectionBackground
+                hovered && collapsible -> RowColors.hover
+                else -> list.background
+            }
+            headerPanel.accessibleContext.accessibleName = listOfNotNull(
+                "Group ${c.header}", c.headerDetail, c.headerAlert,
+                c.headerCollapsed?.let { if (it) "collapsed" else "expanded" },
+            ).joinToString(", ")
             return headerPanel
         }
         val rowList = list as? RowList<*>
@@ -299,6 +377,8 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
             else -> EmptyIcon.create(c.trailingIcon)
         }
 
+        val v = JBUI.scale(if (compact) 5 else 9)
+        panel.border = javax.swing.BorderFactory.createEmptyBorder(v, JBUI.scale(12) + c.indent, v, JBUI.scale(6))
         panel.accent = c.accent
         panel.separator = !selected
         panel.background = when {
@@ -315,11 +395,17 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
 data class RowContent(
     val title: String,
     val accessibleName: String,
-    /** When set, the row is a non-interactive group header and every other field is ignored. */
+    /** When set, the row is a group header and every field except the header ones is ignored. */
     val header: String? = null,
+    /** Non-null makes the header interactive (selectable, toggled by click/Enter/Left/Right). */
+    val headerCollapsed: Boolean? = null,
+    /** Quiet text after the header title, e.g. the instance count. */
+    val headerDetail: String? = null,
+    /** Attention text after the header, e.g. "2 failing"; stays visible while collapsed. */
+    val headerAlert: String? = null,
     val bold: Boolean = false,
     val unread: Boolean = false,
-    val tags: List<String> = emptyList(),
+    val tags: List<Tag> = emptyList(),
     val badge: Badge? = null,
     /** Regular-weight first part of the detail line, e.g. the failing build. */
     val detailLead: String? = null,
@@ -334,6 +420,8 @@ data class RowContent(
     /** False: the trailing icon shows only on hover or selection (e.g. an unpinned star). */
     val trailingAlwaysVisible: Boolean = true,
     val trailingTooltip: String? = null,
+    /** Extra left inset in pixels (already scaled), e.g. for members of a group. */
+    val indent: Int = 0,
 )
 
 /**
@@ -353,7 +441,9 @@ class RowList<T>(
     var hoverIndex = -1
         private set
 
-    private fun isHeader(i: Int) = i in 0 until model.size && describe(model.getElementAt(i)).header != null
+    /** Non-interactive headers only; collapsible headers behave like rows. */
+    private fun isHeader(i: Int) = i in 0 until model.size && describe(model.getElementAt(i)).let { it.header != null && it.headerCollapsed == null }
+    private fun collapsedAt(i: Int): Boolean? = if (i in 0 until model.size) describe(model.getElementAt(i)).headerCollapsed else null
 
     init {
         cellRenderer = RowRenderer(describe)
@@ -414,6 +504,15 @@ class RowList<T>(
         addKeyListener(object : KeyAdapter() {
             override fun keyPressed(e: KeyEvent) {
                 if (selectedIndex >= 0 && isHeader(selectedIndex)) return
+                val folded = collapsedAt(selectedIndex)
+                if (folded != null && (e.keyCode == KeyEvent.VK_LEFT && !folded || e.keyCode == KeyEvent.VK_RIGHT && folded)) {
+                    onOpen(model.getElementAt(selectedIndex)); e.consume(); return
+                }
+                if (folded == null && e.keyCode == KeyEvent.VK_LEFT && selectedIndex >= 0) {
+                    // Like a tree: Left on a row moves to its group header.
+                    val h = (selectedIndex - 1 downTo 0).firstOrNull { collapsedAt(it) != null }
+                    if (h != null) { selectedIndex = h; ensureIndexIsVisible(h); e.consume(); return }
+                }
                 if (e.keyCode == KeyEvent.VK_ENTER && selectedIndex >= 0) {
                     onOpen(model.getElementAt(selectedIndex)); e.consume()
                 } else if (e.keyCode == KeyEvent.VK_SPACE && selectedIndex >= 0 && onTrailing != null) {

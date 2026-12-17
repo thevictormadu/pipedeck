@@ -19,6 +19,7 @@ import dev.pipedeck.application.monitor.PipeDeckService
 import dev.pipedeck.application.monitor.PipelineView
 import dev.pipedeck.application.monitor.StepHint
 import dev.pipedeck.application.presentation.PipelinePresentation
+import dev.pipedeck.application.presentation.AttentionGroup
 import dev.pipedeck.application.presentation.RowGrouping
 import java.time.Instant
 import dev.pipedeck.domain.model.BuildStatus
@@ -41,13 +42,24 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private var filter = PipelineFilter()
     private var unread: Set<String> = emptySet()
 
-    /** A visible pipeline, a favourite that is no longer visible, or a group header. */
-    private data class Row(val view: PipelineView?, val missingId: String?, val header: String? = null) {
-        val id: String get() = view?.key?.stableId ?: missingId ?: "header:$header"
+    /**
+     * A visible pipeline, a favourite that is no longer visible, or a group header. [groupKey] is set for collapsible
+     * pipeline-group headers and their members; [inGroup] rows show only their instance chips (the header names them).
+     */
+    private data class Row(
+        val view: PipelineView?, val missingId: String?, val header: String? = null,
+        val groupKey: String? = null, val inGroup: Boolean = false,
+        val count: Int = 0, val failing: Int = 0, val running: Int = 0,
+    ) {
+        val id: String get() = view?.key?.stableId ?: missingId ?: "header:${groupKey ?: header}"
         val isHeader: Boolean get() = header != null
     }
 
-    private var grouping = RowGrouping.NONE
+    private var grouping = RowGrouping.PIPELINE
+    private val collapsed = mutableSetOf<String>()
+    private var knownProblems: Set<String>? = null
+    private var facets: List<VarFacet> = emptyList()
+    private val facetChips = mutableListOf<FilterChip<VarChoice>>()
     private val ticker = javax.swing.Timer(5_000) { if (list.isShowing) list.repaint() }
 
     private val list = RowList(
@@ -61,15 +73,13 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private val statusChip = FilterChip("Status", PipelineStatusChoice.values().toList(), { it.label }, null, { filter = filter.copy(statuses = it?.let(::setOf) ?: emptySet()); refresh() })
     private val rangeChip = FilterChip("Updated", TimeRange.values().toList(), { it.label }, TimeRange.ANY, { filter = filter.copy(range = it ?: TimeRange.ANY); refresh() })
     private val sortChip = FilterChip("Sort", PipelineSort.values().toList(), { it.label }, PipelineSort.RECENT, { filter = filter.copy(sort = it ?: PipelineSort.RECENT); refresh() }, showDefaultText = true)
-    private val groupChip = FilterChip("Group", RowGrouping.values().toList(), { "Group: ${it.label}" }, RowGrouping.NONE, { grouping = it ?: RowGrouping.NONE; refresh() })
+    private val groupChip = FilterChip("Group", RowGrouping.values().toList(), { "Group: ${it.label}" }, RowGrouping.PIPELINE, { grouping = it ?: RowGrouping.PIPELINE; refresh() }, showDefaultText = true)
+    private val chips = JPanel(WrapLayout(FlowLayout.LEFT, 0, JBUI.scale(2))).apply { isOpaque = false }
     private var shown: List<Row> = emptyList()
     val component = JPanel(BorderLayout())
 
     init {
-        val chips = JPanel(WrapLayout(FlowLayout.LEFT, 0, JBUI.scale(2))).apply {
-            isOpaque = false
-            add(scopeChip); add(statusChip); add(rangeChip); add(sortChip); add(groupChip)
-        }
+        layoutChips()
         val countRow = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply { isOpaque = false; add(count); add(markAll) }
         val top = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
@@ -84,9 +94,52 @@ class PipelinesPanel(private val project: Project) : Disposable {
         ticker.start()
     }
 
+    private fun layoutChips() {
+        chips.removeAll()
+        add(scopeChip); add(statusChip)
+        facetChips.forEach { add(it) }
+        add(rangeChip); add(sortChip); add(groupChip)
+        chips.revalidate(); chips.repaint()
+    }
+
+    private fun add(c: java.awt.Component) { chips.add(c) }
+
+    /** Rebuilds the instance-variable chips when the set of variables (or their values) changes. */
+    private fun updateFacets(all: List<PipelineView>) {
+        val next = InstanceFacets.compute(all)
+        if (next == facets) return
+        facets = next
+        // Never keep a selection the user can no longer see or clear.
+        val keys = next.map { it.key }.toSet()
+        if (filter.vars.keys.any { it !in keys }) filter = filter.copy(vars = filter.vars.filterKeys { it in keys })
+        facetChips.clear()
+        next.forEach { f ->
+            val label = if (PipelinePresentation.isPrKey(f.key)) "PR" else f.key.replaceFirstChar { it.uppercase() }
+            facetChips += FilterChip(label, f.options, f::label, null, { c ->
+                filter = filter.copy(vars = if (c == null) filter.vars - f.key else filter.vars + (f.key to c))
+                refresh()
+            }).apply { set(filter.vars[f.key]) }
+        }
+        layoutChips()
+    }
+
     private fun reset() {
         filter = PipelineFilter(sort = filter.sort)
         search.setTextSilently(""); scopeChip.set(PipelineScope.ALL); statusChip.set(null); rangeChip.set(TimeRange.ANY)
+        facetChips.forEach { it.set(null) }
+        refresh()
+    }
+
+    /** Expands collapsed groups when one of their pipelines newly needs attention, so failures are never hidden. */
+    private fun expandOnNewProblems(all: List<PipelineView>) {
+        val now = all.filter { PipelinePresentation.attentionGroup(it.summary) == AttentionGroup.NEEDS_ATTENTION }
+        val ids = now.map { it.key.stableId }.toSet()
+        knownProblems?.let { before -> now.filter { it.key.stableId !in before }.forEach { collapsed -= PipelinePresentation.pipelineGroupKey(it) } }
+        knownProblems = ids
+    }
+
+    private fun toggleGroup(key: String) {
+        if (!collapsed.remove(key)) collapsed += key
         refresh()
     }
 
@@ -98,6 +151,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
         unread = service.unreadPipelineIds()
         val now = java.time.Instant.now()
         list.compact = dev.pipedeck.application.settings.AppSettings.getInstance().state.compactList
+        updateFacets(state.pipelines)
+        expandOnNewProblems(state.pipelines)
         val visible = state.pipelines
             .filter { filter.matches(it, attention, it.key.stableId in unread, now) }
             .sortedWith(filter.sort.comparator())
@@ -108,6 +163,17 @@ class PipelinesPanel(private val project: Project) : Disposable {
         if (grouping == RowGrouping.NONE) {
             visible.mapTo(rows) { Row(it, null) }
             rows += missing
+        } else if (grouping == RowGrouping.PIPELINE) {
+            PipelinePresentation.group(visible, grouping) { it }.forEach { g ->
+                val key = g.key!!
+                val single = g.items.size == 1 && g.items[0].key.instanceVars.isEmpty()
+                if (single) { rows += Row(g.items[0], null); return@forEach }
+                val failing = g.items.count { PipelinePresentation.attentionGroup(it.summary) == AttentionGroup.NEEDS_ATTENTION }
+                val running = g.items.count { it.summary.primary.isActive }
+                rows += Row(null, null, g.title, key, count = g.items.size, failing = failing, running = running)
+                if (key !in collapsed) g.items.mapTo(rows) { Row(it, null, groupKey = key, inGroup = true) }
+            }
+            if (missing.isNotEmpty()) { rows += Row(null, null, "Unavailable (${missing.size})"); rows += missing }
         } else {
             PipelinePresentation.group(visible, grouping) { it }.forEach { g ->
                 rows += Row(null, null, "${g.title} (${g.items.size})")
@@ -116,12 +182,13 @@ class PipelinesPanel(private val project: Project) : Disposable {
             if (missing.isNotEmpty()) { rows += Row(null, null, "Unavailable (${missing.size})"); rows += missing }
         }
         shown = rows.filterNot { it.isHeader }
+        val hidden = rows.filter { it.isHeader && it.groupKey in collapsed }.sumOf { it.count }
         list.replace(rows) { it.id }
 
         val unreadShown = shown.count { it.id in unread }
         markAll.isVisible = unreadShown > 0
         markAll.text = "Mark $unreadShown as read"
-        count.text = "Showing ${shown.size} of ${state.pipelines.size}" + if (unread.isNotEmpty()) " · ${unread.size} unread" else ""
+        count.text = "Showing ${shown.size} of ${state.pipelines.size}" + (if (hidden > 0) " · $hidden collapsed" else "") + if (unread.isNotEmpty()) " · ${unread.size} unread" else ""
         list.emptyText.text = when {
             state.lastSuccess == null && state.failure == null -> "Loading…"
             state.lastSuccess == null -> "No data: see the message above"
@@ -135,7 +202,14 @@ class PipelinesPanel(private val project: Project) : Disposable {
     }
 
     private fun describe(r: Row): RowContent {
-        r.header?.let { return RowContent(it, it, header = it) }
+        r.header?.let { h ->
+            if (r.groupKey == null) return RowContent(h, h, header = h)
+            return RowContent(
+                h, h, header = h, headerCollapsed = r.groupKey in collapsed,
+                headerDetail = buildList { add("${r.count}"); if (r.running > 0) add("${r.running} running") }.joinToString(" · "),
+                headerAlert = if (r.failing > 0) "${r.failing} failing" else null,
+            )
+        }
         val v = r.view
         if (v == null) {
             val name = r.missingId!!.split('|').drop(3).joinToString(" ")
@@ -180,7 +254,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val fav = service.isFavourite(v.key)
         val isUnread = v.key.stableId in unread
         val time = s.lastActivityAt?.let { StatusUi.relative(it, now) }
-        val tags = v.key.instanceVars.toSortedMap().map { (k, value) -> "$k: ${value.display}" }
+        val tags = instanceChips(v.key.instanceVars)
         val jobSummary = jobs.groupingBy { it.status?.label ?: "never run" }.eachCount()
             .entries.joinToString(", ") { "${it.value} ${it.key.lowercase()}" }
         fun esc(x: String) = StringUtil.escapeXmlEntities(x)
@@ -196,7 +270,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
             append("</html>")
         }
         return RowContent(
-            title = v.key.name,
+            title = if (r.inGroup && v.key.instanceVars.isNotEmpty()) "" else v.key.name,
+            indent = if (r.inGroup) JBUI.scale(16) else 0,
             accessibleName = listOfNotNull(
                 if (isUnread) "Unread" else null,
                 v.key.displayName, s.primary.label, detailLead, detail.ifEmpty { null },
@@ -217,7 +292,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
     }
 
     private fun open(r: Row) {
-        if (r.isHeader) return
+        if (r.isHeader) { r.groupKey?.let { toggleGroup(it) }; return }
         r.view?.let { nav.openPipeline(it.key) }
     }
 

@@ -101,4 +101,25 @@ class InboxFilterTest {
         val byStatus = listOf(view("ok", 1 to BuildStatus.SUCCEEDED), view("bad", 1 to BuildStatus.FAILED)).sortedWith(PipelineSort.STATUS.comparator())
         assertEquals("bad", byStatus.first().key.name)
     }
+
+    @Test fun instanceFacetsAreDerivedFromVariablesPresent() {
+        fun v(vararg vars: Pair<String, JsonScalar>) = snapshot(pipeline("api", vars = mapOf(*vars))).let { PipelineView(it, PipelineSummary.of(it)) }
+        val ci = v("phase" to JsonScalar.Str("ci"), "team" to JsonScalar.Str("x"))
+        val pr = v("phase" to JsonScalar.Str("ci"), "pr" to JsonScalar.Num("40"), "team" to JsonScalar.Str("x"))
+        val cd = v("phase" to JsonScalar.Str("cd"), "team" to JsonScalar.Str("x"))
+        val facets = InstanceFacets.compute(listOf(ci, pr, cd))
+        // "team" has one value everywhere, so it cannot narrow anything.
+        assertEquals(listOf("phase", "pr"), facets.map { it.key })
+        val prFacet = facets.first { it.key == "pr" }
+        assertEquals(listOf("Has PR", "No PR"), prFacet.options.map(prFacet::label))
+        val phase = facets.first { it.key == "phase" }
+        assertEquals(listOf("cd", "ci"), phase.options.map(phase::label))
+
+        val none = Attention(emptySet(), emptySet())
+        fun f(vars: Map<String, VarChoice>) = listOf(ci, pr, cd).filter { PipelineFilter(vars = vars).matches(it, none, false, T0) }
+        assertEquals(listOf(ci, pr), f(mapOf("phase" to VarChoice.Is(JsonScalar.Str("ci")))))
+        assertEquals(listOf(ci), f(mapOf("phase" to VarChoice.Is(JsonScalar.Str("ci")), "pr" to VarChoice.Absent)))
+        assertEquals(listOf(pr), f(mapOf("pr" to VarChoice.Present)))
+        assertTrue(PipelineFilter(vars = mapOf("pr" to VarChoice.Present)).isNarrowing)
+    }
 }

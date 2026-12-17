@@ -3,11 +3,17 @@ package dev.pipedeck.application.presentation
 import dev.pipedeck.application.monitor.PipelineView
 import dev.pipedeck.domain.model.BuildStatus
 import dev.pipedeck.domain.model.BuildSummary
+import dev.pipedeck.domain.model.JsonScalar
 import dev.pipedeck.domain.model.PipelineSnapshot
 import dev.pipedeck.domain.model.PipelineSummary
 import java.time.Instant
 
-enum class RowGrouping(val label: String) { NONE("None"), STATUS("Status"), TEAM("Team") }
+enum class RowGrouping(val label: String) { NONE("None"), PIPELINE("Pipeline"), STATUS("Status"), TEAM("Team") }
+
+/** How an instance-variable chip is styled. Meaning is always in the text; the kind only adds a tint. */
+enum class TagKind { PHASE, PRODUCTION, PR, NEUTRAL }
+
+data class InstanceTag(val key: String, val text: String, val kind: TagKind)
 
 /** Display buckets for status grouping, in display order. */
 enum class AttentionGroup(val label: String) {
@@ -16,7 +22,8 @@ enum class AttentionGroup(val label: String) {
 
 data class JobState(val name: String, val status: BuildStatus?)
 
-data class RowGroup<T>(val title: String?, val items: List<T>)
+/** [key] identifies the group across refreshes (e.g. for remembering collapsed groups). */
+data class RowGroup<T>(val title: String?, val items: List<T>, val key: String? = title)
 
 /** Pure helpers that decide what a pipeline row shows. No Swing here, so they are unit-tested. */
 object PipelinePresentation {
@@ -51,9 +58,37 @@ object PipelinePresentation {
             val buckets = items.groupBy { attentionGroup(viewOf(it).summary) }
             AttentionGroup.values().mapNotNull { g -> buckets[g]?.let { RowGroup(g.label, it) } }
         }
+        RowGrouping.PIPELINE -> items.groupBy { pipelineGroupKey(viewOf(it)) }
+            .map { (k, list) -> RowGroup(viewOf(list.first()).key.name, list, k) }
         RowGrouping.TEAM -> items.groupBy { viewOf(it).key.team }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
             .map { (team, list) -> RowGroup(team, list) }
     }
+
+    /** Instances of one pipeline (same name on the same server and team) share a group. */
+    fun pipelineGroupKey(v: PipelineView): String = v.key.let { k -> "${k.provider}|${k.serverIdentity}|${k.team}|${k.name}" }
+
+    private val PHASE_KEYS = setOf("phase", "stage")
+    private val PR_KEYS = setOf("pr", "pr_number", "pull_request", "pullrequest", "pull")
+    private val ENV_KEYS = setOf("env", "environment", "target", "tier")
+    private val PROD_VALUES = setOf("prod", "production", "prd", "live")
+
+    fun isPrKey(key: String) = key.lowercase() in PR_KEYS
+
+    /**
+     * Short chips for well-known instance variables ("CI", "PR #40", "PROD"); anything else stays "key: value".
+     * Ordered so the most important chips survive when a narrow row drops tags from the end.
+     */
+    fun instanceTags(vars: Map<String, JsonScalar>): List<InstanceTag> = vars.toSortedMap().map { (k, v) ->
+        val key = k.lowercase()
+        val value = v.display
+        when {
+            key in PHASE_KEYS -> InstanceTag(k, value.uppercase(), TagKind.PHASE)
+            key in PR_KEYS -> InstanceTag(k, "PR #" + value.removePrefix("#"), TagKind.PR)
+            key in ENV_KEYS && value.lowercase() in PROD_VALUES -> InstanceTag(k, value.uppercase(), TagKind.PRODUCTION)
+            key in ENV_KEYS -> InstanceTag(k, value, TagKind.NEUTRAL)
+            else -> InstanceTag(k, "$k: $value", TagKind.NEUTRAL)
+        }
+    }.sortedBy { it.kind.ordinal }
 
     /**
      * Shortens [text] by removing characters from the middle until [fits] accepts it, so both the prefix and the
