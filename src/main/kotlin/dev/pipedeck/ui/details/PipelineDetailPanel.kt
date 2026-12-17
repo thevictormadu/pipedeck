@@ -406,7 +406,6 @@ class PipelineDetailPanel(
     private fun selectJob(job: JobSnapshot) {
         selectedJob = job.key
         jobTitle.text = job.key.name
-        jobTitle.icon = StatusUi.icon(job.latest?.status ?: BuildStatus.UNKNOWN)
         buildBox.isVisible = true
         history = emptyList()
         loadedStepsFor = null
@@ -423,7 +422,6 @@ class PipelineDetailPanel(
     }
 
     private fun onJobRefreshed(job: JobSnapshot) {
-        jobTitle.icon = StatusUi.icon(job.latest?.status ?: BuildStatus.UNKNOWN)
         // Latest known build moved on: refresh history but keep the pinned build selected.
         val latest = job.latest
         if (latest != null && history.firstOrNull()?.key?.id != latest.key.id || history.firstOrNull()?.status != latest?.status) {
@@ -518,7 +516,6 @@ class PipelineDetailPanel(
         val now = Instant.now()
         buildBadge.update(statusBadge(b.status), false, false)
         buildMeta.text = buildList {
-            b.startedAt?.let { add("started ${StatusUi.clock(it)}") }
             b.duration(now)?.let { add(if (b.status.isActive) "running ${StatusUi.duration(it)}" else "took ${StatusUi.duration(it)}") }
             b.finishedAt?.let { add(StatusUi.relative(it, now)) }
         }.joinToString("  ·  ").ifEmpty { "time unknown" }
@@ -595,8 +592,9 @@ class PipelineDetailPanel(
     private class BuildRenderer : ColoredListCellRenderer<BuildSummary>() {
         override fun customizeCellRenderer(list: JList<out BuildSummary>, value: BuildSummary?, index: Int, selected: Boolean, hasFocus: Boolean) {
             val b = value ?: return
-            icon = StatusUi.icon(b.status)
             val now = Instant.now()
+            // The collapsed combo sits next to the status badge, so the icon only appears in the popup.
+            if (index >= 0) icon = StatusUi.icon(b.status)
             append("#${b.key.number}", SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
             if (index < 0) {
                 b.startedAt?.let { append("  ${StatusUi.clock(it)}", SimpleTextAttributes.GRAYED_ATTRIBUTES) }
