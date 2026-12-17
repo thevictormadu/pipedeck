@@ -16,14 +16,15 @@ object FlyErrors {
      * It is advice, not an error, and it suggests `fly sync`, which PipeDeck must never run.
      */
     fun diagnostics(stderr: String): String {
-        val lines = stderr.lines()
+        // Fly names itself by the path it was run with, e.g. "/opt/homebrew/bin/fly -t x sync".
+        val lines = stderr.replace(Regex("""\u001B\[[0-9;]*[A-Za-z]"""), "").replace("\r", "").lines()
         val out = mutableListOf<String>()
         var i = 0
         while (i < lines.size) {
             val l = lines[i]
             if (l.trim() == "WARNING:" ) { i++; continue }
             if (l.contains("is out of sync with the target") || l.trim().startsWith("to sync up, run")) { i++; continue }
-            if (Regex("""^\s*fly -t \S+ sync\s*$""").matches(l)) { i++; continue }
+            if (Regex("""^\s*(\S*[/\\])?fly(\.exe)? -t \S+ sync\s*$""").matches(l)) { i++; continue }
             out += l
             i++
         }

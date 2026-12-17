@@ -24,7 +24,7 @@ data class Attention(val favourites: Set<String>, val subscribed: Set<String>, v
 
 enum class PipelineStatusChoice(val label: String) {
     RUNNING("Running"), SUCCEEDED("Succeeded"), FAILED("Failed"), ERRORED("Errored"),
-    ABORTED("Aborted"), UNKNOWN("Unknown"), PAUSED("Paused");
+    ABORTED("Aborted"), UNKNOWN("No status / no recent activity"), PAUSED("Paused");
 
     fun matches(s: PipelineSummary): Boolean = when (this) {
         PAUSED -> s.paused

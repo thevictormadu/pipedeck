@@ -83,3 +83,11 @@
 - [ ] Hide the tool window for a minute and show it again: it refreshes immediately.
 - [ ] Switching target/team never shows the other scope's cached pipelines.
 
+## Phase 1B gate measurements (runway, read-only, 17 Dec 2026)
+
+- Steady state: 2 `fly` processes per 30 s refresh (`pipelines --json`, `builds --current-team -c 300 --json`), each well under a second; never more than 3 at once (runner limit).
+- Startup: background `fly jobs -p` for active then idle pipelines, at most 24 + 12 per refresh; in a 2.5 minute window 50 distinct pipelines were fetched, none twice, tapering to zero within about 8 minutes of start.
+- No `fly watch` left after closing log tabs; only read-only subcommands observed (`pipelines`, `builds`, `jobs`, `watch`).
+- Target isolation: provider state, cache file and missing favourites are keyed by data source, target and team; switching target/team resets the provider scope (code + unit tests; no second target approved for a live check).
+- Version warning: `fly watch` prints the sync hint with the absolute executable path; it was being reported as "Disconnected: Unexpected error" on complete logs. Fixed and covered by a unit test.
+

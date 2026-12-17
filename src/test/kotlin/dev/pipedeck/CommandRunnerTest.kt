@@ -99,6 +99,9 @@ class CommandRunnerTest {
         fun c(stderr: String) = FlyErrors.classify(CommandResult.Exited(1, ByteArray(0), stderr, Duration.ZERO), "runway")!!
         assertNull(FlyErrors.classify(CommandResult.Exited(0, ByteArray(0), warning, Duration.ZERO), "runway"))
         assertEquals("", FlyErrors.diagnostics(warning))
+        // fly watch names itself by the absolute path it was run with, with CRLF line ends.
+        assertEquals("", FlyErrors.diagnostics(warning.replace("    fly ", "    /opt/homebrew/bin/fly ").replace("\n", "\r\n")))
+        assertEquals("", FlyErrors.diagnostics(warning.replace("    fly ", "    C:\\tools\\fly.exe ")))
         assertEquals(FailureReason.TARGET_MISSING, c("error: unknown target: runway\n").reason)
         c(warning + "not authorized. run the following to log in:\n    fly -t runway login\n").let {
             assertEquals(FailureReason.AUTH_EXPIRED, it.reason)
