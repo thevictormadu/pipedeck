@@ -1,0 +1,299 @@
+package dev.pipedeck.application.monitor
+
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.components.Service
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Disposer
+import dev.pipedeck.application.filter.Attention
+import dev.pipedeck.application.inbox.InboxItem
+import dev.pipedeck.application.inbox.InboxReducer
+import dev.pipedeck.application.inbox.InboxState
+import dev.pipedeck.application.notification.PipeDeckNotifier
+import dev.pipedeck.application.settings.AppSettings
+import dev.pipedeck.application.settings.ProjectSettings
+import dev.pipedeck.domain.model.*
+import dev.pipedeck.domain.ports.CiProvider
+import dev.pipedeck.infrastructure.fake.FakeCiProvider
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.min
+import kotlin.random.Random
+
+data class PipelineView(val snapshot: PipelineSnapshot, val summary: PipelineSummary) {
+    val key: PipelineKey get() = snapshot.key
+    val jobNames: List<String> get() = snapshot.jobs.map { it.key.name }
+}
+
+enum class Phase { LOADING, READY, FAILED }
+
+sealed interface StepHint {
+    data object Loading : StepHint
+    data class Failed(val stepName: String) : StepHint
+    data class Unavailable(val reason: String) : StepHint
+}
+
+data class MonitorState(
+    val phase: Phase = Phase.LOADING,
+    val pipelines: List<PipelineView> = emptyList(),
+    val inbox: InboxState = InboxState(),
+    val lastSuccess: Instant? = null,
+    val failure: CiResult.Failure<*>? = null,
+    val warnings: List<String> = emptyList(),
+    val monitoringPaused: Boolean = false,
+    val refreshing: Boolean = false,
+) {
+    /** Data is shown but the latest refresh failed: it must not be presented as fresh. */
+    val stale: Boolean get() = failure != null && lastSuccess != null
+}
+
+/**
+ * Project-level source of truth for pipelines and the inbox. Polls the provider on a supervised coroutine,
+ * never overlaps refreshes, backs off on errors and publishes immutable snapshots.
+ */
+@Service(Service.Level.PROJECT)
+class PipeDeckService(private val project: Project, private val cs: CoroutineScope) : Disposable {
+    private val job = SupervisorJob(cs.coroutineContext[Job])
+    val scope = CoroutineScope(job + Dispatchers.Default)
+
+    private val settings get() = AppSettings.getInstance()
+    private val prefs get() = ProjectSettings.getInstance(project)
+    private val fake = FakeCiProvider(scenario = { AppSettings.getInstance().state.scenario })
+    val provider: CiProvider = fake
+
+    @Volatile
+    var state = MonitorState(monitoringPaused = !AppSettings.getInstance().state.monitoringEnabled)
+        private set
+
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val refreshMutex = Mutex()
+    private val generation = java.util.concurrent.atomic.AtomicInteger()
+    private var consecutiveFailures = 0
+    private var autoRetryBlocked = false
+    private var lastRefreshStart = 0L
+    private val notified = HashSet<String>()
+    private var started = false
+
+    @Synchronized
+    fun start() {
+        if (started) return
+        started = true
+        scope.launch { loop() }
+    }
+
+    fun addListener(parent: Disposable, listener: () -> Unit) {
+        listeners += listener
+        Disposer.register(parent) { listeners -= listener }
+    }
+
+    private fun publish(newState: MonitorState) {
+        state = newState
+        ApplicationManager.getApplication().invokeLater({ listeners.forEach { it() } }, ModalityState.any(), project.disposed)
+    }
+
+    private fun update(f: (MonitorState) -> MonitorState) {
+        synchronized(this) { publish(f(state)) }
+    }
+
+    // ---- polling -----------------------------------------------------------------------------------------
+
+    private suspend fun loop() {
+        while (currentCoroutineContext().isActive) {
+            if (!state.monitoringPaused && !autoRetryBlocked) {
+                if (settings.state.simulateTransitions && state.lastSuccess != null) fake.tick()
+                refreshOnce()
+            }
+            val base = settings.state.refreshSeconds.coerceIn(AppSettings.MIN_REFRESH_SECONDS, AppSettings.MAX_REFRESH_SECONDS) * 1000L
+            val backoff = min(base * (1L shl min(consecutiveFailures, 6)), 300_000L)
+            val jitter = Random.nextLong(0, base / 10 + 1)
+            withTimeoutOrNull(backoff + jitter) { wake.receive() }
+        }
+    }
+
+    /** Manual refresh. Obeys a minimum spacing so repeated clicks cannot hammer the server. */
+    fun refreshNow() {
+        if (System.currentTimeMillis() - lastRefreshStart < MIN_MANUAL_SPACING_MS && !autoRetryBlocked) return
+        autoRetryBlocked = false
+        consecutiveFailures = 0
+        scope.launch { refreshOnce(); wake.trySend(Unit) }
+    }
+
+    /** Demo-only: advances the synthetic provider so transitions can be observed on demand. */
+    fun simulateActivity() {
+        fake.tick()
+        autoRetryBlocked = false
+        scope.launch { refreshOnce() }
+    }
+
+    fun setMonitoringPaused(paused: Boolean) {
+        update { it.copy(monitoringPaused = paused) }
+        wake.trySend(Unit)
+    }
+
+    /** Settings changed (e.g. scenario): drop in-flight results and everything derived from the old scope. */
+    fun resetScope() {
+        generation.incrementAndGet()
+        synchronized(this) {
+            consecutiveFailures = 0; autoRetryBlocked = false; notified.clear()
+            publish(MonitorState(monitoringPaused = state.monitoringPaused))
+        }
+        scope.launch { refreshOnce() }
+    }
+
+    private suspend fun refreshOnce() {
+        refreshMutex.withLock {
+            val gen = generation.get()
+            lastRefreshStart = System.currentTimeMillis()
+            update { it.copy(refreshing = true) }
+            val result = try {
+                provider.pipelines()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                CiResult.Failure(FailureReason.UNKNOWN, "Unexpected error while refreshing (${e.javaClass.simpleName})")
+            }
+            if (gen != generation.get()) return
+            when (result) {
+                is CiResult.Success -> apply(result.data, emptyList(), result.fetchedAt)
+                is CiResult.Partial -> apply(result.data, result.warnings, result.fetchedAt)
+                is CiResult.Failure -> {
+                    consecutiveFailures++
+                    autoRetryBlocked = result.reason in NON_RETRYABLE
+                    update {
+                        it.copy(
+                            phase = if (it.lastSuccess == null) Phase.FAILED else it.phase,
+                            failure = result, refreshing = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun apply(snaps: List<PipelineSnapshot>, warnings: List<String>, at: Instant) {
+        consecutiveFailures = 0
+        autoRetryBlocked = false
+        val views = snaps.map { PipelineView(it, PipelineSummary.of(it)) }
+        seedDemoSubscriptions(snaps)
+        val old = state
+        val update = InboxReducer.reduce(old.inbox, InboxReducer.observe(snaps), at)
+        publish(
+            old.copy(
+                phase = Phase.READY, pipelines = views, inbox = update.state, lastSuccess = at,
+                failure = null, warnings = warnings, refreshing = false,
+            ),
+        )
+        notifyChanges(update.changed)
+    }
+
+    private fun seedDemoSubscriptions(snaps: List<PipelineSnapshot>) {
+        val p = prefs.state
+        if (p.demoSeeded) return
+        p.demoSeeded = true
+        snaps.map { it.key }.filter { it.name in FakeCiProvider.DEFAULT_SUBSCRIPTIONS }
+            .forEach { if (it.stableId !in p.subscribed) p.subscribed += it.stableId }
+    }
+
+    private fun notifyChanges(changed: List<InboxItem>) {
+        val subscribed = prefs.state.subscribed.toSet()
+        val fresh = changed.filter {
+            it.pipeline.stableId in subscribed &&
+                dev.pipedeck.application.notification.NotificationPolicy.shouldNotify(settings.state.notificationMode, it) &&
+                notified.add(it.eventKey + "|" + it.status)
+        }
+        if (fresh.isNotEmpty()) PipeDeckNotifier.notify(project, fresh)
+    }
+
+    // ---- attention: favourites, subscriptions, read state --------------------------------------------------
+
+    val attention: Attention get() = Attention(prefs.state.favourites.toSet(), prefs.state.subscribed.toSet())
+
+    fun isFavourite(key: PipelineKey) = key.stableId in prefs.state.favourites
+    fun isSubscribed(key: PipelineKey) = key.stableId in prefs.state.subscribed
+
+    fun toggleFavourite(key: PipelineKey) {
+        val p = prefs.state
+        if (!p.favourites.remove(key.stableId)) {
+            p.favourites += key.stableId
+            if (settings.state.subscribeWhenPinning && key.stableId !in p.subscribed) p.subscribed += key.stableId
+        }
+        update { it }
+    }
+
+    fun removeFavouriteById(id: String) {
+        prefs.state.favourites.remove(id)
+        update { it }
+    }
+
+    fun toggleSubscribed(key: PipelineKey) {
+        val p = prefs.state
+        if (!p.subscribed.remove(key.stableId)) p.subscribed += key.stableId
+        update { it }
+    }
+
+    /** Favourites whose pipeline is not visible any more; never silently remapped. */
+    fun missingFavourites(): List<String> {
+        val s = state
+        if (s.lastSuccess == null || s.failure != null) return emptyList()
+        val known = s.pipelines.map { it.key.stableId }.toSet()
+        return prefs.state.favourites.filter { it !in known }
+    }
+
+    /** Clears the locally kept activity history; the next refresh forms a fresh read baseline. */
+    fun clearActivityHistory() {
+        notified.clear()
+        update { it.copy(inbox = InboxState()) }
+    }
+
+    fun markRead(keys: Collection<String>, read: Boolean) = update { it.copy(inbox = InboxReducer.markRead(it.inbox, keys, read)) }
+
+    private val stepHints = java.util.concurrent.ConcurrentHashMap<String, StepHint>()
+
+    /** Failed step for a problem build, fetched lazily and cached; null for builds that did not fail. */
+    fun stepHint(build: BuildSummary): StepHint? {
+        if (!build.status.isProblem) return null
+        val id = build.key.stableId
+        stepHints[id]?.let { return it }
+        if (stepHints.putIfAbsent(id, StepHint.Loading) != null) return stepHints[id]
+        scope.launch {
+            val hint = try {
+                when (val r = provider.steps(build.key)) {
+                    is StepsResult.Available -> r.steps.firstNotNullOfOrNull { it.firstFailed() }
+                        ?.let { StepHint.Failed(it.displayName) } ?: StepHint.Unavailable("no failed step recorded")
+                    is StepsResult.Unsupported -> StepHint.Unavailable(r.reason)
+                    is StepsResult.Unavailable -> StepHint.Unavailable(r.reason)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                StepHint.Unavailable("step details unavailable")
+            }
+            stepHints[id] = hint
+            update { it }
+        }
+        return StepHint.Loading
+    }
+
+    fun view(key: PipelineKey): PipelineView? = state.pipelines.firstOrNull { it.key.stableId == key.stableId }
+
+    override fun dispose() {
+        job.cancel()
+        listeners.clear()
+    }
+
+    companion object {
+        const val MIN_MANUAL_SPACING_MS = 2_000L
+        private val NON_RETRYABLE = setOf(
+            FailureReason.AUTH_EXPIRED, FailureReason.UNAUTHORIZED, FailureReason.CLI_MISSING,
+            FailureReason.INCOMPATIBLE_CLI, FailureReason.TARGET_MISSING,
+        )
+
+        fun getInstance(project: Project): PipeDeckService = project.getService(PipeDeckService::class.java)
+    }
+}

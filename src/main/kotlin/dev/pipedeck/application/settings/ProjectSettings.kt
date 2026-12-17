@@ -1,0 +1,25 @@
+package dev.pipedeck.application.settings
+
+import com.intellij.openapi.components.*
+import com.intellij.openapi.project.Project
+
+/** Personal, non-secret per-project state (stored in workspace file, never shared via VCS). */
+@Service(Service.Level.PROJECT)
+@State(name = "PipeDeckProject", storages = [Storage(StoragePathMacros.WORKSPACE_FILE)])
+class ProjectSettings : PersistentStateComponent<ProjectSettings.State> {
+    class State {
+        var favourites: MutableList<String> = mutableListOf()
+        var subscribed: MutableList<String> = mutableListOf()
+        var demoSeeded: Boolean = false
+    }
+
+    private var state = State()
+    override fun getState(): State = state
+    override fun loadState(state: State) {
+        this.state = state
+    }
+
+    companion object {
+        fun getInstance(project: Project): ProjectSettings = project.getService(ProjectSettings::class.java)
+    }
+}

@@ -1,0 +1,30 @@
+# Compatibility (verified on the development machine)
+
+| Item | Value | How verified |
+|---|---|---|
+| OS | macOS arm64 | `uname` |
+| Target IDE | JetBrains Rider 2026.2.2, build `RD-262.10315.191` | installed in `/Applications`; plugin loads in `runIde` (idea.log: "Loaded custom plugins: PipeDeck") |
+| Also installed | IntelliJ IDEA 2026.3.1 (`IU-263.8311.190`) | used only for the platform smoke test |
+| JDK | Temurin 25 (Rider's JBR is 25.0.4) | `jvmToolchain(25)` builds |
+| Gradle | 9.9.2 via wrapper | wrapper |
+| Kotlin | 2.4.21 | build |
+| IntelliJ Platform Gradle Plugin | 2.20.1 | build |
+| Plugin range | `sinceBuild=262`, no `untilBuild` | plugin verifier |
+| Plugin dependencies | `com.intellij.modules.platform` only (no Rider/Java modules) | `plugin.xml` |
+
+## Plugin verifier (`./gradlew verifyPlugin`)
+Against `RD-262.10315.191`: **Compatible**. No compatibility problems. Remaining warnings: deprecated-API bridges on
+`ToolWindowFactory.isApplicable/isDoNotActivateOnStart`, `FileSaverDescriptor` ctor and
+`EditorTabTitleProvider.getEditorTabTooltipText`; experimental `ToolWindowFactory.getIcon/getAnchor`
+(these come from overriding default interface methods; non-blocking).
+
+## Tooling observed (from `--version`/`--help` only; no server contacted)
+- Fly CLI 8.3.1: `--json` is offered by `pipelines`, `jobs`, `builds`, `userinfo`; `get-pipeline` has `-j/--json`;
+  `watch` and `status` have **no** JSON option (log streaming must be treated as text).
+- kubectl v1.36.1 present (unused in 1A).
+- Git 2.54.0.
+
+## Not verified
+- Anything against a live Concourse server, Kubernetes or Git integration (Phase 1B+).
+- Other IDEs/versions (only Rider 262 for runtime; IDEA 263 only for tests).
+- Light platform tests cannot run on Rider (its backend requires a Solution): see `testing.md`.

@@ -1,0 +1,37 @@
+package dev.pipedeck.ui.toolwindow
+
+import com.intellij.icons.AllIcons
+import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.options.ShowSettingsUtil
+import com.intellij.openapi.project.DumbAware
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.wm.ToolWindow
+import com.intellij.openapi.wm.ToolWindowFactory
+import dev.pipedeck.application.monitor.PipeDeckService
+import dev.pipedeck.ui.common.action
+import dev.pipedeck.ui.common.toggle
+import dev.pipedeck.ui.settings.PipeDeckConfigurable
+
+class PipeDeckToolWindowFactory : ToolWindowFactory, DumbAware {
+    override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
+        val service = PipeDeckService.getInstance(project)
+        val home = HomePanel(project)
+        val content = toolWindow.contentManager.factory.createContent(home.component, "Home", false)
+        content.isCloseable = false
+        content.putUserData(PipeDeckNavigator.HOME_KEY, true)
+        content.setDisposer(home)
+        toolWindow.contentManager.addContent(content)
+        service.start()
+
+        val titleActions: List<AnAction> = listOf(
+            action("Refresh", "Refresh now", AllIcons.Actions.Refresh) { service.refreshNow() },
+            toggle("Pause Monitoring", "Stop automatic refresh", { service.state.monitoringPaused }) { service.setMonitoringPaused(it) }
+                .also { it.templatePresentation.icon = AllIcons.Actions.Suspend },
+            action("Simulate Activity (demo)", "Advance the synthetic provider so a build changes status", AllIcons.Actions.Execute) { service.simulateActivity() },
+            action("Settings", "Open PipeDeck settings", AllIcons.General.GearPlain) {
+                ShowSettingsUtil.getInstance().showSettingsDialog(project, PipeDeckConfigurable::class.java)
+            },
+        )
+        toolWindow.setTitleActions(titleActions)
+    }
+}

@@ -1,0 +1,23 @@
+<idea-plugin>
+    <id>dev.pipedeck</id>
+    <name>PipeDeck</name>
+    <vendor>PipeDeck</vendor>
+    <description><![CDATA[
+        <p>Monitor CI/CD pipelines from inside the IDE: inbox of build activity, pipeline details in the tool window,
+        and read-only build logs in the editor. Read-only; credentials stay with your existing CLI.</p>
+        <p>Phase 1A preview: runs on synthetic demo data only.</p>
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <resource-bundle>messages.PipeDeckBundle</resource-bundle>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="PipeDeck" anchor="right" icon="/icons/pipedeck.svg"
+                    factoryClass="dev.pipedeck.ui.toolwindow.PipeDeckToolWindowFactory"/>
+        <notificationGroup id="PipeDeck" displayType="BALLOON" bundle="messages.PipeDeckBundle" key="notification.group.pipedeck"/>
+        <fileEditorProvider implementation="dev.pipedeck.ui.editor.LogFileEditorProvider"/>
+        <editorTabTitleProvider implementation="dev.pipedeck.ui.editor.LogTabTitleProvider"/>
+        <applicationConfigurable parentId="tools" instanceClass="dev.pipedeck.ui.settings.PipeDeckConfigurable"
+                                 id="dev.pipedeck.settings" bundle="messages.PipeDeckBundle" key="configurable.pipedeck"/>
+    </extensions>
+</idea-plugin>

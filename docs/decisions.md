@@ -1,0 +1,16 @@
+# Decisions
+
+1. **Build against the local Rider** (`local("/Applications/Rider.app")`, override with `-Ppipedeck.ideDir=`). No download needed; guarantees the API matches the target IDE.
+2. **`sinceBuild=262`, no `untilBuild`**; JDK 25 toolchain to match the IDE runtime.
+3. **Platform-only plugin** (`com.intellij.modules.platform`) so it is not tied to Rider and can later be tested on IDEA.
+4. **Package/ID `dev.pipedeck` is a placeholder** pending owner confirmation.
+5. **Single Gradle module**; layers by package: `domain`, `application`, `infrastructure`, `ui`.
+6. **Navigation**: pipeline details = closable tabs inside the tool window (deduplicated by stable pipeline id); logs = read-only tabs in the main editor (deduplicated per stream). Home tab is non-closable.
+7. **Log viewer** is a platform viewer editor with a bounded buffer (10k lines / 5 MiB / 8192 chars per line). ANSI/OSC/control characters are **stripped, not coloured**; clickable stack-trace links are deferred.
+8. **Stop stream** only stops local observation (tooltip says so). Saving a log needs a sensitivity confirmation.
+9. **Demo only**: no network, no CLI, no credentials. A clearly labelled "Simulate Activity" action and settings checkbox drive fake transitions; demo subscriptions are seeded once.
+10. **Persistence**: favourites/subscriptions in workspace file; app settings in non-roaming `pipedeck.xml`. Inbox is in memory in 1A.
+11. **Identity**: server-id wins, otherwise name + canonical instance vars (lossless, `1` ≠ `"1"`); a local target alias is never part of identity.
+12. **Deferred**: repeated-failure grouping, team grouping headers, "My Project"/environment filters (need Git/K8s mapping), multi-select status filters in the UI (model supports sets).
+13. **Platform smoke test** runs only when an IDEA install is supplied; Rider excluded (see testing.md).
+14. Repository: `git init` inside `pipedeck/` (its parent folder holds only the spec).

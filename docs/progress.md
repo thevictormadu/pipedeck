@@ -1,0 +1,25 @@
+# Progress
+
+Scope: Phase 0 and Phase 1A only. Phase 1B+ is **not started**.
+
+| Ticket | Status | Evidence |
+|---|---|---|
+| PD-001..004 environment, scaffold, build | Done | `build`, `test`, `buildPlugin` succeed; see compatibility.md |
+| PD-005 main-editor read-only log tab spike | Done (automated smoke on IDEA; manual on Rider pending) | NavigationSmokeTest; runIde loads plugin |
+| PD-006 packaging + verifier | Done | zip built; verifier: Compatible on RD-262.10315.191 |
+| PD-010 models/status/results | Done | DomainTest |
+| PD-011 FakeCiProvider | Done | FakeProviderTest |
+| PD-012 Home UI/search/filters/read-unread | Implemented; unit-tested logic, UI **manually unverified** | InboxFilterTest |
+| PD-013 detail tabs, history, step tree, View logs | Implemented; UI **manually unverified** | smoke covers log dedupe only |
+| PD-014 fake streaming log tab | Implemented; buffer/search unit-tested, UI **manually unverified** | LogTest |
+| PD-015 settings + states | Implemented; **manually unverified** | |
+| PD-016 accessibility/themes/layout | Partial: accessible names, text+icon status, narrow-layout flip; not visually checked | |
+| PD-017 tests | 35 unit + 1 platform smoke (IDEA only) | testing.md |
+
+## Phase 1A gate
+Code path exists (Inbox → in-tool-window detail tab → failed step → View logs → main editor tab). Because GUI
+interaction cannot be driven from the terminal, the gate is **not yet confirmed** until the manual checklist in
+testing.md is run on Rider.
+
+## Deferred / known gaps
+Grouping of repeated failures, team headers, project/environment filters, ANSI colour, stack-trace links, persisted inbox, live Fly (Phase 1B).

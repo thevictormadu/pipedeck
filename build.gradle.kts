@@ -1,0 +1,44 @@
+import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+
+plugins {
+    id("org.jetbrains.kotlin.jvm")
+    id("org.jetbrains.intellij.platform")
+}
+
+kotlin {
+    jvmToolchain(25)
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+
+    intellijPlatform {
+        // Compile and run against the locally installed Rider (see docs/compatibility.md).
+        local(providers.gradleProperty("pipedeck.ideDir").orElse("/Applications/Rider.app"))
+        testFramework(TestFrameworkType.Platform)
+        pluginVerifier()
+    }
+}
+
+intellijPlatform {
+    pluginConfiguration {
+        name = "PipeDeck"
+        version = project.version.toString()
+        ideaVersion {
+            sinceBuild = "262"
+            untilBuild = provider { null }
+        }
+    }
+    pluginVerification {
+        ides {
+            local("/Applications/Rider.app")
+        }
+    }
+}
+
+// Rider's backend cannot host platform light tests (it needs a Solution), so the platform smoke test runs
+// only when an IntelliJ IDEA installation is supplied: ./gradlew test -Ppipedeck.ideDir="/Applications/IntelliJ IDEA.app"
+tasks.test {
+    val ide = providers.gradleProperty("pipedeck.ideDir").orElse("/Applications/Rider.app").get()
+    if (ide.contains("Rider")) exclude("**/NavigationSmokeTest*")
+}

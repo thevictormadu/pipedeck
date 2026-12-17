@@ -1,0 +1,290 @@
+package dev.pipedeck.infrastructure.fake
+
+import dev.pipedeck.application.settings.DemoScenario
+import dev.pipedeck.domain.model.*
+import dev.pipedeck.domain.ports.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
+import java.time.Duration
+import java.time.Instant
+
+/**
+ * Synthetic provider for demo mode and tests. All names, hosts and log text are invented; nothing here touches a
+ * network or a real CI system.
+ */
+class FakeCiProvider(
+    private val scenario: () -> DemoScenario = { DemoScenario.NORMAL },
+    private val clock: () -> Instant = Instant::now,
+    private val latencyMs: Long = 150,
+) : CiProvider {
+    override val displayName = "Demo (synthetic data)"
+    override val capabilities = ProviderCapabilities(structuredSteps = true, stepLogAttribution = false)
+
+    private class FakeBuild(
+        val id: String,
+        val number: Int,
+        var status: BuildStatus,
+        val start: Instant?,
+        var end: Instant?,
+        val rawStatus: String? = null,
+    )
+
+    private class FakeJob(val key: JobKey, val groups: List<String>, val builds: MutableList<FakeBuild>)
+    private class FakePipeline(val key: PipelineKey, val paused: Boolean, val jobs: List<FakeJob>)
+
+    private val lock = Any()
+    private val pipelines = mutableListOf<FakePipeline>()
+    private var large: List<FakePipeline>? = null
+    private var ticks = 0
+    private var lastScenario: DemoScenario? = null
+    private var calls = 0
+    private var nextId = 5000
+
+    init {
+        seed()
+    }
+
+    private fun key(name: String, vars: Map<String, JsonScalar> = emptyMap()) =
+        PipelineKey("demo", SERVER, TEAM, "p-$name${vars.values.joinToString("") { "-" + it.json.trim('"') }}", name, vars)
+
+    private fun build(n: Int, status: BuildStatus, agoMin: Long, durSec: Long = 150, raw: String? = null): FakeBuild {
+        val start = clock().minus(Duration.ofMinutes(agoMin))
+        val end = if (status.isActive) null else start.plusSeconds(durSec)
+        return FakeBuild("b-${nextId++}", n, status, start, end, raw)
+    }
+
+    private fun job(p: PipelineKey, name: String, group: String?, vararg builds: FakeBuild) =
+        FakeJob(JobKey(p, name), listOfNotNull(group), builds.toMutableList())
+
+    private fun seed() {
+        val pay = key("payment-service")
+        pipelines += FakePipeline(pay, false, listOf(
+            job(pay, "build", "CI", build(210, BuildStatus.SUCCEEDED, 41), build(209, BuildStatus.SUCCEEDED, 300)),
+            job(pay, "unit-tests", "CI", build(318, BuildStatus.SUCCEEDED, 38), build(317, BuildStatus.SUCCEEDED, 290)),
+            job(pay, "integration-tests", "CI",
+                build(142, BuildStatus.FAILED, 35, 156), build(141, BuildStatus.SUCCEEDED, 280), build(140, BuildStatus.ERRORED, 600, 12),
+                build(139, BuildStatus.ABORTED, 900, 40), build(138, BuildStatus.SUCCEEDED, 1300), build(2, BuildStatus.SUCCEEDED, 5000)),
+            job(pay, "deploy", "CD", build(57, BuildStatus.SUCCEEDED, 600)),
+        ))
+        val idn = key("identity-service")
+        pipelines += FakePipeline(idn, false, listOf(
+            job(idn, "build", "CI", build(412, BuildStatus.SUCCEEDED, 120)),
+            job(idn, "deploy", "CD", build(203, BuildStatus.SUCCEEDED, 110)),
+        ))
+        val notif = key("notification-service")
+        pipelines += FakePipeline(notif, false, listOf(
+            job(notif, "build", "CI", build(95, BuildStatus.SUCCEEDED, 30)),
+            job(notif, "deploy", "CD",
+                build(88, BuildStatus.RUNNING, 3), build(87, BuildStatus.FAILED, 60, 90), build(86, BuildStatus.SUCCEEDED, 400)),
+        ))
+        for (vars in listOf(
+            mapOf("env" to JsonScalar.Str("staging"), "shard" to JsonScalar.Num("1")),
+            mapOf("env" to JsonScalar.Str("prod"), "shard" to JsonScalar.Str("1")),
+        )) {
+            val r = key("reports", vars)
+            pipelines += FakePipeline(r, false, listOf(job(r, "generate", null, build(30, BuildStatus.SUCCEEDED, 55))))
+        }
+        val legacy = key("legacy-batch")
+        pipelines += FakePipeline(legacy, true, listOf(job(legacy, "nightly", null, build(900, BuildStatus.SUCCEEDED, 1500))))
+        val fresh = key("new-pipeline")
+        pipelines += FakePipeline(fresh, false, listOf(job(fresh, "first-job", null)))
+        val export = key("data-export")
+        pipelines += FakePipeline(export, false, listOf(job(export, "export", null, build(7, BuildStatus.UNKNOWN, 75, raw = "frobnicated"))))
+    }
+
+    // ---- simulated activity -------------------------------------------------------------------------------
+
+    /** Advances the simulation one step: finishes a running build, or else starts a new one. Deterministic. */
+    fun tick() = synchronized(lock) {
+        ticks++
+        val running = pipelines.flatMap { it.jobs }.firstOrNull { j -> j.builds.firstOrNull()?.status?.isActive == true }
+        if (running != null) {
+            val b = running.builds.first()
+            b.status = if (ticks % 2 == 0) BuildStatus.FAILED else BuildStatus.SUCCEEDED
+            b.end = clock()
+        } else {
+            val target = pipelines.first { it.key.name == "identity-service" }.jobs.last()
+            target.builds.add(0, FakeBuild("b-${nextId++}", (target.builds.first().number + 1), BuildStatus.RUNNING, clock(), null))
+        }
+    }
+
+    // ---- CiProvider ----------------------------------------------------------------------------------------
+
+    private suspend fun gate(): CiResult.Failure<Nothing>? {
+        val sc = scenario()
+        val first = synchronized(lock) {
+            if (sc != lastScenario) {
+                lastScenario = sc; calls = 0; large = null
+            }
+            calls++ == 0
+        }
+        delay(if (sc == DemoScenario.SLOW_LOADING) 3_000 else latencyMs)
+        return when (sc) {
+            DemoScenario.CLI_MISSING -> CiResult.Failure(FailureReason.CLI_MISSING, "The Fly executable was not found. Demo scenario.")
+            DemoScenario.INCOMPATIBLE_CLI -> CiResult.Failure(FailureReason.INCOMPATIBLE_CLI, "Fly 0.0.1 does not support JSON output. Demo scenario.")
+            DemoScenario.AUTH_EXPIRED -> CiResult.Failure(FailureReason.AUTH_EXPIRED, "Your session has expired. Demo scenario.")
+            DemoScenario.UNAUTHORIZED -> CiResult.Failure(FailureReason.UNAUTHORIZED, "You do not have access to this team. Demo scenario.")
+            DemoScenario.OFFLINE_AFTER_FIRST -> if (first) null else CiResult.Failure(FailureReason.OFFLINE, "Could not reach the server. Demo scenario.")
+            else -> null
+        }
+    }
+
+    override suspend fun pipelines(): CiResult<List<PipelineSnapshot>> {
+        gate()?.let { return it }
+        val sc = scenario()
+        val now = clock()
+        val list = synchronized(lock) {
+            val base = pipelines.toList()
+            when (sc) {
+                DemoScenario.EMPTY_TEAM -> emptyList()
+                DemoScenario.LARGE -> base + (large ?: buildLarge().also { large = it })
+                else -> base
+            }
+        }
+        val snaps = list.map { snapshot(it, now, sc == DemoScenario.PARTIAL) }
+        return if (sc == DemoScenario.PARTIAL) {
+            CiResult.Partial(snaps, listOf("Job metadata for some pipelines could not be loaded (demo scenario)."), now)
+        } else CiResult.Success(snaps, now)
+    }
+
+    private fun buildLarge(): List<FakePipeline> = (1..1000).map { i ->
+        val k = key("svc-%04d".format(i))
+        val st = when (i % 7) { 0 -> BuildStatus.FAILED; 3 -> BuildStatus.RUNNING; else -> BuildStatus.SUCCEEDED }
+        FakePipeline(k, i % 50 == 0, listOf(
+            job(k, "build", "CI", build(10 + i % 5, BuildStatus.SUCCEEDED, 100L + i % 300)),
+            job(k, "deploy", "CD", build(4, st, 20L + i % 90)),
+        ))
+    }
+
+    private fun snapshot(p: FakePipeline, now: Instant, partial: Boolean): PipelineSnapshot {
+        val degrade = partial && p.key.name == "identity-service"
+        val jobs = p.jobs.map { j ->
+            val latest = if (degrade && j.key.name == "deploy") null else j.builds.firstOrNull()
+            val completed = if (degrade && j.key.name == "deploy") null else j.builds.firstOrNull { it.status.isCompleted }
+            JobSnapshot(j.key, j.groups, latest?.let { summary(j.key, it, now) }, completed?.let { summary(j.key, it, now) })
+        }
+        return PipelineSnapshot(p.key, p.paused, false, jobs, jobsComplete = !degrade, observedAt = now)
+    }
+
+    private fun summary(job: JobKey, b: FakeBuild, now: Instant) = BuildSummary(
+        BuildKey(job, b.id, b.number.toString()), b.status, b.start, b.end, now,
+        revision = "demo" + (1000 + b.number), rawStatus = b.rawStatus,
+    )
+
+    override suspend fun builds(job: JobKey, limit: Int): CiResult<List<BuildSummary>> {
+        gate()?.let { return it }
+        val now = clock()
+        val found = synchronized(lock) {
+            (pipelines + (large ?: emptyList())).flatMap { it.jobs }.firstOrNull { it.key == job }?.builds?.take(limit)?.toList()
+        } ?: return CiResult.Failure(FailureReason.UNKNOWN, "Job no longer exists")
+        return CiResult.Success(found.map { summary(job, it, now) }, now)
+    }
+
+    private fun find(build: BuildKey): Pair<FakeJob, FakeBuild>? = synchronized(lock) {
+        val j = (pipelines + (large ?: emptyList())).flatMap { it.jobs }.firstOrNull { it.key == build.job } ?: return null
+        val b = j.builds.firstOrNull { it.id == build.id } ?: return null
+        j to b
+    }
+
+    override suspend fun steps(build: BuildKey): StepsResult {
+        delay(latencyMs)
+        val (job, b) = find(build) ?: return StepsResult.Unavailable("Build not found")
+        if (job.key.pipeline.name == "data-export") return StepsResult.Unavailable("The build plan for this build is not available")
+        return StepsResult.Available(plan(job, b), clock())
+    }
+
+    private fun plan(job: FakeJob, b: FakeBuild): List<StepSnapshot> {
+        val t0 = b.start
+        fun s(id: String, name: String, type: String, st: StepStatus, kids: List<StepSnapshot> = emptyList(), attempt: Int? = null, secs: Long = 20) =
+            StepSnapshot(id, name, type, st, kids, t0, if (st == StepStatus.RUNNING || st == StepStatus.PENDING || st == StepStatus.SKIPPED || t0 == null) null else t0.plusSeconds(secs), attempt)
+        val ok = StepStatus.SUCCEEDED
+        return when (b.status) {
+            BuildStatus.UNKNOWN -> listOf(s("1", "unrecognised step", "task", StepStatus.UNKNOWN))
+            BuildStatus.SUCCEEDED -> listOf(
+                s("1", "fetch-source", "get", ok),
+                s("2", "checks", "in_parallel", ok, listOf(s("2.1", "lint", "task", ok), s("2.2", "unit-tests", "task", ok))),
+                s("3", "run-${job.key.name}", "task", ok, secs = 70),
+                s("4", "publish-results", "put", ok),
+            )
+            BuildStatus.RUNNING, BuildStatus.PENDING -> listOf(
+                s("1", "fetch-source", "get", ok),
+                s("2", "checks", "in_parallel", ok, listOf(s("2.1", "lint", "task", ok), s("2.2", "unit-tests", "task", ok))),
+                s("3", "run-${job.key.name}", "task", if (b.status == BuildStatus.RUNNING) StepStatus.RUNNING else StepStatus.PENDING),
+                s("4", "publish-results", "put", StepStatus.PENDING),
+            )
+            else -> {
+                val bad = when (b.status) { BuildStatus.FAILED -> StepStatus.FAILED; BuildStatus.ERRORED -> StepStatus.ERRORED; else -> StepStatus.ABORTED }
+                val hook = if (b.status == BuildStatus.ABORTED) emptyList() else listOf(s("3.h", "notify-team", "put", ok, secs = 3))
+                listOf(
+                    s("1", "fetch-source", "get", ok),
+                    s("2", "provision", "in_parallel", bad, listOf(
+                        s("2.1", "provision-database", "task", ok),
+                        s("2.2", "run-${job.key.name}", "task", bad, attempt = if (bad == StepStatus.FAILED) 3 else null),
+                        s("2.3", "collect-coverage", "task", StepStatus.ABORTED),
+                    )),
+                    s("3", "on_failure", "on_failure", ok, hook),
+                    s("4", "publish-results", "put", StepStatus.SKIPPED),
+                )
+            }
+        }
+    }
+
+    override fun logs(build: BuildKey): LogStreamInfo {
+        val found = find(build)
+        if (found == null) return LogStreamInfo(LogMode.HISTORICAL, flow { emit(LogEvent.Unavailable("Build not found")) })
+        val (job, b) = found
+        if (b.number <= 2) {
+            return LogStreamInfo(LogMode.HISTORICAL, flow { emit(LogEvent.Unavailable("Logs for this build were removed by the server's retention policy.")) })
+        }
+        val lines = logLines(job, b)
+        if (b.status.isActive) {
+            val disconnects = job.key.pipeline.name == "notification-service"
+            return LogStreamInfo(LogMode.LIVE, flow {
+                for ((i, line) in lines.withIndex()) {
+                    emit(LogEvent.Chunk(line + "\n")); delay(250)
+                    if (disconnects && i == 7) { emit(LogEvent.Disconnected("Connection to the build event stream was lost (simulated).")); return@flow }
+                }
+                var n = 0
+                while (synchronized(lock) { b.status.isActive } && n < 400) {
+                    emit(LogEvent.Chunk("${clock()} still working (heartbeat ${++n})\n")); delay(1_500)
+                }
+                emit(LogEvent.Completed)
+            })
+        }
+        val text = lines.joinToString("\n", postfix = "\n")
+        return LogStreamInfo(LogMode.HISTORICAL, flow {
+            // Deliberately split at arbitrary positions to exercise partial-line handling.
+            text.chunked(61).forEach { emit(LogEvent.Chunk(it)); delay(2) }
+            emit(LogEvent.Completed)
+        })
+    }
+
+    private fun logLines(job: FakeJob, b: FakeBuild): List<String> {
+        val esc = "\u001B"
+        val head = listOf(
+            "${esc}[1m== ${job.key.pipeline.displayName} / ${job.key.name} #${b.number} ==${esc}[0m",
+            "fetching source revision demo${1000 + b.number}",
+            "restoring dependencies...",
+            "${esc}[32mBuild succeeded${esc}[0m ${esc}]8;;http://example.invalid/click${esc}\\(untrusted link text)${esc}]8;;${esc}\\",
+            "running ${job.key.name}",
+        ) + (1..20).map { "step $it of 20 ok" }
+        return head + when (b.status) {
+            BuildStatus.FAILED -> listOf(
+                "${esc}[31mTest Run Failed.${esc}[0m",
+                "System.Net.Sockets.SocketException: Connection refused (db.example.invalid:5432)",
+                "   at PaymentService.Tests.Integration.OrderRepositoryTests.Saves_order() in OrderRepositoryTests.cs:line 42",
+                "Failed: 1, Passed: 87",
+            )
+            BuildStatus.ERRORED -> listOf("error: task image could not be retrieved (simulated)")
+            BuildStatus.ABORTED -> listOf("build aborted by a user (simulated)")
+            BuildStatus.SUCCEEDED -> listOf("all checks passed", "done")
+            else -> emptyList()
+        }
+    }
+
+    companion object {
+        const val SERVER = "demo-server-1"
+        const val TEAM = "demo-team"
+        val DEFAULT_SUBSCRIPTIONS = listOf("payment-service", "notification-service")
+    }
+}
