@@ -27,3 +27,4 @@
 25. **Facet chips derived from instance vars** (max 3, ordered by frequency). PR-like keys and keys with >6 values offer Has/No; others list values. A facet that disappears drops its selection.
 26. **Recent-builds column at ≥900px** replaces the build dropdown (hover shows a logs icon). Skipped from the reference UI: pause/trigger/run (read-only plugin), Kubernetes/Helm menus, exclude-by-pattern toggles (hide failures), List/Tree toggle.
 27. **Detail tab titles use the short chips** ("checkout-api · CI · PR #40"), capped at 32 characters by shortening the name, never the chips; the tooltip keeps team / full name.
+28. **Group hierarchy cue.** Members are indented 28px and joined by a vertical guide under the header chevron; their failure strip is drawn on the guide (the list edge belongs to top-level rows); separators between members are inset, and only the last member has a full-width separator, closing the group.

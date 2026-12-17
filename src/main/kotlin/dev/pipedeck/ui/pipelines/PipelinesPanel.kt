@@ -48,7 +48,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
      */
     private data class Row(
         val view: PipelineView?, val missingId: String?, val header: String? = null,
-        val groupKey: String? = null, val inGroup: Boolean = false,
+        val groupKey: String? = null, val inGroup: Boolean = false, val lastInGroup: Boolean = false,
         val count: Int = 0, val failing: Int = 0, val running: Int = 0,
     ) {
         val id: String get() = view?.key?.stableId ?: missingId ?: "header:${groupKey ?: header}"
@@ -171,7 +171,9 @@ class PipelinesPanel(private val project: Project) : Disposable {
                 val failing = g.items.count { PipelinePresentation.attentionGroup(it.summary) == AttentionGroup.NEEDS_ATTENTION }
                 val running = g.items.count { it.summary.primary.isActive }
                 rows += Row(null, null, g.title, key, count = g.items.size, failing = failing, running = running)
-                if (key !in collapsed) g.items.mapTo(rows) { Row(it, null, groupKey = key, inGroup = true) }
+                if (key !in collapsed) g.items.forEachIndexed { i, it ->
+                    rows += Row(it, null, groupKey = key, inGroup = true, lastInGroup = i == g.items.lastIndex)
+                }
             }
             if (missing.isNotEmpty()) { rows += Row(null, null, "Unavailable (${missing.size})"); rows += missing }
         } else {
@@ -271,7 +273,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
         }
         return RowContent(
             title = if (r.inGroup && v.key.instanceVars.isNotEmpty()) "" else v.key.name,
-            indent = if (r.inGroup) JBUI.scale(16) else 0,
+            indent = if (r.inGroup) JBUI.scale(28) else 0,
+            guide = if (!r.inGroup) null else if (r.lastInGroup) GroupGuide.LAST else GroupGuide.MIDDLE,
             accessibleName = listOfNotNull(
                 if (isUnread) "Unread" else null,
                 v.key.displayName, s.primary.label, detailLead, detail.ifEmpty { null },

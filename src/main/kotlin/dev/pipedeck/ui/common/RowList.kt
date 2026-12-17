@@ -29,6 +29,7 @@ object RowColors {
     val neutral = JBColor(0x8C8C8C, 0x8C8C8C)
     val warning = JBColor(0xC27D04, 0xE0A030)
     val unread: Color get() = JBColor.namedColor("Component.focusColor", running)
+    val guide: Color get() = JBColor.namedColor("PipeDeck.groupGuide", JBColor(0xC9CCD6, 0x4E5157))
     val separator: Color get() = JBColor.namedColor("Borders.color", JBColor(0xEBECF0, 0x393B40))
     val hover: Color get() = JBUI.CurrentTheme.List.Hover.background(true)
 }
@@ -246,10 +247,22 @@ private class JobDotsComponent : JComponent() {
     }
 }
 
-/** Row background with an optional left accent strip (attention cue) and a bottom separator. */
+/** Position of a group member, which draws a vertical guide under the group's chevron. */
+enum class GroupGuide { MIDDLE, LAST }
+
+/** x of the group guide: the centre of the collapsible header's chevron. */
+private fun guideX() = JBUI.scale(16)
+
+/**
+ * Row background with an optional left accent strip (attention cue) and a bottom separator.
+ * Group members draw the accent on their guide line instead of the list edge, and inset separators
+ * except below the last member, which marks the end of the group.
+ */
 private class RowPanel : JPanel(BorderLayout()) {
     var accent: Color? = null
     var separator = true
+    var guide: GroupGuide? = null
+    var separatorInset = 0
 
     // A small preferred width keeps the list from growing wider than its viewport (which would push the
     // right-aligned time and star out of sight); content shrinks or truncates instead.
@@ -258,10 +271,19 @@ private class RowPanel : JPanel(BorderLayout()) {
     override fun paintComponent(g: Graphics) {
         g.color = background
         g.fillRect(0, 0, width, height)
-        accent?.let { g.color = it; g.fillRect(0, 0, JBUI.scale(3), height) }
+        val guide = guide
+        if (guide != null) {
+            val bottom = if (guide == GroupGuide.LAST) height - JBUI.scale(10) else height
+            g.color = RowColors.guide
+            g.fillRect(guideX(), 0, JBUI.scale(1), bottom)
+            accent?.let { g.color = it; g.fillRect(guideX() - JBUI.scale(1), 0, JBUI.scale(3), bottom) }
+        } else {
+            accent?.let { g.color = it; g.fillRect(0, 0, JBUI.scale(3), height) }
+        }
         if (separator) {
+            val x = if (guide == GroupGuide.MIDDLE) JBUI.scale(12) + separatorInset else JBUI.scale(12)
             g.color = RowColors.separator
-            g.fillRect(JBUI.scale(12), height - 1, width - JBUI.scale(12), 1)
+            g.fillRect(x, height - 1, width - x, 1)
         }
     }
 }
@@ -283,7 +305,17 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
     private val badgeBox = JPanel(GridBagLayout()).apply { isOpaque = false; add(badge) }
     private val dotsBox = JPanel(GridBagLayout()).apply { isOpaque = false; add(dots) }
     private val text = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); isOpaque = false }
-    private val headerPanel = JPanel(BorderLayout())
+    private val headerPanel = object : JPanel(BorderLayout()) {
+        var guide = false
+        override fun paintComponent(g: Graphics) {
+            super.paintComponent(g)
+            if (!guide) return
+            // Starts just below the chevron and continues into the first member's guide.
+            g.color = RowColors.guide
+            val top = headerLabel.y + headerLabel.height / 2 + JBUI.scale(8)
+            g.fillRect(guideX(), top, JBUI.scale(1), height - top)
+        }
+    }
     private val headerLabel = SimpleColoredComponent().apply { isOpaque = false; ipad = JBUI.emptyInsets() }
     private var layoutCompact: Boolean? = null
 
@@ -328,7 +360,9 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
                 c.headerDetail?.let { headerLabel.append("  $it", SimpleTextAttributes(SimpleTextAttributes.STYLE_SMALLER, fg ?: UIUtil.getContextHelpForeground())) }
                 c.headerAlert?.let { headerLabel.append("  ·  $it", SimpleTextAttributes(SimpleTextAttributes.STYLE_SMALLER, fg ?: RowColors.failure)) }
                 headerPanel.border = JBUI.Borders.empty(9, 8, 5, 12)
+                headerPanel.guide = c.headerCollapsed == false
             } else {
+                headerPanel.guide = false
                 headerLabel.icon = null
                 headerLabel.font = smallFont().deriveFont(Font.BOLD)
                 headerLabel.append(c.header.uppercase(), SimpleTextAttributes(SimpleTextAttributes.STYLE_BOLD, UIUtil.getContextHelpForeground()))
@@ -380,6 +414,8 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
         val v = JBUI.scale(if (compact) 5 else 9)
         panel.border = javax.swing.BorderFactory.createEmptyBorder(v, JBUI.scale(12) + c.indent, v, JBUI.scale(6))
         panel.accent = c.accent
+        panel.guide = c.guide
+        panel.separatorInset = c.indent
         panel.separator = !selected
         panel.background = when {
             selected -> list.selectionBackground
@@ -422,6 +458,8 @@ data class RowContent(
     val trailingTooltip: String? = null,
     /** Extra left inset in pixels (already scaled), e.g. for members of a group. */
     val indent: Int = 0,
+    /** Non-null for members of an expanded group: draws the tree guide (and the accent on it). */
+    val guide: GroupGuide? = null,
 )
 
 /**
