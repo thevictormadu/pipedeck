@@ -93,7 +93,7 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
             }
         }
         val pane = JBTabbedPane().apply {
-            tabs.forEach { (title, p) -> addTab(title, p) }
+            tabs.forEach { (title, p) -> addTab(title, WidthTrackingScroll.wrap(p)) }
             selectedIndex = lastTab.coerceIn(0, tabCount - 1)
             addChangeListener { lastTab = selectedIndex }
         }

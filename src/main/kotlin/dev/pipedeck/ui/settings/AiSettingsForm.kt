@@ -60,8 +60,8 @@ internal class AiSettingsForm(private val s: AppSettings.State) {
             }.enabledIf(on)
             row("Executable:") {
                 cell(pathField).bindText(s::aiExecutable).columns(COLUMNS_LARGE)
-                detected = comment("", MAX_LINE_LENGTH_WORD_WRAP).component
             }.enabledIf(on)
+            row("") { detected = comment("", MAX_LINE_LENGTH_WORD_WRAP).align(AlignX.FILL).resizableColumn().component }.enabledIf(on)
             row("Arguments:") {
                 cell(argsField).bindText(s::aiArgsTemplate).columns(COLUMNS_LARGE)
                     .comment("Split on spaces (use double quotes to group). <code>{model}</code> is replaced by the model, or dropped with the flag before it when the model is empty. " +
@@ -76,7 +76,7 @@ internal class AiSettingsForm(private val s: AppSettings.State) {
             row {
                 button("Test") { test() }.comment("Sends a fixed one-line prompt with no log, to check the command, sign-in and model.")
             }.enabledIf(on)
-            row("") { testResult = comment("", MAX_LINE_LENGTH_WORD_WRAP).component }
+            row("") { testResult = comment("", MAX_LINE_LENGTH_WORD_WRAP).align(AlignX.FILL).resizableColumn().component }
             row {
                 button("Ask Again Before Sending") {
                     ProjectManager.getInstance().openProjects.forEach { ProjectSettings.getInstance(it).state.aiConsent = false }

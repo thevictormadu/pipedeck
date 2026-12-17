@@ -46,7 +46,7 @@ class WorkloadLinkDialog(
         existing?.job ?: if (suggestion != null) jobs.singleOrNull { it == "deploy" } ?: jobs.singleOrNull { "deploy" in it.lowercase() } else null))
     private val initialContext = (existing?.context ?: suggestion?.context ?: settings.kubeContext).ifEmpty { null }
     private val contextModel = CollectionComboBoxModel(listOfNotNull(initialContext).toMutableList<String>())
-    private val contextBox = ComboBox(contextModel).apply { isEditable = true; selectedItem = initialContext }
+    private val contextBox = dev.pipedeck.ui.common.SearchableComboBox(contextModel, "Kubernetes Context").apply { isEditable = true; selectedItem = initialContext }
     private val initialNamespace = existing?.namespace ?: suggestion?.namespace ?: defaultNamespace
     /** Configured namespaces to pick from; still editable so a namespace not in Settings can be typed. */
     private val namespaceModel = CollectionComboBoxModel(namespaceChoices(initialNamespace).toMutableList())

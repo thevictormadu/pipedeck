@@ -41,7 +41,7 @@ internal class FlyConnectionForm(private val s: AppSettings.State) {
                 cell(targetBox).bindItem({ s.flyTarget.ifEmpty { null } }, { s.flyTarget = it.orEmpty() }).columns(COLUMNS_SHORT)
                 link("Reload") { loadTargets() }
             }
-            row("") { targetInfo = comment("", MAX_LINE_LENGTH_WORD_WRAP).component }
+            row("") { targetInfo = comment("", MAX_LINE_LENGTH_WORD_WRAP).align(AlignX.FILL).resizableColumn().component }
             row("Teams:") {
                 cell(teamField).bindText(s::flyTeam).columns(COLUMNS_MEDIUM)
                     .comment("Comma separated. Leave empty to use the team the target was logged in with.")

@@ -23,7 +23,7 @@ internal class KubernetesForm(private val s: AppSettings.State) {
     private val enabled = JBCheckBox("Show Kubernetes runtime status for linked pipelines")
     private val pathField = JBTextField()
     private val contextModel = CollectionComboBoxModel<String>()
-    private val contextBox = ComboBox(contextModel).apply { isEditable = true }
+    private val contextBox = dev.pipedeck.ui.common.SearchableComboBox(contextModel, "Kubernetes Context").apply { isEditable = true }
     private val namespaces = dev.pipedeck.ui.common.PillInput("Type a namespace and press Enter", ::namespaceProblem)
     private lateinit var contextInfo: javax.swing.JEditorPane
     private lateinit var result: javax.swing.JEditorPane
@@ -39,7 +39,7 @@ internal class KubernetesForm(private val s: AppSettings.State) {
                 ).columns(COLUMNS_LARGE)
                 link("Reload") { loadContexts() }
             }
-            row("") { contextInfo = comment("", MAX_LINE_LENGTH_WORD_WRAP).component }
+            row("") { contextInfo = comment("", MAX_LINE_LENGTH_WORD_WRAP).align(AlignX.FILL).resizableColumn().component }
             row("Namespaces:") {
                 cell(namespaces).bind(
                     { KubeNamespaces.join(it.valuesIncludingTyped()) }, { c, v -> c.values = KubeNamespaces.parse(v) },

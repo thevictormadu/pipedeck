@@ -88,7 +88,19 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             for (i in 0 until tabs.tabCount) {
                 tabs.selectedIndex = i
                 paint(c, 600, "settings-${tabs.getTitleAt(i).lowercase().replace(' ', '-')}")
+                // Long comments wrap at the visible width instead of running off the page (800px fits the widest field).
+                paint(c, 800, "settings-${tabs.getTitleAt(i).lowercase().replace(' ', '-')}")
+                com.intellij.util.ui.UIUtil.uiTraverser(tabs.selectedComponent).filter(javax.swing.JEditorPane::class.java)
+                    .filter { it.isVisible && it.width > 0 }.forEach {
+                        val r = javax.swing.SwingUtilities.convertRectangle(it.parent, it.bounds, c)
+                        assertTrue("${tabs.getTitleAt(i)}: '${javax.swing.text.html.HTMLDocument::class.java.cast(it.document).let { d -> d.getText(0, minOf(80, d.length)) }}' ends at ${r.x + r.width}; tab ${tabs.selectedComponent.width}, viewport ${javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JViewport::class.java, it)?.width}", r.x + r.width <= 800)
+                    }
             }
+            // Settings lays the page out at its preferred width, so long wrapping texts (e.g. "codex was not found on PATH…") must not widen it.
+            com.intellij.util.ui.UIUtil.uiTraverser(c).filter(javax.swing.JEditorPane::class.java)
+                .forEach { it.text = "A long status message that should wrap. ".repeat(12) }
+            c.revalidate(); com.intellij.util.ui.UIUtil.uiTraverser(c).forEach { it.invalidate() }
+            assertTrue("settings preferred width ${c.preferredSize.width}", c.preferredSize.width <= 800)
             tabs.selectedIndex = 0
         } finally {
             configurable.disposeUIResources()
