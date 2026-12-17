@@ -26,7 +26,8 @@ dependencies {
 
 intellijPlatform {
     pluginConfiguration {
-        name = "PipeDeck"
+        // Marketplace title: "for Concourse CI" so Concourse users find it (decision 79).
+        name = "PipeDeck for Concourse CI"
         version = project.version.toString()
         ideaVersion {
             sinceBuild = "262"

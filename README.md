@@ -1,4 +1,6 @@
-# PipeDeck 0.1.0-beta.1 (internal beta)
+# PipeDeck for Concourse CI 0.1.0-beta.1 (internal beta)
+
+![PipeDeck logo](docs/images/logo-sheet.png)
 
 Read-only Concourse monitor for JetBrains IDEs: a **job/build monitor beta**. It lists pipelines (all teams you choose),
 shows jobs and build history, notifies on failures of subscribed jobs, and streams exact build logs into editor tabs.
