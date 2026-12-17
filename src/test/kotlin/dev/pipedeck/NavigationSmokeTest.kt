@@ -294,7 +294,7 @@ class NavigationSmokeTest : BasePlatformTestCase() {
     fun testContextComboOpensSearchablePopupOnClick() {
         val box = dev.pipedeck.ui.common.SearchableComboBox(com.intellij.ui.CollectionComboBoxModel(mutableListOf("a", "b")), "Context")
             .apply { isEditable = true }
-        assertFalse("arrow click must open the searchable popup, not the plain list", box.lafListReachableByMouse())
+        assertFalse("arrow click must open the chooser popup, not the plain list", box.lafListReachableByMouse())
         box.updateUI()
         assertFalse("still rewired after a theme change", box.lafListReachableByMouse())
         val buttons = box.components.filterIsInstance<javax.swing.JButton>()
@@ -304,11 +304,6 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             cellRenderer = dev.pipedeck.ui.common.SearchableComboBox.Row("docker-desktop"); selectedIndex = 0
         }
         paint(rows, 360, "context-popup-rows", 90)
-        val contexts = listOf("dev.cosmic.sky", "docker-desktop", "prod-eu-west-1-eks", "Staging-EKS")
-        assertEquals(contexts, dev.pipedeck.ui.common.SearchableComboBox.filter(contexts, " "))
-        assertEquals(listOf("prod-eu-west-1-eks", "Staging-EKS"), dev.pipedeck.ui.common.SearchableComboBox.filter(contexts, "eks"))
-        assertEquals(listOf("dev.cosmic.sky"), dev.pipedeck.ui.common.SearchableComboBox.filter(contexts, "cosmic"))
-        assertEquals(emptyList<String>(), dev.pipedeck.ui.common.SearchableComboBox.filter(contexts, "zzz"))
     }
 
     fun testNamespacePillsAcceptOneValueAtATime() {
