@@ -16,7 +16,8 @@ enum class TimeRange(val label: String, val window: Duration?) {
 }
 
 /**
- * What the user has favourited/subscribed to, by pipeline stable id, and which pipelines they linked to this project:
+ * Favourite pipelines (by pipeline group key: all instances), subscribed instances (by stable id), and which pipelines
+ * they linked to this project:
  * pipeline group key (all instances of a pipeline) to the branch it builds, blank when unknown.
  */
 data class Attention(val favourites: Set<String>, val subscribed: Set<String>, val links: Map<String, String> = emptyMap())
@@ -79,7 +80,7 @@ data class PipelineFilter(
             (statuses.isEmpty() || statuses.any { it.matches(view.summary) }) &&
             when (scope) {
                 PipelineScope.ALL -> true
-                PipelineScope.FAVOURITES -> id in attention.favourites
+                PipelineScope.FAVOURITES -> PipelinePresentation.pipelineGroupKey(view) in attention.favourites
                 PipelineScope.PROJECT -> PipelinePresentation.pipelineGroupKey(view) in attention.links
                 PipelineScope.SUBSCRIBED -> id in attention.subscribed
                 PipelineScope.UNREAD -> unread

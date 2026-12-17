@@ -7,6 +7,7 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import dev.pipedeck.application.filter.Attention
+import dev.pipedeck.application.presentation.PipelinePresentation
 import dev.pipedeck.application.inbox.InboxItem
 import dev.pipedeck.application.inbox.InboxReducer
 import dev.pipedeck.application.inbox.InboxState
@@ -249,6 +250,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         consecutiveFailures = 0
         autoRetryBlocked = false
         val views = snaps.map { PipelineView(it, PipelineSummary.of(it)) }
+        migrateFavourites(views)
         if (isDemo) seedDemoSubscriptions(snaps)
         val old = state
         val update = InboxReducer.reduce(old.inbox, InboxReducer.observe(snaps), at)
@@ -296,14 +298,28 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         update { it }
     }
 
-    fun isFavourite(key: PipelineKey) = key.stableId in prefs.state.favourites
+    /** Favourites are per pipeline (all its instances); subscriptions are per instance. */
+    fun isFavourite(key: PipelineKey) = PipelinePresentation.pipelineGroupKey(key) in prefs.state.favourites
     fun isSubscribed(key: PipelineKey) = key.stableId in prefs.state.subscribed
 
-    fun toggleFavourite(key: PipelineKey) {
+    fun toggleFavourite(key: PipelineKey) = toggleFavouriteGroup(PipelinePresentation.pipelineGroupKey(key))
+
+    fun toggleFavouriteGroup(groupKey: String) {
         val p = prefs.state
-        if (!p.favourites.remove(key.stableId)) p.favourites += key.stableId
+        if (!p.favourites.remove(groupKey)) p.favourites += groupKey
         update { it }
     }
+
+    /** Favourites saved per instance (before favourites moved to the pipeline level) become pipeline favourites. */
+    private fun migrateFavourites(views: List<PipelineView>) {
+        val p = prefs.state
+        if (p.favourites.none(::isInstanceId)) return
+        val byId = views.associateBy { it.key.stableId }
+        val migrated = p.favourites.map { f -> if (isInstanceId(f)) byId[f]?.let { PipelinePresentation.pipelineGroupKey(it.key) } ?: f else f }.distinct()
+        if (migrated != p.favourites) p.favourites = migrated.toMutableList()
+    }
+
+    private fun isInstanceId(id: String) = id.split('|').getOrNull(3)?.let { it.startsWith("id:") || it.startsWith("name:") } == true
 
     fun removeFavouriteById(id: String) {
         prefs.state.favourites.remove(id)
@@ -320,7 +336,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     fun missingFavourites(): List<String> {
         val s = state
         if (s.lastSuccess == null || s.failure != null || s.restored) return emptyList()
-        val known = s.pipelines.map { it.key.stableId }.toSet()
+        val known = s.pipelines.map { PipelinePresentation.pipelineGroupKey(it.key) }.toSet()
         // Only favourites of the server/team being shown can be "missing"; others belong to another scope.
         val scopes = s.pipelines.map { with(it.key) { "$provider|$serverIdentity|$team|" } }.toSet()
         return prefs.state.favourites.filter { id -> id !in known && scopes.any { id.startsWith(it) } }

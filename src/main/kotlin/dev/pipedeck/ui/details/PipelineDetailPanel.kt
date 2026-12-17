@@ -141,7 +141,7 @@ class PipelineDetailPanel(
                     e.presentation.text = if (on) "Unsubscribe" else "Subscribe"
                 }
             })
-            add(object : ToggleAction("Add to Favourites", "Add to or remove from favourites", AllIcons.Nodes.NotFavoriteOnHover) {
+            add(object : ToggleAction("Add Pipeline to Favourites", "Favourite this pipeline (all its instances)", AllIcons.Nodes.NotFavoriteOnHover) {
                 override fun getActionUpdateThread() = ActionUpdateThread.EDT
                 override fun isSelected(e: AnActionEvent) = service.isFavourite(key)
                 override fun setSelected(e: AnActionEvent, state: Boolean) = service.toggleFavourite(key)
@@ -149,7 +149,7 @@ class PipelineDetailPanel(
                     super.update(e)
                     val on = service.isFavourite(key)
                     e.presentation.icon = if (on) AllIcons.Nodes.Favorite else AllIcons.Nodes.NotFavoriteOnHover
-                    e.presentation.text = if (on) "Remove from Favourites" else "Add to Favourites"
+                    e.presentation.text = if (on) "Remove Pipeline from Favourites" else "Add Pipeline to Favourites"
                 }
             })
             add(action("Refresh", "Refresh this pipeline now", AllIcons.Actions.Refresh) { service.refreshNow(); reloadHistory(keepSelection = true) })

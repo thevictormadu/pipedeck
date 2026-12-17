@@ -66,7 +66,10 @@ object PipelinePresentation {
     }
 
     /** Instances of one pipeline (same name on the same server and team) share a group. */
-    fun pipelineGroupKey(v: PipelineView): String = v.key.let { k -> "${k.provider}|${k.serverIdentity}|${k.team}|${k.name}" }
+    fun pipelineGroupKey(v: PipelineView): String = pipelineGroupKey(v.key)
+
+    /** A pipeline across all its instances; favourites and project links are kept at this level. */
+    fun pipelineGroupKey(k: dev.pipedeck.domain.model.PipelineKey): String = "${k.provider}|${k.serverIdentity}|${k.team}|${k.name}"
 
     private val PHASE_KEYS = setOf("phase", "stage")
     private val BRANCH_KEYS = setOf("branch", "git_branch", "branch_name")

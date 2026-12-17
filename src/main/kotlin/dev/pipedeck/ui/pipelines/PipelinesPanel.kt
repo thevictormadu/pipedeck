@@ -277,7 +277,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         list.emptyText.text = when {
             state.lastSuccess == null && state.failure == null -> "Loading…"
             state.lastSuccess == null -> "No data: see the message above"
-            filter.scope == PipelineScope.FAVOURITES && attention.favourites.isEmpty() -> "No favourites yet. Right-click a pipeline and choose Add to Favourites"
+            filter.scope == PipelineScope.FAVOURITES && attention.favourites.isEmpty() -> "No favourites yet. Click the star on a pipeline group, or right-click a pipeline and choose Add Pipeline to Favourites"
             filter.scope == PipelineScope.SUBSCRIBED && attention.subscribed.isEmpty() -> "No subscriptions yet. Click the bell on a pipeline to be notified about it"
             filter.scope == PipelineScope.PROJECT && attention.links.isEmpty() -> "No pipelines are linked to this project yet"
             filter.branch != null && shown.isEmpty() -> "No linked pipeline is known to build ${filter.branch}"
@@ -296,10 +296,14 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private fun describe(r: Row): RowContent {
         r.header?.let { h ->
             if (r.groupKey == null) return RowContent(h, h, header = h)
+            val fav = r.groupKey in service.attention.favourites
             return RowContent(
                 h, h, header = h, headerCollapsed = r.groupKey in collapsed,
                 headerDetail = buildList { add("${r.count}"); if (r.running > 0) add("${r.running} running") }.joinToString(" · "),
                 headerAlert = if (r.failing > 0) "${r.failing} failing" else null,
+                trailingIcon = if (fav) AllIcons.Nodes.Favorite else AllIcons.Nodes.NotFavoriteOnHover,
+                trailingAlwaysVisible = fav,
+                trailingTooltip = if (fav) "Favourite pipeline (all instances). Click or Space to remove" else "Add pipeline to Favourites (Space)",
             )
         }
         val v = r.view
@@ -373,6 +377,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
                 time, if (fav) "favourite" else null, if (subscribed) "subscribed" else null,
             ).joinToString(", "),
             bold = isUnread, unread = isUnread, tags = tags,
+            // Inside a group the header carries the star.
+            starred = fav && !r.inGroup,
             badge = statusBadge(s.primary),
             detailLead = detailLead, detail = detail,
             jobDots = jobs.map { it.status },
@@ -391,9 +397,12 @@ class PipelinesPanel(private val project: Project) : Disposable {
         r.view?.let { nav.openPipeline(it.key) }
     }
 
-    /** The row's bell; a missing favourite has no pipeline to subscribe to, so its trailing icon removes it. */
+    /**
+     * The row's trailing action: the bell on an instance, the star on a pipeline group header; a missing favourite has
+     * no pipeline to subscribe to, so its trailing icon removes it.
+     */
     private fun toggleBell(r: Row) {
-        if (r.isHeader) return
+        if (r.isHeader) { r.groupKey?.takeIf { grouping == RowGrouping.PIPELINE }?.let { service.toggleFavouriteGroup(it) }; return }
         if (r.view != null) service.toggleSubscribed(r.view.key) else service.removeFavouriteById(r.missingId!!)
     }
 
@@ -407,7 +416,12 @@ class PipelinesPanel(private val project: Project) : Disposable {
         else action("Link to This Project") { service.setLinked(groupKey, true) }
 
     private fun menu(r: Row): DefaultActionGroup? = if (r.isHeader) {
-        r.groupKey?.takeIf { grouping == RowGrouping.PIPELINE }?.let { DefaultActionGroup(linkAction(it)) }
+        r.groupKey?.takeIf { grouping == RowGrouping.PIPELINE }?.let { g ->
+            DefaultActionGroup(
+                action(if (g in service.attention.favourites) "Remove Pipeline from Favourites" else "Add Pipeline to Favourites") { service.toggleFavouriteGroup(g) },
+                linkAction(g),
+            )
+        }
     } else DefaultActionGroup().apply {
         val v = r.view
         if (v == null) {
@@ -417,7 +431,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         add(action(if (v.key.stableId in unread) "Mark as Read" else "Mark as Unread") {
             if (v.key.stableId in unread) service.markPipelinesRead(setOf(v.key.stableId)) else service.markPipelineUnread(v.key.stableId)
         })
-        add(action(if (service.isFavourite(v.key)) "Remove from Favourites" else "Add to Favourites") { togglePin(r) })
+        add(action(if (service.isFavourite(v.key)) "Remove Pipeline from Favourites" else "Add Pipeline to Favourites") { togglePin(r) })
         add(action(if (service.isSubscribed(v.key)) "Unsubscribe" else "Subscribe") { service.toggleSubscribed(v.key) })
         add(linkAction(PipelinePresentation.pipelineGroupKey(v)))
         add(action("Copy Pipeline Name") { CopyPasteManager.getInstance().setContents(StringSelection(v.key.displayName)) })

@@ -165,6 +165,8 @@ private class TitleComponent : JComponent() {
     var tags: List<Tag> = emptyList()
     var bold = false
     var unread = false
+    /** Small star after the name: the pipeline is a favourite. */
+    var star = false
     var selectedFg: Color? = null
 
     override fun getPreferredSize(): Dimension = Dimension(JBUI.scale(40), getFontMetrics(nameFont()).height)
@@ -177,7 +179,9 @@ private class TitleComponent : JComponent() {
             val tagFont = smallFont(); val tfm = g2.getFontMetrics(tagFont)
             val gap = JBUI.scale(6)
             val dot = JBUI.scale(7)
-            val dotW = if (unread) gap + dot else 0
+            val starIcon = AllIcons.Nodes.Favorite
+            val starW = if (star && text.isNotEmpty()) JBUI.scale(4) + starIcon.iconWidth else 0
+            val dotW = (if (unread) gap + dot else 0) + starW
             var shownTags = tags
             // Chips sit after the name with a gap; with no name the first chip starts at the left edge.
             fun tagsWidth() = shownTags.sumOf { gap + TagPainter.width(tfm, it) } - if (text.isEmpty() && !unread && shownTags.isNotEmpty()) gap else 0
@@ -188,6 +192,10 @@ private class TitleComponent : JComponent() {
             g2.font = font; g2.color = selectedFg ?: UIUtil.getListForeground()
             g2.drawString(name, 0, base)
             var x = fm.stringWidth(name)
+            if (starW > 0) {
+                starIcon.paintIcon(this, g2, x + JBUI.scale(4), (height - starIcon.iconHeight) / 2)
+                x += starW
+            }
             if (unread) {
                 g2.color = RowColors.unread
                 g2.fillOval(x + if (name.isEmpty()) 0 else gap, (height - dot) / 2, dot, dot)
@@ -317,6 +325,7 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
         }
     }
     private val headerLabel = SimpleColoredComponent().apply { isOpaque = false; ipad = JBUI.emptyInsets() }
+    private val headerTrailing = JLabel()
     private var layoutCompact: Boolean? = null
 
     init {
@@ -329,6 +338,7 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
         titleRow.alignmentX = 0f; detailRow.alignmentX = 0f
         panel.add(text, BorderLayout.CENTER)
         headerPanel.add(headerLabel, BorderLayout.CENTER)
+        headerPanel.add(headerTrailing, BorderLayout.EAST)
         headerPanel.border = JBUI.Borders.empty(12, 12, 4, 12)
     }
 
@@ -369,6 +379,11 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
                 headerPanel.border = JBUI.Borders.empty(12, 12, 4, 12)
             }
             val hovered = (list as? RowList<*>)?.hoverIndex == index
+            headerTrailing.icon = when {
+                !collapsible || c.trailingIcon == null -> null
+                c.trailingAlwaysVisible || hovered || selected -> c.trailingIcon
+                else -> EmptyIcon.create(c.trailingIcon)
+            }
             headerPanel.background = when {
                 selected && collapsible -> list.selectionBackground
                 hovered && collapsible -> RowColors.hover
@@ -386,7 +401,7 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
         applyLayout(compact)
         val fg = if (selected) list.selectionForeground else null
 
-        title.text = c.title; title.tags = c.tags; title.bold = c.bold; title.unread = c.unread; title.selectedFg = fg
+        title.text = c.title; title.tags = c.tags; title.bold = c.bold; title.unread = c.unread; title.star = c.starred; title.selectedFg = fg
         badge.update(c.badge, selected, compact)
         badge.foreground = fg ?: UIUtil.getListForeground()
         badgeBox.isVisible = c.badge != null
@@ -456,6 +471,8 @@ data class RowContent(
     /** False: the trailing icon shows only on hover or selection (e.g. an unpinned star). */
     val trailingAlwaysVisible: Boolean = true,
     val trailingTooltip: String? = null,
+    /** The row's pipeline is a favourite (shown as a small star after the name). */
+    val starred: Boolean = false,
     /** Extra left inset in pixels (already scaled), e.g. for members of a group. */
     val indent: Int = 0,
     /** Non-null for members of an expanded group: draws the tree guide (and the accent on it). */
@@ -574,8 +591,8 @@ class RowList<T>(
         val i = locationToIndex(event.point)
         if (i < 0 || !getCellBounds(i, i).contains(event.point)) return null
         val c = describe(model.getElementAt(i))
-        if (c.header != null) return null
         if (c.trailingIcon != null && inPinZone(i, event)) return c.trailingTooltip
+        if (c.header != null) return null
         return c.tooltip
     }
 

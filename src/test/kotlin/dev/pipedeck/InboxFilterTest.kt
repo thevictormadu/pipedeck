@@ -86,7 +86,7 @@ class InboxFilterTest {
         assertEquals(listOf(a), f(PipelineFilter(statuses = setOf(PipelineStatusChoice.FAILED))))
         assertEquals(listOf(b), f(PipelineFilter(search = "BET")))
         assertTrue(f(PipelineFilter(scope = PipelineScope.FAVOURITES)).isEmpty())
-        assertEquals(listOf(b), f(PipelineFilter(scope = PipelineScope.FAVOURITES), Attention(setOf(b.key.stableId), emptySet())))
+        assertEquals(listOf(b), f(PipelineFilter(scope = PipelineScope.FAVOURITES), Attention(setOf(dev.pipedeck.application.presentation.PipelinePresentation.pipelineGroupKey(b)), emptySet())))
         assertEquals(listOf(a), f(PipelineFilter(scope = PipelineScope.UNREAD), unread = setOf(a.key.stableId)))
         assertEquals(2, f(PipelineFilter(range = TimeRange.HOUR)).size)
     }
@@ -131,7 +131,7 @@ class InboxFilterTest {
         val pinned = v("api")
         val unknown = v("batch")
         val other = v("billing")
-        val key = dev.pipedeck.application.presentation.PipelinePresentation::pipelineGroupKey
+        val key = { v: PipelineView -> dev.pipedeck.application.presentation.PipelinePresentation.pipelineGroupKey(v) }
         // Linking "web" links all its instances; "batch" is linked without saying which branch it builds.
         val att = Attention(emptySet(), emptySet(), mapOf(key(main) to "", key(pinned) to "main", key(unknown) to ""))
         val all = listOf(main, feature, pinned, unknown, other)
@@ -141,5 +141,16 @@ class InboxFilterTest {
         assertEquals(listOf(main, pinned), f(PipelineFilter(scope = PipelineScope.PROJECT, branch = "main")))
         assertEquals(listOf(feature), f(PipelineFilter(scope = PipelineScope.PROJECT, branch = "feature/x")))
         assertTrue(all.none { PipelineFilter(scope = PipelineScope.PROJECT).matches(it, Attention(emptySet(), emptySet()), false, T0) })
+    }
+
+    @Test fun favouritingAPipelineIncludesAllItsInstances() {
+        fun v(name: String, branch: String) = snapshot(pipeline(name, id = name + branch, vars = mapOf("branch" to JsonScalar.Str(branch))))
+            .let { PipelineView(it, PipelineSummary.of(it)) }
+        val main = v("web", "main"); val feature = v("web", "feature/x"); val other = v("api", "main")
+        val key = { v: PipelineView -> dev.pipedeck.application.presentation.PipelinePresentation.pipelineGroupKey(v) }
+        val att = Attention(setOf(key(main)), emptySet())
+        assertEquals(listOf(main, feature), listOf(main, feature, other).filter { PipelineFilter(scope = PipelineScope.FAVOURITES).matches(it, att, false, T0) })
+        // A favourite saved per instance (older settings) no longer matches until migrated to the pipeline key.
+        assertTrue(listOf(main).none { PipelineFilter(scope = PipelineScope.FAVOURITES).matches(it, Attention(setOf(main.key.stableId), emptySet()), false, T0) })
     }
 }
