@@ -73,6 +73,17 @@ object PipeDeckNotifier {
         n.notify(project)
     }
 
+    /** One quiet balloon per automatic linking pass (decision 87), so the user knows where the links came from. */
+    fun notifyAutoLinked(project: Project, made: List<String>) {
+        val esc = com.intellij.openapi.util.text.StringUtil::escapeXmlEntities
+        val list = made.take(5).joinToString("<br>") { esc(it) } + (if (made.size > 5) "<br>and ${made.size - 5} more" else "")
+        NotificationGroupManager.getInstance().getNotificationGroup(GROUP).createNotification(
+            "PipeDeck linked ${made.size} Deployment${if (made.size == 1) "" else "s"}",
+            "Exact name matches in your namespaces:<br>$list<br>Remove any from the pipeline's RUNTIME ⋮ menu; PipeDeck will not link it again.",
+            NotificationType.INFORMATION,
+        ).notify(project)
+    }
+
     fun notifyRelated(project: Project, items: List<dev.pipedeck.application.correlation.RelatedBuild>) {
         val group = NotificationGroupManager.getInstance().getNotificationGroup(GROUP)
         val nav = PipeDeckNavigator.getInstance(project)

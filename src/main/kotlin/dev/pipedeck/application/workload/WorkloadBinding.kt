@@ -5,8 +5,8 @@ import dev.pipedeck.infrastructure.kube.*
 import java.time.Instant
 
 /**
- * A user-confirmed link from a pipeline (all its instances; optionally one deploy job) to one Kubernetes workload in an
- * exact context and namespace. Never inferred from names. [uid] is the Deployment's UID when it was verified: the same
+ * A link from a pipeline (all its instances; optionally one deploy job) to one Kubernetes workload in an exact context
+ * and namespace. User-confirmed, or ([PROVENANCE_AUTO]) an exact name match in a namespace the user listed. [uid] is the Deployment's UID when it was verified: the same
  * name with another UID is a different (recreated) workload.
  */
 data class WorkloadBinding(
@@ -30,6 +30,8 @@ data class WorkloadBinding(
 
     companion object {
         const val PROVENANCE_MANUAL = "manual"
+        /** Linked by PipeDeck: an exact name match in one of the user's own namespaces (decision 87). */
+        const val PROVENANCE_AUTO = "auto"
     }
 }
 

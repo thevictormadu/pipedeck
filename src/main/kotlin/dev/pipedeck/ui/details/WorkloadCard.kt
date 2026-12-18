@@ -110,7 +110,10 @@ internal object WorkloadCard {
         val pill = BadgeComponent().apply { update(badge(health), false, false) }
         val chevron = icon(if (actions.expanded) AllIcons.General.ArrowDown else AllIcons.General.ArrowRight,
             if (actions.expanded) "Collapse" else "Expand") { actions.toggleExpanded() }
-        val name = JBLabel("<html><b>${esc(b.environment)}</b>&nbsp;&nbsp;${esc(b.name)}</html>")
+        val auto = if (b.provenance == WorkloadBinding.PROVENANCE_AUTO) "&nbsp;&nbsp;<font color='${com.intellij.ui.ColorUtil.toHtmlColor(UIUtil.getContextHelpForeground())}'>auto</font>" else ""
+        val name = JBLabel("<html><b>${esc(b.environment)}</b>&nbsp;&nbsp;${esc(b.name)}$auto</html>").apply {
+            if (auto.isNotEmpty()) toolTipText = "Linked automatically: a Deployment with exactly this pipeline's name in one of your namespaces. Remove it from the ⋮ menu if it is wrong."
+        }
         val west = flow(chevron, pill, name)
         // The whole title (not just the chevron) toggles, like a tree node.
         val toggle = object : java.awt.event.MouseAdapter() {

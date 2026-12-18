@@ -15,7 +15,7 @@
           <li>Optional: the commit each build used (author and message), read from the Concourse API.</li>
           <li>Navigate › Concourse Pipeline or Job: jump to any pipeline or job by typing.</li>
           <li>Optional Kubernetes view (read-only <code>kubectl</code>): Deployments, pods, logs, events, ConfigMaps and
-          Secrets for the services a pipeline deploys.</li>
+          Secrets for the services a pipeline deploys, with Deployments found and linked by name (namespace discovery via HNC).</li>
           <li>Optional "Summarise with AI" for failed builds and logs, using your own AI command-line tool on a masked excerpt.</li>
         </ul>
         <p>PipeDeck never syncs Fly or edits pipeline configuration, and actions that change anything are off until you turn

@@ -126,7 +126,8 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         val hint = UIUtil.getContextHelpForeground()
         s.suggestions.take(if (allSuggestions) Int.MAX_VALUE else MAX_SUGGESTIONS).forEach { sg ->
             val text = WrappingText.row(AllIcons.Actions.IntentionBulb,
-                "Suggested: ${sg.deployment} in ${sg.namespace} (${sg.reasons.joinToString("; ")})", labelFont, UIUtil.getLabelForeground())
+                "Suggested: ${sg.deployment} in ${sg.namespace} (${(sg.reasons + listOfNotNull("namespace found under the same parent; linking adds it to your list".takeIf { sg.discovered })).joinToString("; ")})",
+                labelFont, UIUtil.getLabelForeground())
             val links = JPanel(com.intellij.ui.components.panels.HorizontalLayout(JBUI.scale(12))).apply {
                 isOpaque = false; border = JBUI.Borders.emptyLeft(JBUI.scale(20))
                 add(ActionLink("Link…") { openDialog(null, sg) }.apply { toolTipText = "Opens the link dialog prefilled; verify and save to link" })
@@ -144,12 +145,14 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
             })
         }
         if (!nothingLinked && s.suggestions.isEmpty()) return
+        val where = if (s.discoveredCount > 0) "your ${s.namespaces.size} namespace${if (s.namespaces.size == 1) "" else "s"} and ${s.discoveredCount} found under the same parent"
+            else s.namespaces.joinToString()
         val note = when {
             s.suggestions.isNotEmpty() -> null
-            s.loading -> "Looking for Deployments starting with \"${WorkloadSuggest.prefix(key.name)}\" in ${s.namespaces.joinToString()}…"
+            s.loading -> "Looking for Deployments starting with \"${WorkloadSuggest.prefix(key.name)}\" in $where…"
             s.failures.size == s.namespaces.size -> "Could not look for matching Deployments: " +
                 s.failures.entries.joinToString("; ") { (ns, f) -> "$ns: ${f.kind.title.lowercase()}" }
-            else -> "No Deployment starting with \"${WorkloadSuggest.prefix(key.name)}\" in ${s.namespaces.joinToString()}" +
+            else -> "No Deployment starting with \"${WorkloadSuggest.prefix(key.name)}\" in $where" +
                 (s.failures.takeIf { it.isNotEmpty() }?.let { f -> " (not readable: ${f.keys.joinToString()})" } ?: "") +
                 ". Add namespaces in Settings › PipeDeck › Kubernetes."
         }

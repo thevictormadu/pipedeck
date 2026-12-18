@@ -27,6 +27,8 @@ internal class KubernetesForm(private val s: AppSettings.State) {
     private val namespaces = dev.pipedeck.ui.common.PillInput("Type a namespace and press Enter", ::namespaceProblem)
     private lateinit var contextInfo: javax.swing.JEditorPane
     private lateinit var result: javax.swing.JEditorPane
+    private lateinit var discovery: javax.swing.JEditorPane
+    private val discoveryService get() = dev.pipedeck.application.workload.KubeDiscoveryService.getInstance()
 
     fun build(panel: Panel) = with(panel) {
         row { cell(enabled).bindSelected(s::kubernetesEnabled).comment("Off by default. Shows Deployment readiness, pods, logs and events next to the pipelines you link.") }
@@ -46,14 +48,18 @@ internal class KubernetesForm(private val s: AppSettings.State) {
                     MutableProperty({ s.kubeNamespace }, { s.kubeNamespace = it }),
                 ).align(AlignX.FILL)
                     .comment("Type one namespace and press Enter; add as many as you like. PipeDeck never lists namespaces. " +
-                        "Deployments here named like a pipeline are suggested in its RUNTIME section.")
+                        "Deployments here named like a pipeline are suggested in its RUNTIME section; one with exactly the pipeline's name is linked automatically.")
+            }
+            row("") {
+                discovery = comment(discoveryText(), MAX_LINE_LENGTH_WORD_WRAP).component
+                link("Rediscover now") { rediscover() }.applyToComponent { toolTipText = "Reads the namespace hierarchy again and lists Deployment names in every namespace found" }
             }
             row { button("Check Access") { check() } }
             row { result = text("", MAX_LINE_LENGTH_WORD_WRAP).align(AlignX.FILL).component }
             row {
                 comment(
                     maxLineLength = MAX_LINE_LENGTH_WORD_WRAP,
-                    comment = "Read-only: PipeDeck runs only <code>kubectl get</code> (Deployments, ReplicaSets, Pods, Events, Services, HTTPRoutes, Leases, and by name, when you open one, the ConfigMaps and Secrets a linked Deployment references), " +
+                    comment = "Read-only: PipeDeck runs only <code>kubectl get</code> (Deployments, ReplicaSets, Pods, Events, Services, HTTPRoutes, Leases, and by name, when you open one, the ConfigMaps and Secrets a linked Deployment references, and the HNC <code>hierarchyconfigurations</code> of your namespaces), " +
                         "<code>logs</code> and <code>version</code>, always with <code>--context</code> and <code>--namespace</code>. " +
                         "It never switches or edits your kubeconfig, lists Secrets, runs <code>exec</code> or changes anything in the cluster.",
                 )
@@ -103,6 +109,37 @@ internal class KubernetesForm(private val s: AppSettings.State) {
         }
     }
 
+    private fun discoveryText(): String {
+        discoveryService.progress?.let { return "Discovering namespaces and listing Deployments… ${it.done} of ${it.total}" }
+        if (discoveryService.scanning) return "Discovering namespaces…"
+        val d = discoveryService.discovered(currentContext().ifEmpty { s.kubeContext })
+            ?: return "Namespaces under the same parent (HNC) are discovered in the background after pipelines load."
+        val ago = com.intellij.util.text.DateFormatUtil.formatPrettyDateTime(d.at.toEpochMilli())
+        val f = d.failure
+        return when {
+            f != null && d.namespaces.isEmpty() && f.kind in setOf(KubeFailureKind.UNSUPPORTED, KubeFailureKind.FORBIDDEN, KubeFailureKind.NOT_FOUND) ->
+                "No namespace hierarchy (HNC) readable on this cluster, so only the namespaces above are searched."
+            f != null && d.namespaces.isEmpty() -> "Namespace discovery failed (${esc(f.kind.title.lowercase())}) · $ago"
+            d.namespaces.isEmpty() -> "No other namespaces found under the same parent · $ago"
+            else -> "Found ${d.namespaces.size} namespaces under ${esc(d.parents.keys.joinToString())} via HNC; " +
+                "their Deployments are suggested too · $ago"
+        }
+    }
+
+    private fun rediscover() {
+        namespaces.commit()
+        discoveryService.scan(currentContext(), namespaces.values, force = true)
+        discovery.text = discoveryText()
+        background {
+            // Settings have no lifecycle hook here; follow the scan for at most 10 minutes.
+            repeat(1_200) {
+                kotlinx.coroutines.delay(500)
+                ui { discovery.text = discoveryText() }
+                if (!discoveryService.scanning) return@background
+            }
+        }
+    }
+
     private fun check() {
         namespaces.commit()
         val scopes = namespaces.values.mapNotNull { KubeScope.of(currentContext(), it) }
@@ -126,7 +163,7 @@ internal class KubernetesForm(private val s: AppSettings.State) {
     private fun render(r: KubeAccess.Report): String {
         r.blocking?.let { return "${esc(r.scope.toString())}: " + failure(it) }
         val server = (r.server as? KubeCall.Ok)?.value?.let { "Kubernetes ${esc(it)} · " } ?: ""
-        val lines = KubeResource.entries.joinToString("<br>") { res ->
+        val lines = KubeResource.entries.filter { it != KubeResource.HIERARCHY }.joinToString("<br>") { res ->
             when (val o = r.resources[res]) {
                 is KubeAccess.Outcome.Allowed -> "✓ ${res.label} (${o.count})"
                 is KubeAccess.Outcome.Failed -> when (o.failure.kind) {

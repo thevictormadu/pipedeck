@@ -89,8 +89,12 @@ class WorkloadLinkDialog(
 
     private fun target() = "${text(contextBox)}|${text(namespaceBox)}|${text(deploymentBox)}"
 
-    private fun namespaceChoices(current: String) =
-        (KubeNamespaces.parse(settings.kubeNamespace) + listOfNotNull(current.trim().ifEmpty { null })).distinct()
+    /** The user's namespaces, then the ones discovered under the same HNC parents (linking one adds it to the list). */
+    private fun namespaceChoices(current: String): List<String> {
+        val own = KubeNamespaces.parse(settings.kubeNamespace)
+        val discovered = dev.pipedeck.application.workload.KubeDiscoveryService.getInstance().extraNamespaces(settings.kubeContext, own)
+        return (own + listOfNotNull(current.trim().ifEmpty { null }) + discovered).distinct()
+    }
 
     /** Opens PipeDeck settings over this dialog and offers any namespaces added there. */
     private fun openNamespaceSettings() {

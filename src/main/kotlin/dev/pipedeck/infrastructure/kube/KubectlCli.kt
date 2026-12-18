@@ -62,6 +62,8 @@ enum class KubeResource(val arg: String, val label: String, val byNameOnly: Bool
     LEASES("leases.coordination.k8s.io", "Leases"),
     CONFIGMAPS("configmaps", "ConfigMaps", byNameOnly = true),
     SECRETS("secrets", "Secrets", byNameOnly = true),
+    /** HNC's per-namespace `hierarchy` object (parent and children), read by name only for namespace discovery (decision 87). */
+    HIERARCHY("hierarchyconfigurations.hnc.x-k8s.io", "Namespace hierarchy", byNameOnly = true),
 }
 
 enum class KubeFailureKind(val title: String) {

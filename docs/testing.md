@@ -22,6 +22,11 @@
 - `ConcourseApiLiveTest` (read-only, skipped unless set): `./gradlew test --tests '*ConcourseApiLiveTest*' -Ppipedeck.liveBuild=TARGET/PIPELINE_ID/BUILD_ID` (passed with runway).
 - Smoke `testBuildRowsShowTheirCommitWhenTurnedOn` renders `detail-commits-900`.
 
+## Namespace discovery (decision 87)
+- `NamespaceDiscoveryTest`: seed → parent → siblings, one level up, each namespace read once, by-name argv only; one namespace without HNC does not fail the rest; no HNC = one read and fallback; 300-namespace cap; tree and listing freshness (24 h/12 h, failures 1 h, linking a discovered namespace does not rediscover); exact-name rule incl. the `team_app` tail.
+- `KubeSafetyAuditTest` now includes discovery (hierarchy read by name only).
+- Manual: Settings › Kubernetes shows "Found N namespaces under P via HNC"; Rediscover now shows progress; a pipeline whose Deployment has its exact name gets an "auto" card and one balloon; Remove Link is not undone on the next scan.
+
 ## NOT automated (manual checklist for Rider sandbox)
 1. Open the PipeDeck tool window (right stripe): a single "Pipelines" tab (no separate Inbox/Favourites) with search and filter chips: All▾ (All/Favourites/Subscribed/Unread), Status▾, Updated▾, Sort▾ (default Recently updated, which makes it behave like an inbox: unread pipelines are bold with a dot).
 2. Click a pipeline row (it is marked read): a pipeline tab opens **inside the tool window**, not the editor; click the same pipeline again: same tab is focused. Open a second pipeline: two tabs. Each detail tab has a close "x" on the tab and a "Close" link in its header.

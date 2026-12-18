@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Kubernetes namespace discovery (decision 87): on clusters with the Hierarchical Namespace Controller, PipeDeck finds the namespaces next to yours (same parent) and lists their Deployments in the background after pipelines load, cached across restarts (24 h / 12 h; "Rediscover now" in Settings › Kubernetes). Deployments there are suggested too; a Deployment with exactly the pipeline's name in one of your namespaces is linked automatically (tagged "auto", removable for good).
 - Fixed: the Recent builds list flickered and jumped while a job had a pending build (Fly's job view lags the history, so every refresh reloaded it), and the "why is it stuck" notice relaid itself out on resize, getting worse each time. History now reloads only when a build is new or changes status, rows update in place without moving the scroll, and the notice uses the shared wrapping text.
 - Build commits (opt-in, Settings › Concourse): build rows show the commit each build used (short SHA, author, message), with Copy Commit SHA and Open Commit in Browser; read-only Concourse API requests using your existing `fly login` token for that target only (decision 86).
 - Navigate › Concourse Pipeline or Job...: type to jump to any known pipeline or job (decision 85).

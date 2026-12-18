@@ -198,6 +198,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         restoreLastKnown()
         scope.launch { loop() }
         scope.launch { watchWorkloads() }
+        kubeDiscovery.addListener(this) { touch(); if (!kubeDiscovery.scanning) autoLinkWorkloads() }
         ApplicationManager.getApplication().invokeLater({
             repoStates = dev.pipedeck.infrastructure.vcs.ProjectBranches.states(project)
             dev.pipedeck.infrastructure.vcs.ProjectBranches.subscribe(project, this) { onRepositoryChanged() }
@@ -366,6 +367,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
             ),
         )
         saveLastKnown(snaps, at)
+        scanNamespaces()
         val related = notifyRelated()
         notifyChanges(update.changed.filter { it.build.key.stableId !in related })
         if (discovery.state.phase == dev.pipedeck.application.correlation.DiscoveryPhase.IDLE) {
@@ -574,8 +576,12 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         ApplicationManager.getApplication().invokeLater({ PipeDeckNotifier.notifyWorkload(project, alert, pipeline) }, project.disposed)
     }
 
+    /** Namespace discovery (HNC) and Deployment-name listings, shared by all projects and kept across restarts. */
+    val kubeDiscovery: dev.pipedeck.application.workload.KubeDiscoveryService
+        get() = dev.pipedeck.application.workload.KubeDiscoveryService.getInstance()
+
     /** Deployment listings of the configured namespaces, for link suggestions (cached, read-only). */
-    val workloadFinder = dev.pipedeck.application.workload.WorkloadFinder(scope, { kubectl }, { touch() })
+    val workloadFinder = dev.pipedeck.application.workload.WorkloadFinder(scope, { kubectl }, { touch() }, listings = kubeDiscovery)
 
     data class WorkloadSuggestions(
         val suggestions: List<dev.pipedeck.application.workload.WorkloadSuggestion>,
@@ -583,6 +589,8 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         /** Namespaces whose Deployments could not be listed, with the reason. */
         val failures: Map<String, dev.pipedeck.infrastructure.kube.KubeFailure>,
         val namespaces: List<String>,
+        /** How many more namespaces were searched because HNC discovery found them. */
+        val discoveredCount: Int = 0,
     )
 
     /**
@@ -595,17 +603,85 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         val namespaces = dev.pipedeck.application.workload.KubeNamespaces.parse(s.kubeNamespace)
         if (namespaces.isEmpty()) return null
         val listings = workloadFinder.listings(s.kubeContext, namespaces)
+        // Discovered namespaces come from the background scan's cache only; opening a tab never lists them.
+        val extra = kubeDiscovery.extraNamespaces(s.kubeContext, namespaces)
+        val extraFound = extra.mapNotNull { ns -> dev.pipedeck.infrastructure.kube.KubeScope.of(s.kubeContext, ns)?.let { kubeDiscovery[it] }?.names?.let { ns to it } }.toMap()
         val group = PipelinePresentation.pipelineGroupKey(key)
         val linked = workloadBindings(group).map { "${it.context}|${it.namespace}|${it.name}" }.toSet()
         val dismissed = prefs.state.dismissedWorkloadSuggestions.filter { it.startsWith("$group|") }.map { it.removePrefix("$group|") }.toSet()
-        val vars = key.instanceVars.mapValues { (_, v) -> (v as? dev.pipedeck.domain.model.JsonScalar.Str)?.value ?: v.json }
         val found = listings.mapNotNull { (ns, l) -> l?.names?.let { ns to it } }.toMap()
-        val list = dev.pipedeck.application.workload.WorkloadSuggest.rank(key.name, vars, s.kubeContext, found)
+        val list = dev.pipedeck.application.workload.WorkloadSuggest.rank(key.name, stringVars(key), s.kubeContext, found + extraFound)
+            .map { if (it.namespace in found) it else it.copy(discovered = true) }
             .filter { it.id !in linked && it.id !in dismissed }
+            // Same score: the user's own namespaces first.
+            .sortedWith(compareByDescending<dev.pipedeck.application.workload.WorkloadSuggestion> { it.score }.thenBy { it.discovered })
         return WorkloadSuggestions(
-            list, namespaces.any { workloadFinder.loading(s.kubeContext, it) },
-            listings.mapNotNull { (ns, l) -> l?.failure?.let { ns to it } }.toMap(), namespaces,
+            list, namespaces.any { workloadFinder.loading(s.kubeContext, it) } || kubeDiscovery.scanning,
+            listings.mapNotNull { (ns, l) -> l?.failure?.let { ns to it } }.toMap(), namespaces, extra.size,
         )
+    }
+
+    private fun stringVars(key: PipelineKey) = key.instanceVars.mapValues { (_, v) -> (v as? dev.pipedeck.domain.model.JsonScalar.Str)?.value ?: v.json }
+
+    /** Starts the background discovery scan when its cache is stale (or always when [force]: "Rediscover now"). */
+    fun scanNamespaces(force: Boolean = false) {
+        val s = AppSettings.getInstance().state
+        if (!kubernetesEnabled || s.kubeContext.isBlank()) return
+        val namespaces = dev.pipedeck.application.workload.KubeNamespaces.parse(s.kubeNamespace)
+        kubeDiscovery.scan(s.kubeContext, namespaces, force)
+        autoLinkWorkloads()
+    }
+
+    private val autoLinking = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Links pipelines without a manual link to Deployments with exactly their name in the namespaces the user listed
+     * (never in merely discovered ones), after a read-only verify. Each link is made once: if the user removes it,
+     * PipeDeck does not make it again (decision 87).
+     */
+    private fun autoLinkWorkloads() {
+        val s = AppSettings.getInstance().state
+        if (!kubernetesEnabled || s.kubeContext.isBlank() || state.pipelines.isEmpty()) return
+        val own = dev.pipedeck.application.workload.KubeNamespaces.parse(s.kubeNamespace)
+        val found = own.mapNotNull { ns -> dev.pipedeck.infrastructure.kube.KubeScope.of(s.kubeContext, ns)?.let { kubeDiscovery[it] }?.names?.let { ns to it } }.toMap()
+        if (found.isEmpty()) return
+        val done = prefs.state.autoLinkedWorkloads.toSet()
+        val todo = state.pipelines.groupBy { PipelinePresentation.pipelineGroupKey(it) }.flatMap { (group, views) ->
+            val bindings = workloadBindings(group)
+            if (bindings.any { it.provenance != dev.pipedeck.application.workload.WorkloadBinding.PROVENANCE_AUTO }) return@flatMap emptyList()
+            val linked = bindings.map { "${it.context}|${it.namespace}|${it.name}" }.toSet()
+            val dismissed = prefs.state.dismissedWorkloadSuggestions.filter { it.startsWith("$group|") }.map { it.removePrefix("$group|") }.toSet()
+            val key = views.first().key
+            dev.pipedeck.application.workload.WorkloadSuggest.rank(key.name, stringVars(key), s.kubeContext, found)
+                .filter { it.exact && it.id !in linked && it.id !in dismissed && "$group|${it.id}" !in done }
+                .take(MAX_AUTO_LINKS_PER_PIPELINE).map { group to it }
+        }
+        if (todo.isEmpty() || !autoLinking.compareAndSet(false, true)) return
+        scope.launch {
+            val made = mutableListOf<String>()
+            try {
+                for ((group, sg) in todo) {
+                    val scope = dev.pipedeck.infrastructure.kube.KubeScope.of(sg.context, sg.namespace) ?: continue
+                    val v = dev.pipedeck.application.workload.WorkloadVerifier.verify(kubeDiscovery.backgroundKubectl(), scope, sg.deployment)
+                    val facts = (v as? dev.pipedeck.application.workload.Verification.Verified)?.facts ?: continue
+                    val b = dev.pipedeck.application.workload.WorkloadBinding(
+                        id = java.util.UUID.randomUUID().toString(), pipelineGroup = group, job = null,
+                        environment = sg.environment ?: sg.namespace, context = sg.context, namespace = sg.namespace, name = facts.name,
+                        container = facts.containers.singleOrNull(), uid = facts.uid, verifiedAt = Instant.now(),
+                        provenance = dev.pipedeck.application.workload.WorkloadBinding.PROVENANCE_AUTO,
+                    )
+                    ApplicationManager.getApplication().invokeAndWait({
+                        if (saveWorkloadBinding(b) == null) { prefs.state.autoLinkedWorkloads += "$group|${sg.id}"; made += "${sg.deployment} (${sg.namespace})" }
+                    }, com.intellij.openapi.application.ModalityState.any())
+                }
+            } finally {
+                autoLinking.set(false)
+            }
+            if (made.isNotEmpty()) {
+                thisLogger().info("PipeDeck linked ${made.size} workloads automatically")
+                ApplicationManager.getApplication().invokeLater({ PipeDeckNotifier.notifyAutoLinked(project, made) }, project.disposed)
+            }
+        }
     }
 
     fun dismissWorkloadSuggestion(key: PipelineKey, id: String) {
@@ -763,6 +839,8 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         const val SAVE_SPACING_MS = 60_000L
         /** Background health reads per watched link: 3 kubectl gets (Deployment, ReplicaSets, pods) per minute. */
         const val WORKLOAD_WATCH_INTERVAL_MS = 60_000L
+        /** A pipeline deployed to many environments still gets at most this many automatic links per pass. */
+        const val MAX_AUTO_LINKS_PER_PIPELINE = 6
         private val NON_RETRYABLE = setOf(
             FailureReason.AUTH_EXPIRED, FailureReason.UNAUTHORIZED, FailureReason.CLI_MISSING,
             FailureReason.INCOMPATIBLE_CLI, FailureReason.TARGET_MISSING,

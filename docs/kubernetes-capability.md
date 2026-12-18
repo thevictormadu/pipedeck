@@ -106,3 +106,8 @@ Most of each second is kubectl start-up and sign-in, not API-server work.
 | Settings, Verify, Check Access, logs | Only when the user clicks | — |
 
 Nothing reads the cluster while Kubernetes is off, while no tab is visible and no bell is on, or while monitoring is paused (background watching only).
+
+## Namespace discovery via HNC (decision 87)
+- `kubectl get ns` is forbidden; Capsule `tenants` and `subnamespaceanchors` too. HNC `hierarchyconfigurations` named `hierarchy` are readable in one's own namespaces and in the parent.
+- A `cp-olympus-*` namespace → `spec.parent` = `cp-olympus-parent`; its `status.children` lists 98 `cp-olympus-*` namespaces; its parent is `runway-system` (never read).
+- Listing Deployments cluster-wide is forbidden; per namespace takes about 0.8 s, so a 100-namespace scan takes about 1.5 min in the background, once per 12 h.

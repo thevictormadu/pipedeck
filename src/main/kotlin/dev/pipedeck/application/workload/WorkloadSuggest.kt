@@ -19,6 +19,10 @@ data class WorkloadSuggestion(
     val environment: String?,
     val reasons: List<String>,
     val score: Int,
+    /** The Deployment has the pipeline's own name (not just a shared prefix). */
+    val exact: Boolean = false,
+    /** Found in a namespace discovered through HNC, not one the user listed; linking it adds the namespace. */
+    val discovered: Boolean = false,
 ) {
     val id: String get() = "$context|$namespace|$deployment"
 }
@@ -37,6 +41,9 @@ object WorkloadSuggest {
 
     /** A Deployment is suggested when its name starts with this many characters of the pipeline name (owner rule). */
     const val PREFIX_LENGTH = 7
+
+    /** Name scores at or above this are exact matches, the only ones linked automatically (decision 87). */
+    const val EXACT = 90
 
     private fun norm(s: String) = s.lowercase().replace('_', '-').trim('-')
 
@@ -59,21 +66,24 @@ object WorkloadSuggest {
         if (p.isEmpty()) return emptyList()
         val start = prefix(pipelineName)
         val envValues = instanceVars.filterKeys { it.lowercase() in ENVIRONMENT_VARS }.values.map { norm(it) }.filter { it.isNotEmpty() }
+        // "team_app" pipelines often deploy "app": the part after the first underscore counts as the same name.
+        val tail = pipelineName.substringAfter('_', "").let(::norm).takeIf { it.length >= 3 && it != p }
         val out = mutableListOf<WorkloadSuggestion>()
         for ((ns, names) in deployments) {
             val nsNorm = norm(ns)
             val env = envValues.filter { nsNorm == it || nsNorm.endsWith("-$it") }.maxByOrNull { it.length }
             for (name in names) {
                 val d = norm(name)
-                if (!d.startsWith(start)) continue
+                if (!d.startsWith(start) && d != tail) continue
                 val (nameScore, why) = when {
                     d == p -> 100 to "same name as the pipeline"
+                    d == tail -> EXACT to "same name as the pipeline without \"${pipelineName.substringBefore('_')}_\""
                     d.startsWith("$p-") -> 60 to "name starts with ${pipelineName}-"
                     p.startsWith("$d-") -> 50 to "pipeline name starts with $name-"
                     else -> 20 to "name starts with \"$start\""
                 }
                 val reasons = listOfNotNull(why, env?.let { "namespace ends with $it" })
-                out += WorkloadSuggestion(context, ns, name, env, reasons, nameScore + (if (env != null) 30 else 0))
+                out += WorkloadSuggestion(context, ns, name, env, reasons, nameScore + (if (env != null) 30 else 0), exact = nameScore >= EXACT)
             }
         }
         return out.sortedWith(compareByDescending<WorkloadSuggestion> { it.score }.thenBy { it.namespace }.thenBy { it.deployment })
@@ -89,10 +99,24 @@ class WorkloadFinder(
     private val kube: () -> KubectlCli,
     private val onChange: () -> Unit,
     private val now: () -> Instant = Instant::now,
+    private val listings: Cache = MemoryCache(),
 ) {
     data class Listing(val at: Instant, val names: List<String>?, val failure: KubeFailure?)
 
-    private val listings = ConcurrentHashMap<KubeScope, Listing>()
+    /** Where listings are kept; the IDE keeps them across restarts (see KubeDiscoveryService). */
+    interface Cache {
+        operator fun get(scope: KubeScope): Listing?
+        operator fun set(scope: KubeScope, listing: Listing)
+        fun clear()
+    }
+
+    class MemoryCache : Cache {
+        private val map = ConcurrentHashMap<KubeScope, Listing>()
+        override fun get(scope: KubeScope) = map[scope]
+        override fun set(scope: KubeScope, listing: Listing) { map[scope] = listing }
+        override fun clear() = map.clear()
+    }
+
     private val loading = ConcurrentHashMap.newKeySet<KubeScope>()
 
     /** Cached listings for [namespaces]; missing or stale ones are (re)loaded in the background. */

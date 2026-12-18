@@ -63,6 +63,8 @@ class KubeSafetyAuditTest {
         // Link dialog: list, verify; suggestions.
         WorkloadVerifier.deployments(cli, scope); WorkloadVerifier.verify(cli, scope, "web")
         WorkloadFinder(bg, { cli }, {}, { clock }).listings("dev-eks", listOf("team-a", "team-b"))
+        // Namespace discovery (HNC): hierarchy read by name in a configured namespace.
+        NamespaceDiscovery.discover(cli, "dev-eks", listOf("team-a"), now)
         // RUNTIME status (full and background), events (Deployment and pod scope), logs (live and previous).
         val m = WorkloadMonitor(bg, { cli }, {}, { clock })
         m.fetch(binding); m.fetch(binding, light = true)
@@ -89,6 +91,7 @@ class KubeSafetyAuditTest {
                 assertEquals("$a", listOf("--context", "dev-eks", "--namespace"), a.take(3))
                 assertTrue("$a", a[3] == "team-a" || a[3] == "team-b")
             }
+            if ("hierarchyconfigurations.hnc.x-k8s.io" in a) assertEquals("hierarchy is read by name only: $a", "hierarchy", a[a.indexOf("hierarchyconfigurations.hnc.x-k8s.io") + 1])
             if ("configmaps" in a) assertEquals("ConfigMaps are read by name only: $a", "app-config", a[a.indexOf("configmaps") + 1])
             if ("config" in a) assertEquals(listOf("config", "get-contexts", "-o", "name"), a)
         }

@@ -17,6 +17,8 @@ Scope: Phase 0 and Phase 1A done (gate confirmed 2026-12-17). Phase 1B: PD-020 s
 | PD-017 tests | Done: 46 unit + 3 platform smoke (IDEA only, incl. offscreen detail/list/log render) | testing.md |
 | Release 1.0.1 (Marketplace verifier fix) | Done | decision 81; verifier Compatible on 251/252/253/262/263 with no terminal ignore |
 
+| Namespace discovery via HNC, background scan, cache, auto-links (decision 87) | Done | NamespaceDiscoveryTest, KubeSafetyAuditTest; live HNC tree checked on sky-cks-cti-dev-eu-west-1-eks |
+
 ## Phase 1A gate
 **Confirmed 2026-12-17.** The owner ran the manual checklist in testing.md in the sandbox Rider (RD-262.10315.191) and it
 passed: Pipelines list → in-tool-window detail tab → failed job/step → View logs → main editor tab, multiple pipeline
