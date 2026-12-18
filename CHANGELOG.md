@@ -4,6 +4,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 `<change-notes>` in `plugin.xml`.
 
 ## Unreleased
+- Fixed: Follow Output in build and pod logs switched itself off when the view changed size (a header row or the find bar appearing, resizing, long lines wrapping, old lines dropped), so the log stopped at an older line. Now only scrolling up stops following, and the Follow button always shows the current state.
 
 ## 1.1.0 (18 Dec 2026)
 ### New

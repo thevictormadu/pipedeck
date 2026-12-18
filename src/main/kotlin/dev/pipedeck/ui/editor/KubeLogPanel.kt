@@ -62,8 +62,11 @@ class KubeLogPanel(
     private val key = file.key
 
     private var disposed = false
-    private var follow = true
-    private var programmatic = false
+    private val tail = TailFollow(editor) { on ->
+        if (on) clearNewLines() else onFollowStopped()
+        if (::toolbar.isInitialized) toolbar.updateActionsAsync()
+    }
+    private lateinit var toolbar: com.intellij.openapi.actionSystem.ActionToolbar
     private var newLines = 0
     private var epoch = -1
     private val errorHighlighters = ArrayList<RangeHighlighter>()
@@ -101,13 +104,6 @@ class KubeLogPanel(
         (ActionManager.getInstance().getAction("ConsoleEditorPopupMenu") as? ActionGroup)?.let { g ->
             editor.installPopupHandler(com.intellij.openapi.editor.impl.ContextMenuPopupHandler.Simple(g))
         }
-        editor.scrollingModel.addVisibleAreaListener { e ->
-            if (programmatic) return@addVisibleAreaListener
-            val va = e.newRectangle
-            val atBottom = va.y + va.height >= editor.contentComponent.height - JBUI.scale(4)
-            if (atBottom != follow) { follow = atBottom; if (atBottom) clearNewLines() }
-        }
-
         val find = action("Find in Log", "Search this log with the editor find bar", AllIcons.Actions.Find) { openFind() }
         find.registerCustomShortcutSet(ActionManager.getInstance().getAction(IdeActions.ACTION_FIND).shortcutSet, component)
         val group = DefaultActionGroup().apply {
@@ -115,7 +111,7 @@ class KubeLogPanel(
             add(action("Previous Error Line", "Jump to the previous line that looks like an error", AllIcons.Actions.PreviousOccurence) { jumpError(false) })
             add(action("Next Error Line", "Jump to the next line that looks like an error", AllIcons.Actions.NextOccurence) { jumpError(true) })
             addSeparator()
-            add(toggle("Follow Output", "Keep the view at the newest line (scrolling up pauses following)", { follow }) { setFollow(it) }
+            add(toggle("Follow Output", "Keep the view at the newest line (scrolling up pauses following)", { tail.following }) { if (it) jumpToEnd() else tail.stop() }
                 .also { it.templatePresentation.icon = AllIcons.RunConfigurations.Scroll_down })
             add(toggle("Soft-wrap", "Wrap long lines", { editor.settings.isUseSoftWraps }) { editor.settings.isUseSoftWraps = it }
                 .also { it.templatePresentation.icon = AllIcons.Actions.ToggleSoftWrap })
@@ -149,7 +145,7 @@ class KubeLogPanel(
                 dev.pipedeck.ui.ai.AiEntryPoints.summarisePodLog(project, file) { session.buffer.snapshot() }
             })
         }
-        val toolbar = ActionManager.getInstance().createActionToolbar("PipeDeckPodLog", group, true)
+        toolbar = ActionManager.getInstance().createActionToolbar("PipeDeckPodLog", group, true)
         toolbar.targetComponent = editor.contentComponent
         toolbar.component.isOpaque = false
         toolbar.component.border = JBUI.Borders.empty()
@@ -271,7 +267,7 @@ class KubeLogPanel(
         truncationLabel.isVisible = session.buffer.truncated
         if (session.state == LogState.UNAVAILABLE) editor.setPlaceholder(session.message ?: "Log unavailable")
         else if (session.state == LogState.COMPLETED && document.textLength == 0) editor.setPlaceholder(if (key.allPods) "The pods wrote no output." else "The container wrote no output.")
-        newLinesLink.isVisible = newLines > 0 && !follow
+        newLinesLink.isVisible = newLines > 0 && !tail.following
         newLinesLink.text = "↓ $newLines new lines. Jump to end and follow"
         updateReplaced()
     }
@@ -304,27 +300,13 @@ class KubeLogPanel(
         component.revalidate(); component.repaint()
     }
 
-    private fun setFollow(on: Boolean) {
-        follow = on
-        if (on) jumpToEnd()
-    }
-
     private fun jumpToEnd() {
-        follow = true
         clearNewLines()
-        scrollToEnd()
+        tail.start()
     }
 
-    private fun scrollToEnd() {
-        programmatic = true
-        try {
-            editor.scrollingModel.disableAnimation()
-            editor.caretModel.moveToOffset(document.textLength)
-            editor.scrollingModel.scrollToCaret(ScrollType.MAKE_VISIBLE)
-        } finally {
-            editor.scrollingModel.enableAnimation()
-            programmatic = false
-        }
+    private fun onFollowStopped() {
+        newLinesLink.isVisible = newLines > 0
     }
 
     private fun clearNewLines() {
@@ -377,7 +359,7 @@ class KubeLogPanel(
             }
         }
         errorHighlighters.removeAll { !it.isValid }
-        if (follow) scrollToEnd() else newLines += d.added.size
+        if (tail.following) tail.contentChanged() else newLines += d.added.size
     }
 
     /** Colours keys, strings, numbers and literals of a pretty-printed line with the editor scheme's colours. */
@@ -409,7 +391,7 @@ class KubeLogPanel(
         if (errs.isEmpty()) return
         val cur = document.getLineNumber(editor.caretModel.offset)
         val target = if (forward) errs.firstOrNull { it > cur } ?: errs.first() else errs.lastOrNull { it < cur } ?: errs.last()
-        follow = false
+        tail.stop()
         editor.caretModel.moveToOffset(document.getLineStartOffset(target))
         editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
     }

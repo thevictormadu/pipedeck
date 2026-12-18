@@ -76,8 +76,11 @@ class LogEditorPanel(
     private val build = file.key.build
 
     private var disposed = false
-    private var follow = true
-    private var programmatic = false
+    private val tail = TailFollow(editor) { on ->
+        if (on) clearNewLines() else onFollowStopped()
+        if (::toolbar.isInitialized) toolbar.updateActionsAsync()
+    }
+    private lateinit var toolbar: com.intellij.openapi.actionSystem.ActionToolbar
     private var newLines = 0
     private var epoch = -1
     private val errorHighlighters = ArrayList<RangeHighlighter>()
@@ -137,13 +140,6 @@ class LogEditorPanel(
         (ActionManager.getInstance().getAction("ConsoleEditorPopupMenu") as? ActionGroup)?.let { g ->
             editor.installPopupHandler(com.intellij.openapi.editor.impl.ContextMenuPopupHandler.Simple(g))
         }
-        editor.scrollingModel.addVisibleAreaListener { e ->
-            if (programmatic) return@addVisibleAreaListener
-            val va = e.newRectangle
-            val atBottom = va.y + va.height >= editor.contentComponent.height - JBUI.scale(4)
-            if (atBottom != follow) { follow = atBottom; if (atBottom) clearNewLines() }
-        }
-
         editor.addEditorMouseListener(object : com.intellij.openapi.editor.event.EditorMouseListener {
             override fun mouseClicked(e: com.intellij.openapi.editor.event.EditorMouseEvent) {
                 if (e.mouseEvent.button != java.awt.event.MouseEvent.BUTTON1 || e.mouseEvent.clickCount != 1 || !e.isOverText) return
@@ -167,7 +163,7 @@ class LogEditorPanel(
             add(action("Previous Error Line", "Jump to the previous line that looks like an error", AllIcons.Actions.PreviousOccurence) { jumpError(false) })
             add(action("Next Error Line", "Jump to the next line that looks like an error", AllIcons.Actions.NextOccurence) { jumpError(true) })
             addSeparator()
-            add(toggle("Follow Output", "Keep the view at the newest line (scrolling up pauses following)", { follow }) { setFollow(it) }
+            add(toggle("Follow Output", "Keep the view at the newest line (scrolling up pauses following)", { tail.following }) { if (it) jumpToEnd() else tail.stop() }
                 .also { it.templatePresentation.icon = AllIcons.RunConfigurations.Scroll_down })
             add(toggle("Soft-wrap", "Wrap long lines", { editor.settings.isUseSoftWraps }) { editor.settings.isUseSoftWraps = it }
                 .also { it.templatePresentation.icon = AllIcons.Actions.ToggleSoftWrap })
@@ -185,7 +181,7 @@ class LogEditorPanel(
                 dev.pipedeck.ui.ai.AiEntryPoints.summariseBuildLog(project, build, summary?.status) { session.buffer.snapshot() }
             })
         }
-        val toolbar = ActionManager.getInstance().createActionToolbar("PipeDeckLog", toolbarGroup, true)
+        toolbar = ActionManager.getInstance().createActionToolbar("PipeDeckLog", toolbarGroup, true)
         toolbar.targetComponent = editor.contentComponent
         toolbar.component.isOpaque = false
         toolbar.component.border = JBUI.Borders.empty()
@@ -309,27 +305,13 @@ class LogEditorPanel(
         banner.isVisible = true
     }
 
-    private fun setFollow(on: Boolean) {
-        follow = on
-        if (on) jumpToEnd()
-    }
-
     private fun jumpToEnd() {
-        follow = true
         clearNewLines()
-        scrollToEnd()
+        tail.start()
     }
 
-    private fun scrollToEnd() {
-        programmatic = true
-        try {
-            editor.scrollingModel.disableAnimation()
-            editor.caretModel.moveToOffset(document.textLength)
-            editor.scrollingModel.scrollToCaret(ScrollType.MAKE_VISIBLE)
-        } finally {
-            editor.scrollingModel.enableAnimation()
-            programmatic = false
-        }
+    private fun onFollowStopped() {
+        newLinesLink.isVisible = newLines > 0
     }
 
     private fun clearNewLines() {
@@ -346,7 +328,7 @@ class LogEditorPanel(
         truncationLabel.isVisible = session.buffer.truncated
         if (session.state == LogState.UNAVAILABLE) editor.setPlaceholder(session.message ?: "Log unavailable")
         else if (session.state == LogState.DISCONNECTED && document.textLength == 0) editor.setPlaceholder(session.message ?: "Disconnected")
-        newLinesLink.isVisible = newLines > 0 && !follow
+        newLinesLink.isVisible = newLines > 0 && !tail.following
         newLinesLink.text = "↓ $newLines new lines. Jump to end and follow"
         updateHeader()
     }
@@ -387,7 +369,7 @@ class LogEditorPanel(
         }
         errorHighlighters.removeAll { !it.isValid }
         sourceLinks.removeAll { !it.first.isValid }
-        if (follow) scrollToEnd() else newLines += d.added.size
+        if (tail.following) tail.contentChanged() else newLines += d.added.size
     }
 
     // ---- source locations ------------------------------------------------------------------------------
@@ -443,7 +425,7 @@ class LogEditorPanel(
     }
 
     private fun goToLine(line: Int, errs: List<Int>) {
-        follow = false
+        tail.stop()
         editor.caretModel.moveToOffset(document.getLineStartOffset(line))
         editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
         hintLabel.text = "Error ${errs.indexOf(line) + 1} of ${errs.size} · line ${line + 1}"

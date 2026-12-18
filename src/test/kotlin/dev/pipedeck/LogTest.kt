@@ -122,4 +122,23 @@ class LogTest {
             "\"list\"" to LogFormat.TokenKind.KEY, "false" to LogFormat.TokenKind.KEYWORD, "2" to LogFormat.TokenKind.NUMBER,
         ), found)
     }
+
+    @Test fun followSurvivesLayoutChangesAndStopsOnlyOnUserScrollUp() {
+        fun r(y: Int, h: Int = 500) = java.awt.Rectangle(0, y, 800, h)
+        fun decide(following: Boolean, old: java.awt.Rectangle?, new: java.awt.Rectangle, content: Int = 2000, shrank: Boolean = false) =
+            dev.pipedeck.ui.editor.TailFollow.decide(following, old, new, content, shrank, 4)
+        // Header row or find bar appears: the viewport gets shorter, its top stays, so the end goes out of view.
+        assertEquals(dev.pipedeck.ui.editor.TailFollow.Step.RESCROLL, decide(true, r(1500), r(1500, 450)))
+        // Lines dropped from the head shrink the content and pull the view up.
+        assertEquals(dev.pipedeck.ui.editor.TailFollow.Step.RESCROLL, decide(true, r(1500), r(1400), content = 2100, shrank = true))
+        // Late soft-wrap layout makes the content taller without any scroll.
+        assertEquals(dev.pipedeck.ui.editor.TailFollow.Step.RESCROLL, decide(true, r(1500), r(1500), content = 2100))
+        // The user scrolls up (wheel, scrollbar, find match).
+        assertEquals(dev.pipedeck.ui.editor.TailFollow.Step.STOP, decide(true, r(1500), r(1200)))
+        assertEquals(dev.pipedeck.ui.editor.TailFollow.Step.NONE, decide(true, r(1400), r(1500)))
+        // Not following: scrolling down to the end follows again; resizing at the end does not.
+        assertEquals(dev.pipedeck.ui.editor.TailFollow.Step.START, decide(false, r(1200), r(1500)))
+        assertEquals(dev.pipedeck.ui.editor.TailFollow.Step.NONE, decide(false, r(1500), r(1500, 450), content = 1950))
+        assertEquals(dev.pipedeck.ui.editor.TailFollow.Step.NONE, decide(false, r(1500), r(1000)))
+    }
 }
