@@ -723,6 +723,15 @@ class PipelineDetailPanel(
             else add(action("Rerun with Same Inputs…", "Start a new build with the inputs of #${b.key.number}", AllIcons.Actions.Restart) { confirmAndRun(BuildCommand.Rerun(b.key)) })
             addSeparator()
         }
+        if (b.status.isCompleted) {
+            val choices = dev.pipedeck.application.logs.BuildCompare.choices(b, history)
+            dev.pipedeck.application.logs.BuildCompare.baseline(b, history)?.let { base ->
+                val what = if (base.status == dev.pipedeck.domain.model.BuildStatus.SUCCEEDED && b.status != dev.pipedeck.domain.model.BuildStatus.SUCCEEDED) "Last Success" else "Previous Build"
+                add(action("Compare with $what (#${base.key.number})", "Show the logs of #${base.key.number} and #${b.key.number} side by side, with times and durations masked", AllIcons.Actions.Diff) { dev.pipedeck.ui.editor.BuildCompareOpener.compare(project, base, b) })
+            }
+            if (choices.size > 1) add(action("Compare with…", "Pick another finished build of ${b.key.job.name} to compare with", AllIcons.Actions.Diff) { dev.pipedeck.ui.editor.BuildCompareOpener.choose(project, b, choices) })
+            addSeparator()
+        }
         add(action("Copy Build ID", null, AllIcons.Actions.Copy) { copyBuildId(b) })
         if (service.webUrl(b.key) != null) add(browserAction("Open Build in Browser") { service.webUrl(b.key) })
         commits[b.key.id]?.takeIf { it.isNotEmpty() }?.let { list ->

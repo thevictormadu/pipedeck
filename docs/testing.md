@@ -358,3 +358,7 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 - `NotificationCoalescerTest.laterChangesUpdateTheOpenBalloonNewestPerJob`: a later change replaces the open balloon, newest build per job, separate subjects, closed balloon or a quiet window starts over, 20-item cap.
 - `NotificationCoalescerTest.titlesCountByStatusFailuresFirst`: single, all-same and mixed titles; listing cap.
 - Manual: subscribe to a pipeline with notifications on, trigger two jobs that finish a minute apart: one balloon, updated to "N jobs succeeded"; close it, trigger again: a new balloon. Watch a release and scale two Deployments to 0: one runtime balloon listing both.
+
+## Compare builds (decision 104)
+- `BuildCompareTest`: masking (ISO and clock times, durations, long hex; short shas and x86_64 kept); baseline (failure → last success, else previous; success → previous; oldest → none); choices exclude the target and active builds, newest first; document header (label, start, took, commits null/empty/list, mask and truncation notes) and masked body; line splitting for `\r\n`, `\n`, `\r`.
+- Manual: open a failed build's ⋮ menu → Compare with Last Success: the diff opens with the success on the left, timestamps masked; "Compare with…" filters by typing; from a log tab, Compare with Another Build… lists the job's finished builds with the suggested one first; cancel the progress while reading: nothing opens.

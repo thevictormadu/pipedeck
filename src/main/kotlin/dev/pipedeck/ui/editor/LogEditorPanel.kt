@@ -186,6 +186,8 @@ class LogEditorPanel(
             add(action("Save Log…", "Save the log to a local file (the full log when older lines were dropped from view)", AllIcons.Actions.MenuSaveall) {
                 FullLog.save(project, file.title, session.buffer)
             })
+            add(action("Compare with Another Build…", "Show this log next to another finished build of the job (times and durations masked)", AllIcons.Actions.Diff,
+                enabled = { summary?.status?.isCompleted == true }) { summary?.let { BuildCompareOpener.chooseFromHistory(project, it) } })
             add(browserAction("Open Build in Browser") { service.webUrl(build) })
             addSeparator()
             add(dev.pipedeck.ui.ai.AiEntryPoints.toolbarAction("Ask your AI command to summarise this log (masked excerpt)",

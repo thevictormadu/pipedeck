@@ -108,3 +108,4 @@ Fix: mouse wheel scrolls logs again. 271 tests.
 Log outline and full log on disk (decision 101). 278 tests, verifyPlugin compatible on all 5 IDEs.
 Environment locks, leader tag and CI lock hints (decision 102). 283 tests, verifyPlugin compatible on all 5 IDEs.
 Notification batching over time (decision 103). 285 tests, verifyPlugin compatible on all 5 IDEs.
+Compare builds (decision 104). 290 tests, verifyPlugin compatible on all 5 IDEs.
