@@ -362,3 +362,7 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 ## Compare builds (decision 104)
 - `BuildCompareTest`: masking (ISO and clock times, durations, long hex; short shas and x86_64 kept); baseline (failure → last success, else previous; success → previous; oldest → none); choices exclude the target and active builds, newest first; document header (label, start, took, commits null/empty/list, mask and truncation notes) and masked body; line splitting for `\r\n`, `\n`, `\r`.
 - Manual: open a failed build's ⋮ menu → Compare with Last Success: the diff opens with the success on the left, timestamps masked; "Compare with…" filters by typing; from a log tab, Compare with Another Build… lists the job's finished builds with the suggested one first; cancel the progress while reading: nothing opens.
+
+## Consistent states (decision 105)
+- `ListStatesTest`: loading/failure wording and the failure message; a source scan rejects ad-hoc "Loading" empty texts, "could not be loaded", "… unavailable" and "see the message above" messages.
+- Manual: disconnect the network and select a job: the builds list shows "Builds could not be read", the reason above it and Try Again, which reloads after reconnecting; the same on the Resources tab, the Pipelines list (first load), a pods tab and an events tab. An events tab opened without auto-load shows Read Events.

@@ -914,7 +914,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                StepHint.Unavailable("step details unavailable")
+                StepHint.Unavailable("step details could not be read")
             }
             stepHints[id] = hint
             update { it }

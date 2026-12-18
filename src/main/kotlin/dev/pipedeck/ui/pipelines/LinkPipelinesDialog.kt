@@ -223,7 +223,7 @@ class LinkPipelinesDialog(
                     e.suggestion?.let { append("  suggested", SimpleTextAttributes.GRAY_ITALIC_ATTRIBUTES); toolTipText = "Suggested: $it" }
                     e.resources?.firstOrNull { it.name == e.resource }?.repo?.let { if (toolTipText == null) toolTipText = it.display }
                 }
-                e.loadError != null -> { append("unavailable", SimpleTextAttributes.GRAYED_ATTRIBUTES); toolTipText = e.loadError }
+                e.loadError != null -> { append("could not be read", SimpleTextAttributes.GRAYED_ATTRIBUTES); toolTipText = e.loadError }
                 e.resources?.isEmpty() == true -> append("no Git resources", SimpleTextAttributes.GRAYED_ATTRIBUTES)
                 e.linked && e.resources != null -> append("choose…", SimpleTextAttributes.GRAYED_ATTRIBUTES)
             }

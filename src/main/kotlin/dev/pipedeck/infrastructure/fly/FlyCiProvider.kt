@@ -83,10 +83,10 @@ class FlyCiProvider(
             }
         }
         listed.forEach { (_, r) -> if (r is FlyCall.Ok && r.value.skipped > 0) warnings += "${r.value.skipped} pipeline(s) could not be read." }
-        failedTeams.forEach { (t, r) -> warnings += "Team $t could not be loaded (${(r as FlyCall.Failed).failure.reason.title})." }
+        failedTeams.forEach { (t, r) -> warnings += "Team $t could not be read (${(r as FlyCall.Failed).failure.reason.title})." }
         when (fed) {
             is FlyCall.Failed -> if (fed.failure.reason in BLOCKING) return failed(fed.failure)
-                else warnings += "Recent builds could not be loaded (${fed.failure.reason.title}); statuses may be out of date."
+                else warnings += "Recent builds could not be read (${fed.failure.reason.title}); statuses may be out of date."
             is FlyCall.Ok -> warnings += fed.value
         }
         warnings += enrich(sc)
@@ -409,7 +409,7 @@ class FlyCiProvider(
         }
         jobsCache.keys.retainAll(pipelines.mapTo(HashSet()) { it.id })
         return buildList {
-            if (failures > 0) add("Job details of $failures pipeline(s) could not be loaded.")
+            if (failures > 0) add("Job details of $failures pipeline(s) could not be read.")
             if (stale.size > active.size) add("Loading job details: ${stale.size - active.size} more pipeline(s) on the next refresh.")
         }
     }

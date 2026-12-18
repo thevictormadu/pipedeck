@@ -263,7 +263,7 @@ class KubeLogPanel(
                 if (failed) UIUtil.getErrorForeground() else UIUtil.getLabelForeground()).apply { border = JBUI.Borders.emptyTop(4) })
         }
         truncationLabel.update()
-        if (session.state == LogState.UNAVAILABLE) editor.setPlaceholder(session.message ?: "Log unavailable")
+        if (session.state == LogState.UNAVAILABLE) editor.setPlaceholder(session.message ?: "The log could not be read.")
         else if (session.state == LogState.COMPLETED && document.textLength == 0) editor.setPlaceholder(if (key.allPods) "The pods wrote no output." else "The container wrote no output.")
         newLinesLink.isVisible = newLines > 0 && !tail.following
         newLinesLink.text = "↓ $newLines new lines. Jump to end and follow"

@@ -99,7 +99,7 @@ class PipelineDetailPanel(
     private val historyMessage = JBLabel().apply { foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.empty(0, 12, 6, 12) }
     private val buildsList = RowList(CollectionListModel<BuildSummary>(), ::describeBuild, { "#${it.key.number}" }, { pickBuild(it) }, ::buildMenu,
         onTrailing = { openLogs(it) }, onAction = ::buildAction)
-        .apply { accessibleContext.accessibleName = "Recent builds"; emptyText.text = "No builds" }
+        .apply { accessibleContext.accessibleName = "Recent builds"; emptyText.empty("No builds") }
     private val stuckNotice = JPanel().apply {
         layout = BoxLayout(this, BoxLayout.Y_AXIS)
         isOpaque = false
@@ -452,7 +452,7 @@ class PipelineDetailPanel(
     private fun setNoJobSelected(msg: String = "Select a job to see its builds.") {
         selectedJob = null
         jobTitle.text = ""
-        buildsList.replace(emptyList()) { it.key.id }; buildsList.emptyText.text = "Select a job"
+        buildsList.replace(emptyList()) { it.key.id }; buildsList.emptyText.empty("Select a job")
         historyMessage.text = msg; historyMessage.isVisible = true
     }
 
@@ -462,7 +462,7 @@ class PipelineDetailPanel(
         updateStuck()
         history = emptyList()
         syncing = true; buildsList.replace(emptyList()) { it.key.id }; syncing = false
-        buildsList.emptyText.text = "Loading builds…"
+        buildsList.emptyText.loading("builds")
         reloadHistory(keepSelection = false)
     }
 
@@ -476,14 +476,14 @@ class PipelineDetailPanel(
     private fun reloadHistory(keepSelection: Boolean) {
         val job = selectedJob ?: return
         val my = ++historyToken
-        if (history.isEmpty()) { historyMessage.text = "Loading build history…"; historyMessage.isVisible = true }
+        if (history.isEmpty()) { buildsList.emptyText.loading("builds"); historyMessage.isVisible = false }
         scope.launch {
             val result = try {
                 service.provider.builds(job, HISTORY_LIMIT)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                CiResult.Failure(FailureReason.UNKNOWN, "Build history could not be loaded.")
+                CiResult.Failure(FailureReason.UNKNOWN, "")
             }
             withContext(Dispatchers.EDT) {
                 if (my != historyToken || job != selectedJob) return@withContext
@@ -491,8 +491,8 @@ class PipelineDetailPanel(
                     is CiResult.Success -> applyHistory(result.data, null, keepSelection)
                     is CiResult.Partial -> applyHistory(result.data, result.warnings.joinToString(" "), keepSelection)
                     is CiResult.Failure -> {
-                        historyMessage.text = "<html>Build history unavailable: ${StringUtil.escapeXmlEntities("${result.reason.title}. ${result.message}")}</html>"
-                        buildsList.emptyText.text = "Build history unavailable"
+                        historyMessage.text = "<html>${StringUtil.escapeXmlEntities(ListStates.failureMessage("builds", result.reason.title, result.message))}</html>"
+                        buildsList.emptyText.failed("builds") { reloadHistory(keepSelection) }
                         historyMessage.isVisible = true
                     }
                 }
@@ -510,7 +510,7 @@ class PipelineDetailPanel(
         buildsList.replace(builds) { it.key.id }
         syncing = false
         if (builds.isEmpty()) {
-            buildsList.emptyText.text = "This job has no builds yet"
+            buildsList.emptyText.empty("This job has no builds yet")
             return
         }
         val wanted = (if (keepSelection) pinnedBuildId else null) ?: wantedBuild

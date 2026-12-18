@@ -356,7 +356,7 @@ class LogEditorPanel(
         messageLabel.text = session.message ?: ""
         messageLabel.isVisible = session.message != null
         truncationLabel.update()
-        if (session.state == LogState.UNAVAILABLE) editor.setPlaceholder(session.message ?: "Log unavailable")
+        if (session.state == LogState.UNAVAILABLE) editor.setPlaceholder(session.message ?: "The log could not be read.")
         else if (session.state == LogState.DISCONNECTED && document.textLength == 0) editor.setPlaceholder(session.message ?: "Disconnected")
         newLinesLink.isVisible = newLines > 0 && !tail.following
         newLinesLink.text = "↓ $newLines new lines. Jump to end and follow"

@@ -231,7 +231,7 @@ class FlyListingTest {
         }
         val result = provider(r, teams = "team-a, team-b").pipelines() as CiResult.Partial
         assertTrue(result.data.isNotEmpty())
-        assertTrue(result.warnings.toString(), result.warnings.any { "Team team-b could not be loaded" in it })
+        assertTrue(result.warnings.toString(), result.warnings.any { "Team team-b could not be read" in it })
         assertEquals(listOf(listOf("pipelines", "--json"), listOf("pipelines", "--json", "--team", "team-b")),
             r.sub("pipelines").map { it.drop(2) }.sortedBy { it.size })
         val builds = r.sub("builds").single()

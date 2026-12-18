@@ -167,7 +167,7 @@ object KubeEditorOpener {
         }
         if (problem != null) {
             NotificationGroupManager.getInstance().getNotificationGroup("PipeDeck")
-                .createNotification("Logs of all pods unavailable", problem, NotificationType.INFORMATION).notify(project)
+                .createNotification("Logs of all pods could not be read", problem, NotificationType.INFORMATION).notify(project)
             return
         }
         val key = KubeLogKey(binding.context, binding.namespace, binding.name, "", container!!, previous = false, selector = selector)

@@ -1,5 +1,6 @@
 package dev.pipedeck.ui.details
 
+import dev.pipedeck.ui.common.*
 import com.intellij.icons.AllIcons
 import com.intellij.ui.CollectionListModel
 import com.intellij.ui.JBColor
@@ -200,7 +201,7 @@ internal class RuntimeColumns(private val host: Host) {
         if (m == null) memberList.clearSelection()
         memberList.emptyText.text = when {
             link == null -> ""
-            host.release(link) == null -> if (host.loading(link.id)) "Reading release…" else "Not observed yet"
+            host.release(link) == null -> if (host.loading(link.id)) ListStates.loading("release") else "Not observed yet"
             else -> "Nothing to show"
         }
         releaseInfo.removeAll()

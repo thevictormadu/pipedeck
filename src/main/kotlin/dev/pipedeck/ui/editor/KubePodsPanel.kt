@@ -1,5 +1,6 @@
 package dev.pipedeck.ui.editor
 
+import dev.pipedeck.ui.common.*
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionManager
@@ -91,7 +92,7 @@ class KubePodsPanel(private val project: Project, private val file: KubePodsFile
         }
         val r = Renderer()
         table.setDefaultRenderer(Any::class.java, r); table.setDefaultRenderer(Integer::class.java, r); table.setDefaultRenderer(Instant::class.java, r)
-        table.emptyText.text = "Loading pods…"
+        table.emptyText.loading("pods")
         table.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
                 if (e.clickCount == 2 && e.button == MouseEvent.BUTTON1) selectedLive().firstOrNull()?.let { actions.logs(file.binding, it) }
@@ -231,9 +232,11 @@ class KubePodsPanel(private val project: Project, private val file: KubePodsFile
     private fun apply() {
         val s = source
         model.set(PodTable.rows(s?.pods, s?.gone.orEmpty(), unhealthyOnly.isSelected))
+        when {
+            s == null || s.pods == null && s.failure == null && s.podsFailure == null -> { table.emptyText.loading("pods"); return }
+            s.pods == null -> { table.emptyText.failed("pods") { reload() }; return }
+        }
         table.emptyText.text = when {
-            s == null || s.pods == null && s.failure == null && s.podsFailure == null -> "Loading pods…"
-            s.pods == null -> "Pods could not be read. See the message above."
             s.pods.isEmpty() && s.gone.isEmpty() -> if (file.tests) "No Helm test pods seen yet. Run helm test to create them." else "${file.binding.name} has no pods."
             else -> if (file.tests) "No failed or running tests." else "All pods are healthy."
         }

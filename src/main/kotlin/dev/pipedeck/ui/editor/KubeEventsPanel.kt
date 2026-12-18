@@ -1,5 +1,6 @@
 package dev.pipedeck.ui.editor
 
+import dev.pipedeck.ui.common.*
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionManager
@@ -81,7 +82,7 @@ class KubeEventsPanel(private val project: Project, private val file: KubeEvents
         }
         table.columnModel.getColumn(table.columnCount - 1).minWidth = JBUI.scale(240)
         Renderer().let { r -> table.setDefaultRenderer(Any::class.java, r); table.setDefaultRenderer(Integer::class.java, r) }
-        table.emptyText.text = if (autoLoad) "Loading events…" else "Events not read yet. Click Refresh to read them."
+        if (autoLoad) table.emptyText.loading("events") else table.emptyText.empty("Events are read on request.", "Read Events" to { refresh() })
 
         warningsOnly.addActionListener { applyFilter() }
         reason.addActionListener { applyFilter() }
@@ -170,10 +171,12 @@ class KubeEventsPanel(private val project: Project, private val file: KubeEvents
             }
         }
         val good = lastGood
+        when {
+            good == null && result?.failure != null -> { table.emptyText.failed("events") { refresh() }; return }
+            good == null && loading?.isActive != true && !autoLoad -> { table.emptyText.empty("Events are read on request.", "Read Events" to { refresh() }); return }
+            good == null -> { table.emptyText.loading("events"); return }
+        }
         table.emptyText.text = when {
-            good == null && result?.failure != null -> "Events could not be read. See the message above; Refresh to try again."
-            good == null && loading?.isActive != true && !autoLoad -> "Events not read yet. Click Refresh to read them."
-            good == null -> "Loading events…"
             result?.failure != null && good.events.isEmpty() -> "No events when last read ${StatusUi.relative(good.observedAt)}; the latest refresh failed."
             good.events.isEmpty() -> "No events for ${file.scope.title} in the cluster's retention window."
             else -> "No events match the filters."

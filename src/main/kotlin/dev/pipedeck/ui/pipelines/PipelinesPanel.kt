@@ -497,23 +497,25 @@ class PipelinesPanel(private val project: Project) : Disposable {
         ).joinToString(" · ")
         viewToolbar.updateActionsAsync()
         layoutChips()
+        if (state.lastSuccess == null) {
+            if (state.failure == null) list.emptyText.loading("pipelines") else list.emptyText.failed("pipelines") { refresh() }
+            return
+        }
         list.emptyText.text = when {
-            state.lastSuccess == null && state.failure == null -> "Loading…"
-            state.lastSuccess == null -> "No data: see the message above"
             filter.scope == PipelineScope.FAVOURITES && attention.favourites.isEmpty() -> "No favourites yet. Click the star on a pipeline group, or right-click a pipeline and choose Add Pipeline to Favourites"
             filter.scope == PipelineScope.SUBSCRIBED && attention.subscribed.isEmpty() -> "No subscriptions yet. Click the bell on a pipeline to be notified about it"
             filter.scope == PipelineScope.PROJECT && attention.links.isEmpty() -> "No pipelines are linked to this project yet"
             filter.branch != null && shown.isEmpty() && service.prBranches.resolving -> "Finding which branches the pull-request pipelines build…"
             filter.branch != null && shown.isEmpty() -> "No linked pipeline is known to build ${filter.branch}"
-            state.pipelines.isEmpty() && state.warnings.isNotEmpty() -> "No pipelines loaded: see the message above"
+            state.pipelines.isEmpty() && state.warnings.isNotEmpty() -> "No pipelines loaded. See the message above."
             state.pipelines.isEmpty() -> "No pipelines are visible to the selected team(s) (this is a valid empty result)"
             else -> "No pipelines match the active filters"
         }
         if (filter.scope == PipelineScope.PROJECT && shown.isEmpty() && state.lastSuccess != null) {
-            list.emptyText.appendLine("Link pipelines…", SimpleTextAttributes.LINK_ATTRIBUTES) { openLinkDialog() }
+            list.emptyText.appendLine("Link Pipelines…", SimpleTextAttributes.LINK_PLAIN_ATTRIBUTES) { openLinkDialog() }
         }
         if (state.pipelines.isNotEmpty() && shown.isEmpty() && filter.isNarrowing) {
-            list.emptyText.appendLine("Reset filters", SimpleTextAttributes.LINK_ATTRIBUTES) { reset() }
+            list.emptyText.appendLine("Reset Filters", SimpleTextAttributes.LINK_PLAIN_ATTRIBUTES) { reset() }
         }
     }
 

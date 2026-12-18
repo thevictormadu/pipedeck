@@ -46,7 +46,7 @@ internal class ResourcesSection(
 
     private val message = JBLabel().apply { foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.empty(6, 12); isVisible = false }
     val list = RowList(CollectionListModel<ResourceSnapshot>(), ::describe, { it.name }, { openCheckLog(it) }, ::menu, onAction = ::onAction)
-        .apply { accessibleContext.accessibleName = "Resources"; emptyText.text = "Loading resources…" }
+        .apply { accessibleContext.accessibleName = "Resources"; emptyText.loading("resources") }
     val component = JPanel(BorderLayout()).apply {
         add(message, BorderLayout.NORTH)
         add(JBScrollPane(list).apply { border = JBUI.Borders.empty() }, BorderLayout.CENTER)
@@ -64,7 +64,7 @@ internal class ResourcesSection(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                CiResult.Failure(FailureReason.UNKNOWN, "Resources could not be loaded.")
+                CiResult.Failure(FailureReason.UNKNOWN, "")
             }
             withContext(Dispatchers.EDT) {
                 loading = false
@@ -73,8 +73,8 @@ internal class ResourcesSection(
                     is CiResult.Success -> show(r.data, null)
                     is CiResult.Partial -> show(r.data, r.warnings.joinToString(" "))
                     is CiResult.Failure -> {
-                        list.emptyText.text = "Resources unavailable"
-                        message.text = "<html>${StringUtil.escapeXmlEntities("${r.reason.title}. ${r.message}")}</html>"
+                        list.emptyText.failed("resources") { load(force = true) }
+                        message.text = "<html>${StringUtil.escapeXmlEntities(ListStates.failureMessage("resources", r.reason.title, r.message))}</html>"
                         message.isVisible = true
                     }
                 }
@@ -88,7 +88,7 @@ internal class ResourcesSection(
         val sorted = data.sortedWith(compareBy<ResourceSnapshot>({ it.check?.status?.isProblem != true }, { it.pinnedVersion == null }, { it.name }))
         resources = sorted
         list.replace(sorted) { it.name }
-        list.emptyText.text = "This pipeline has no resources"
+        list.emptyText.empty("This pipeline has no resources")
         message.text = warning.orEmpty()
         message.isVisible = !warning.isNullOrEmpty()
     }
@@ -163,13 +163,13 @@ internal class ResourcesSection(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                CiResult.Failure(FailureReason.UNKNOWN, "Versions could not be loaded.")
+                CiResult.Failure(FailureReason.UNKNOWN, "")
             }
             withContext(Dispatchers.EDT) {
                 val versions = when (result) {
                     is CiResult.Success -> result.data
                     is CiResult.Partial -> result.data
-                    is CiResult.Failure -> return@withContext notify("Versions of ${r.name} unavailable", "${result.reason.title}: ${result.message}")
+                    is CiResult.Failure -> return@withContext notify("Versions of ${r.name} could not be read", listOf(result.reason.title, result.message).filter { it.isNotBlank() }.joinToString(". "))
                 }.filter { it.enabled && it.pinField != null }
                 if (versions.isEmpty()) return@withContext notify("No version of ${r.name} can be pinned here", "Pin it in the Concourse web UI instead.")
                 JBPopupFactory.getInstance().createPopupChooserBuilder(versions)
