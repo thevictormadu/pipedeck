@@ -331,3 +331,6 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 
 ## Busy pipelines re-read (decision 97)
 - `FlyListingTest.pipelinesWithRunningBuildsHaveTheirJobsReadAgainEveryMinute`: no re-read within 60 s; after 60 s only pipelines with a started or pending build are re-read; the result has no partial banner. 263 tests.
+
+## One build status (decision 98)
+- `BuildProgressTest`: most advanced copy wins in either order, later observation on a tie, higher id for different builds; `reconcile` upgrades from history, picks a newer build, updates last completed, never moves back, ignores other jobs; a live log upgrades pending only. Manual: open the log of a running build, trigger a new build of the same job, let the first finish: its log header changes from Running to the result within ~15 s. 266 tests.

@@ -59,12 +59,12 @@ object FlySnapshots {
             ?: (p.groups.flatMap { it.second }.filter { it in byJob } + byJob.keys.sorted()).distinct()
         val snapshots = names.map { name ->
             val exact = jobs?.firstOrNull { it.name == name }
+            val jk = JobKey(key, name)
             val candidates = (listOfNotNull(exact?.next, exact?.finished) + byJob[name].orEmpty())
                 .groupBy { it.id }
                 // The same build seen twice: the most advanced copy is the newest. The cached `fly jobs` result can still
                 // say pending (or started) after the feed has seen the build start (or finish).
-                .map { (_, same) -> same.maxBy(::progress) }
-            val jk = JobKey(key, name)
+                .map { (_, same) -> same.maxBy { BuildProgress.rank(summary(jk, it, now)) } }
             val latest = candidates.maxByOrNull { it.id }
             val completed = candidates.filter { StatusNormalizer.build(it.status).isCompleted }.maxByOrNull { it.id }
             JobSnapshot(
@@ -78,16 +78,6 @@ object FlySnapshots {
             )
         }
         return PipelineSnapshot(key, p.paused, p.archived, snapshots, jobsComplete = jobs != null, observedAt = now)
-    }
-
-    private fun progress(b: FlyBuild): Int {
-        val s = StatusNormalizer.build(b.status)
-        return when {
-            s.isCompleted -> 3
-            s == BuildStatus.RUNNING -> 2
-            b.start != null -> 1
-            else -> 0
-        }
     }
 
     fun resource(pipeline: PipelineKey, r: FlyResource) = ResourceSnapshot(

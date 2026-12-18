@@ -33,6 +33,7 @@ import com.intellij.util.ui.UIUtil
 import dev.pipedeck.application.logs.*
 import dev.pipedeck.application.monitor.PipeDeckService
 import dev.pipedeck.application.monitor.StepHint
+import dev.pipedeck.domain.model.BuildProgress
 import dev.pipedeck.domain.model.BuildSummary
 import dev.pipedeck.domain.model.CiResult
 import dev.pipedeck.ui.common.BadgeComponent
@@ -94,6 +95,7 @@ class LogEditorPanel(
     private data class SourceTarget(val file: java.io.File, val line: Int)
     private var summary: BuildSummary? = null
     private var fetchingSummary = false
+    private var lastLookup = 0L
 
     private val badge = BadgeComponent()
     private val buildLabel = JBLabel(build.title).apply { font = font.deriveFont(Font.BOLD) }
@@ -240,14 +242,23 @@ class LogEditorPanel(
 
     // ---- header ------------------------------------------------------------------------------------------
 
-    /** The build's summary from the monitor snapshot when it is still a job's latest build, else from history. */
+    /**
+     * The build's summary: the most advanced of the monitor snapshot (while it is a job's latest build) and the job
+     * history (decision 98). While the log streams live, a pending copy is shown as running. An active copy that is
+     * no longer in the snapshot, or whose log stream has completed, is looked up again (at most every 15 s).
+     */
     private fun resolveSummary(): BuildSummary? {
         // A resource check is not a job build; its status is the last line of its log.
         if (build.checkedResource != null) return null
         val job = service.view(build.job.pipeline)?.snapshot?.jobs?.firstOrNull { it.key == build.job }
-        listOfNotNull(job?.latest, job?.lastCompleted).firstOrNull { it.key.id == build.id }?.let { summary = it; return it }
-        if (summary == null && !fetchingSummary) {
+        val snap = listOfNotNull(job?.latest, job?.lastCompleted).firstOrNull { it.key.id == build.id }
+        summary = BuildProgress.newer(summary, snap)
+        val known = summary
+        val stale = known == null || known.status.isActive && (snap == null || session.state == LogState.COMPLETED)
+        val now = System.currentTimeMillis()
+        if (stale && !fetchingSummary && now - lastLookup >= SUMMARY_RECHECK_MS) {
             fetchingSummary = true
+            lastLookup = now
             service.scope.launch {
                 val found = try {
                     when (val r = service.provider.builds(build.job, SUMMARY_LOOKUP_LIMIT)) {
@@ -260,10 +271,13 @@ class LogEditorPanel(
                 } catch (e: Exception) {
                     null
                 }
-                withContext(Dispatchers.EDT) { if (!disposed && found != null) { summary = found; updateHeader() } }
+                withContext(Dispatchers.EDT) {
+                    fetchingSummary = false
+                    if (!disposed && found != null) { summary = BuildProgress.newer(summary, found); updateHeader() }
+                }
             }
         }
-        return summary
+        return known?.let { if (session.state == LogState.LIVE) BuildProgress.streaming(it) else it }
     }
 
     private fun updateHeader() {
@@ -461,6 +475,7 @@ class LogEditorPanel(
         const val MAX_SOURCE_LINKS = 2_000
         const val MAX_RESOLVED_PATHS = 300
         private const val SUMMARY_LOOKUP_LIMIT = 50
+        private const val SUMMARY_RECHECK_MS = 15_000L
         private val ERROR_GUTTER = LineMarkerRenderer { _, g, r ->
             g.color = RowColors.failure
             g.fillRect(r.x, r.y, JBUI.scale(3), r.height)

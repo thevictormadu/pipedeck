@@ -4,6 +4,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 `<change-notes>` in `plugin.xml`.
 
 ## Unreleased
+- **One build status everywhere:** the job row, the "why is it stuck" notice and the build log header now agree with the build history. A build log that is streaming live never shows Pending, and a log header no longer stays on Running after the build has finished when a newer build has started meanwhile.
 - **Fresher job details while builds run:** for pipelines with a running or pending build, the job list (paused jobs, inputs, next build) is read again at most once a minute instead of only when the pipeline changes.
 - **Running builds shown as Pending:** a build that had started could still show Pending in the job row ("unknown" time), the build log header and the "why is it stuck" notice, because the cached job list still had the build as queued. The newest known state now wins.
 - **Follow Output:** following no longer switches off on its own in long logs (for example at the 10,000-line limit, when older lines are dropped, or with soft wraps). It now stops only when you scroll up yourself (mouse wheel, scrollbar, keys, Find), and turns back on when you scroll to the end.

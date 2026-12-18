@@ -373,7 +373,7 @@ class PipelineDetailPanel(
 
     private fun describeJob(r: JobRow): RowContent {
         r.header?.let { return RowContent(it, it, header = it) }
-        val j = r.job!!
+        val j = current(r.job!!)
         val latest = j.latest
         val status = latest?.status ?: BuildStatus.UNKNOWN
         val now = Instant.now()
@@ -499,6 +499,7 @@ class PipelineDetailPanel(
 
     private fun applyHistory(builds: List<BuildSummary>, warning: String?, keepSelection: Boolean) {
         history = builds
+        jobsList.repaint(); updateStuck()
         loadCommits(builds)
         historyMessage.text = warning ?: ""
         historyMessage.isVisible = historyMessage.text.isNotEmpty()
@@ -585,10 +586,13 @@ class PipelineDetailPanel(
 
     // ---- why is it stuck (decision 84) ---------------------------------------------------------------------
 
+    /** The selected job as of the freshest source: its history can be newer than the pipeline snapshot (decision 98). */
+    private fun current(j: JobSnapshot): JobSnapshot = if (j.key == selectedJob) BuildProgress.reconcile(j, history) else j
+
     private fun updateStuck() {
         val view = service.view(key)
         val job = selectedJob?.let { k -> view?.snapshot?.jobs?.firstOrNull { it.key == k } }
-        val findings = if (view == null || job == null) emptyList() else StuckExplainer.explain(view.snapshot.paused, job, resources.resources)
+        val findings = if (view == null || job == null) emptyList() else StuckExplainer.explain(view.snapshot.paused, current(job), resources.resources)
         if (findings == stuckShown) return
         stuckShown = findings
         stuckNotice.removeAll()

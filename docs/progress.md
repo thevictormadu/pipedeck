@@ -100,3 +100,4 @@ Flicker fix: pending build no longer reloads history every refresh (`historyIsBe
 Follow Output fix (decision 96): stop only on real user input, not on head trimming at the line cap. 261 tests, verifyPlugin compatible on all 5 IDEs.
 Fix: started builds no longer shown as Pending from the cached job list. 262 tests, verifyPlugin compatible on all 5 IDEs.
 Busy pipelines re-read job lists every minute (decision 97). 263 tests, verifyPlugin compatible on all 5 IDEs.
+One build status rule, `BuildProgress` (decision 98). 266 tests, verifyPlugin compatible on all 5 IDEs.
