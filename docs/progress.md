@@ -102,3 +102,4 @@ Fix: started builds no longer shown as Pending from the cached job list. 262 tes
 Busy pipelines re-read job lists every minute (decision 97). 263 tests, verifyPlugin compatible on all 5 IDEs.
 One build status rule, `BuildProgress` (decision 98). 266 tests, verifyPlugin compatible on all 5 IDEs.
 Pods tab (decision 99). 270 tests, verifyPlugin compatible on all 5 IDEs.
+Details column refinements (decision 100). 270 tests, verifyPlugin compatible on all 5 IDEs.

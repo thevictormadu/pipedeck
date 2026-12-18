@@ -189,28 +189,30 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             dev.pipedeck.infrastructure.kube.KubeFailure(dev.pipedeck.infrastructure.kube.KubeFailureKind.FORBIDDEN, "pods is forbidden")))
         val gone = dev.pipedeck.application.workload.WorkloadSnapshot(b, now, failure =
             dev.pipedeck.infrastructure.kube.KubeFailure(dev.pipedeck.infrastructure.kube.KubeFailureKind.AUTH, "Not signed in", "kubelogin get-token"))
-        val actions = dev.pipedeck.ui.details.WorkloadCard.Actions({}, {}, {}, {})
-        val collapsed = dev.pipedeck.ui.details.WorkloadCard.Actions({}, {}, {}, {}, expanded = false)
+        val actions = dev.pipedeck.ui.details.WorkloadCard.Actions({}, {}, {}, podsTable = {})
         val panel = javax.swing.JPanel(com.intellij.ui.components.panels.VerticalLayout(0))
         listOf(ready to dev.pipedeck.domain.model.BuildStatus.SUCCEEDED, rolling to dev.pipedeck.domain.model.BuildStatus.RUNNING,
             degraded to dev.pipedeck.domain.model.BuildStatus.SUCCEEDED, forbidden to null, gone to null).forEach { (snap, ci) ->
-            panel.add(dev.pipedeck.ui.details.WorkloadCard.build(b, snap, false, ci, true, now.plusSeconds(20), actions))
+            panel.add(dev.pipedeck.ui.details.WorkloadCard.build(b, snap, false, ci, now.plusSeconds(20), actions))
             panel.add(javax.swing.Box.createVerticalStrut(12))
         }
         for (width in listOf(320, 900)) paint(panel, width, "workloads", 1800)
-        // Collapsed cards (the default): header, summary line and warnings only.
-        val folded = javax.swing.JPanel(com.intellij.ui.components.panels.VerticalLayout(0))
-        listOf(ready to dev.pipedeck.domain.model.BuildStatus.FAILED, degraded to dev.pipedeck.domain.model.BuildStatus.SUCCEEDED).forEach { (snap, ci) ->
-            folded.add(dev.pipedeck.ui.details.WorkloadCard.build(b, snap, false, ci, true, now.plusSeconds(20), collapsed))
-        }
         fun texts(c: java.awt.Container): List<java.awt.Component> = c.components.flatMap { listOf(it) + ((it as? java.awt.Container)?.let(::texts) ?: emptyList()) }
-        assertTrue(texts(folded).filterIsInstance<com.intellij.ui.components.ActionLink>().none { it.text.startsWith("Pods") })
-        paint(folded, 900, "workloads-collapsed", 400)
+        assertEquals(listOf("All Logs", "Pods Table", "Events"), texts(panel.getComponent(0) as java.awt.Container)
+            .filterIsInstance<com.intellij.ui.components.ActionLink>().map { it.text }.take(3))
+
+        // Many pods: problems first, at most MAX_PODS, the rest behind "Open Pods Table".
+        val many = degraded.copy(pods = (1..9).map { pod("web-7-$it") } + pod("web-7-x", true, c(ready = false, reason = "CrashLoopBackOff", restarts = 3)))
+        val big = dev.pipedeck.ui.details.WorkloadCard.build(b, many, false, null, now, actions)
+        assertEquals("web-7-x", dev.pipedeck.ui.details.WorkloadCard.shownPods(many.pods!!).first().name)
+        assertEquals(dev.pipedeck.ui.details.WorkloadCard.MAX_PODS, dev.pipedeck.ui.details.WorkloadCard.shownPods(many.pods!!).size)
+        assertTrue(texts(big).filterIsInstance<com.intellij.ui.components.ActionLink>().any { it.text == "Open Pods Table" })
+        paint(big, 600, "workload-many-pods", 700)
 
         // Clicking the card's icon buttons and a pod's "Logs" link anchors popups on a component (regression: ClassCastException).
         val anchors = mutableListOf<java.awt.Component>()
-        val clicking = dev.pipedeck.ui.details.WorkloadCard.Actions({}, { anchors += it }, {}, {}, { _, c -> anchors += c })
-        val card = dev.pipedeck.ui.details.WorkloadCard.build(b, ready, true, null, true, now, clicking)
+        val clicking = dev.pipedeck.ui.details.WorkloadCard.Actions({}, { anchors += it }, {}, { _, c -> anchors += c })
+        val card = dev.pipedeck.ui.details.WorkloadCard.build(b, ready, true, null, now, clicking)
         fun all(c: java.awt.Container): List<java.awt.Component> = c.components.flatMap { listOf(it) + ((it as? java.awt.Container)?.let(::all) ?: emptyList()) }
         val buttons = all(card).filterIsInstance<com.intellij.ui.InplaceButton>()
         assertTrue(buttons.isNotEmpty())

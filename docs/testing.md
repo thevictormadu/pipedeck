@@ -251,7 +251,7 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 ## Collapsible cards and all-pods logs (decision 73)
 - `KubectlTest`: selector logs allowed only with `-c` and `--tail`; `--prefix`/`--max-log-requests` only in selector mode; selector with `--previous` refused.
 - `LogTest`: pod prefix is skipped before JSON parsing.
-- Smoke: `workloads-collapsed-900.png` shows header, summary and warning only.
+- Smoke: `workloads-collapsed-900.png` shows header, summary and warning only (removed with decision 100; the details column is always open).
 - Manual: chevron/title toggles; notes icon opens "NAME · all pods" with lines from every pod; Reconnect re-reads pods.
 
 179 unit tests.
@@ -337,3 +337,6 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 
 ## Pods tab (decision 99)
 - `PodTableTest`: problems first, old ReplicaSet after current, unhealthy-only filter; status, ready, short image, latest termination; Helm tests: gone rows last and not duplicated, exit with reason, Passed. `NavigationSmokeTest.testPodsTabRenders`: row order and PNGs `pods-520/1200`, `pods-tests-900` (headless renders table headers black). Manual: open "Table" on a Deployment, sort by Restarts, tick Unhealthy only, double-click a pod for logs, right-click for Previous Logs/Events/Terminal. 270 tests.
+
+## Details column (decision 100)
+- `NavigationSmokeTest.testWorkloadCardsRender`: action bar order (All Logs, Pods Table, Events); 10 pods with one crashing: the crashing pod first, `MAX_PODS` shown, "Open Pods Table" link; PNGs `workloads-320/900`, `workload-many-pods-600` (at 320 px the pod names stay readable and a long status ends in "…"). Manual: in a narrow details column hover a truncated status for the full text; click Open Pods Table. 270 tests.

@@ -37,7 +37,6 @@ internal object WorkloadCard {
     class Actions(
         val refresh: () -> Unit,
         val more: (Component) -> Unit,
-        val togglePods: () -> Unit,
         val copy: (String) -> Unit,
         /** Click on a pod row: offer its logs and events. */
         val pod: (PodInfo, Component) -> Unit = { _, _ -> },
@@ -47,9 +46,6 @@ internal object WorkloadCard {
         val toggleWatched: () -> Unit = {},
         /** Open a referenced ConfigMap in a read-only editor tab. */
         val configMap: (ConfigMapRef) -> Unit = {},
-        /** Collapsed cards show only the header, the summary line and warnings. */
-        val expanded: Boolean = true,
-        val toggleExpanded: () -> Unit = {},
         /** Merged live logs of every pod's main container. */
         val allLogs: () -> Unit = {},
         /** The pods editor tab of this Deployment (decision 99). */
@@ -61,8 +57,6 @@ internal object WorkloadCard {
         val place: String? = null,
         /** False when the section header already names every workload (they all share one name). */
         val showName: Boolean = true,
-        /** False in the RUNTIME details column: always open, no chevron. */
-        val collapsible: Boolean = true,
     )
 
     val TERMINAL_ICON: Icon get() = AllIcons.Nodes.Console
@@ -72,7 +66,6 @@ internal object WorkloadCard {
         snapshot: WorkloadSnapshot?,
         loading: Boolean,
         ci: BuildStatus?,
-        podsExpanded: Boolean,
         now: Instant,
         actions: Actions,
     ): JComponent {
@@ -82,25 +75,33 @@ internal object WorkloadCard {
             border = JBUI.Borders.empty(6, 0, 4, 0)
         }
         card.add(header(binding, snapshot, loading, now, actions))
-        // Everything under the header lines up with the pill, after the chevron.
-        val body = JPanel(VerticalLayout(0)).apply { isOpaque = false; alignmentX = 0f; border = JBUI.Borders.emptyLeft(CHEVRON_INDENT) }
+        val body = JPanel(VerticalLayout(0)).apply { isOpaque = false; alignmentX = 0f }
         card.add(body)
         val d = snapshot?.deployment
         val status = snapshot?.let { WorkloadRules.summary(it) } ?: if (loading) "Reading status…" else "Not observed yet"
-        if (!actions.expanded) {
-            body.add(muted(listOfNotNull(status, d?.revision?.let { "revision $it" }, actions.place, binding.job?.let { "job $it" }).joinToString("  ·  ")))
-            if (snapshot != null) notices(snapshot, ci, actions, collapsed = true).forEach { body.add(it) }
-            return card
-        }
         body.add(facts(binding, snapshot, status, actions))
-        if (snapshot != null) notices(snapshot, ci, actions, collapsed = false).forEach { body.add(it) }
+        body.add(actionBar(actions))
+        if (snapshot != null) notices(snapshot, ci, actions).forEach { body.add(it) }
         if (snapshot?.pods != null) pods(snapshot, now, actions).forEach { body.add(it) }
         if (d != null) sections(snapshot, now, actions).forEach { body.add(it) }
         return card
     }
 
-    /** Left inset of the lines under the header, so they align with the pill after the chevron. */
-    private val CHEVRON_INDENT get() = JBUI.scale(22)
+    /** At most this many pods in the details column; the rest are in the pods tab. */
+    const val MAX_PODS = 6
+
+    /** Labelled actions for the whole Deployment, under its facts. */
+    private fun actionBar(actions: Actions): JComponent {
+        fun link(text: String, icon: Icon, tip: String, run: () -> Unit) = ActionLink(text) { run() }.apply {
+            font = smallFont(); setIcon(icon, false); toolTipText = tip
+        }
+        return flow(*listOfNotNull(
+            link("All Logs", PipelineDetailPanel.LOGS_ICON, "Logs of all pods (main container, live, prefixed by pod)") { actions.allLogs() },
+            actions.podsTable?.let { open -> link("Pods Table", AllIcons.Nodes.DataTables, "Every pod in an editor tab: status, restarts, node, image, last termination") { open() } },
+            link("Events", AllIcons.Vcs.History, "Recent events for the Deployment, its ReplicaSets and pods (opens in the editor)") { actions.events() },
+            actions.terminal?.let { t -> link("Terminal", TERMINAL_ICON, "Open a Terminal tab with kubectl for this Deployment typed in (you press Enter)") { t() } },
+        ).toTypedArray()).apply { border = JBUI.Borders.empty(2, 0, 2, 0) }
+    }
 
     fun badge(h: WorkloadHealth): Badge = when (h) {
         WorkloadHealth.READY -> Badge(h.label, StatusUi.icon(BuildStatus.SUCCEEDED), RowColors.success)
@@ -113,19 +114,12 @@ internal object WorkloadCard {
     private fun header(b: WorkloadBinding, s: WorkloadSnapshot?, loading: Boolean, now: Instant, actions: Actions): JPanel {
         val health = s?.health ?: WorkloadHealth.UNKNOWN
         val pill = BadgeComponent().apply { update(badge(health), false, false) }
-        val chevron = icon(if (actions.expanded) AllIcons.General.ArrowDown else AllIcons.General.ArrowRight,
-            if (actions.expanded) "Collapse" else "Expand") { actions.toggleExpanded() }
         val auto = b.provenance == WorkloadBinding.PROVENANCE_AUTO
         val name = title(b.environment, b.name.takeIf { actions.showName }, "auto".takeIf { auto },
             if (auto) "Linked automatically: a Deployment with exactly this pipeline's name in one of your namespaces. Remove it from the ⋮ menu if it is wrong." else null)
         val west = JPanel(BorderLayout(JBUI.scale(6), 0)).apply {
-            isOpaque = false; add(if (actions.collapsible) flow(chevron, pill) else flow(pill), BorderLayout.WEST); add(name, BorderLayout.CENTER)
+            isOpaque = false; add(flow(pill), BorderLayout.WEST); add(name, BorderLayout.CENTER)
         }
-        // The whole title (not just the chevron) toggles, like a tree node.
-        val toggle = object : java.awt.event.MouseAdapter() {
-            override fun mouseClicked(e: java.awt.event.MouseEvent) { if (e.button == java.awt.event.MouseEvent.BUTTON1) actions.toggleExpanded() }
-        }
-        if (actions.collapsible) for (c in listOf(west, pill, name) + name.components) { c.addMouseListener(toggle); c.cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR) }
         val observed = when {
             loading -> JBLabel(AnimatedIcon.Default.INSTANCE).apply { toolTipText = "Reading from the cluster…" }
             s != null -> JBLabel(StatusUi.relative(s.observedAt, now)).apply {
@@ -138,8 +132,6 @@ internal object WorkloadCard {
             observed,
             icon(if (actions.watched) StatusUi.bellFilled else StatusUi.bell,
                 if (actions.watched) "Health notifications on: click to stop" else "Notify me when this workload's health changes (reads it every minute)") { actions.toggleWatched() },
-            icon(PipelineDetailPanel.LOGS_ICON, "Logs of all pods (main container, live, prefixed by pod)") { actions.allLogs() },
-            actions.terminal?.let { t -> icon(TERMINAL_ICON, "Open a Terminal tab with kubectl for this Deployment typed in (you press Enter)") { t() } },
             icon(AllIcons.Actions.Refresh, "Refresh now (read-only)") { actions.refresh() },
             icon(AllIcons.Actions.More, "More actions") { actions.more(it) },
         ).toTypedArray())
@@ -183,7 +175,7 @@ internal object WorkloadCard {
     private fun value(text: String, color: java.awt.Color? = null, tooltip: String? = null) =
         MiddleText(text, font = smallFont(), color = color ?: UIUtil.getLabelForeground()).apply { tooltip?.let { toolTipText = it } }
 
-    private fun notices(s: WorkloadSnapshot, ci: BuildStatus?, actions: Actions, collapsed: Boolean): List<JComponent> {
+    private fun notices(s: WorkloadSnapshot, ci: BuildStatus?, actions: Actions): List<JComponent> {
         val out = mutableListOf<JComponent>()
         s.failure?.let { out += failure(it, null, actions, error = true) }
         if (s.recreated) out += notice(AllIcons.General.Warning,
@@ -211,30 +203,17 @@ internal object WorkloadCard {
 
     /** PODS: an aligned grid (name shortened in the middle, ready, status, restarts, age, actions). */
     private fun pods(s: WorkloadSnapshot, now: Instant, actions: Actions): List<JComponent> {
-        val pods = s.pods.orEmpty()
-        val current = pods.count { it.current }
-        val old = pods.size - current
-        val events = ActionLink("Events") { actions.events() }.apply {
-            font = smallFont(); toolTipText = "Recent events for the Deployment, its ReplicaSets and pods (opens in the editor)"
-        }
-        val title = JPanel(BorderLayout()).apply {
-            isOpaque = false; alignmentX = 0f
-            add(sectionTitle("PODS  ·  $current current" + (if (old > 0) ", $old old" else ""), "Pods of this Deployment; click a name for logs and events"), BorderLayout.WEST)
-            val links = JPanel(com.intellij.ui.components.panels.HorizontalLayout(JBUI.scale(10))).apply {
-                isOpaque = false
-                actions.podsTable?.let { open ->
-                    add(ActionLink("Table") { open() }.apply { font = smallFont(); toolTipText = "Open every pod in an editor tab: status, restarts, node, image, last termination" })
-                }
-                add(events)
-            }
-            add(JPanel(BorderLayout()).apply { isOpaque = false; border = JBUI.Borders.emptyTop(8); add(links, BorderLayout.EAST) }, BorderLayout.EAST)
-        }
-        if (pods.isEmpty()) return listOf(title, muted("No pods."))
-        val grid = JPanel(dev.pipedeck.ui.common.ColumnsLayout(6, flexible = 0, right = setOf(1, 3))).apply { isOpaque = false; alignmentX = 0f; border = JBUI.Borders.emptyTop(2) }
+        val all = s.pods.orEmpty()
+        val current = all.count { it.current }
+        val old = all.size - current
+        val title = sectionTitle("PODS  ·  $current current" + (if (old > 0) ", $old old" else ""), "Pods of this Deployment, problems first; click a name for logs and events")
+        if (all.isEmpty()) return listOf(title, muted("No pods."))
+        val pods = shownPods(all)
+        val grid = JPanel(dev.pipedeck.ui.common.ColumnsLayout(5, flexible = 0, right = setOf(1), secondary = 2, flexibleMin = 100)).apply { isOpaque = false; alignmentX = 0f; border = JBUI.Borders.emptyTop(2) }
         val hint = UIUtil.getContextHelpForeground()
         val hand = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
         fun small(t: String, color: java.awt.Color = hint) = JBLabel(t).apply { font = smallFont(); foreground = color }
-        listOf("Pod", "Ready", "Status", "Restarts", "Age", "").forEach { h -> grid.add(small(h).apply { font = font.deriveFont(java.awt.Font.BOLD) }) }
+        listOf("Pod", "Ready", "Status", "Age", "").forEach { h -> grid.add(small(h).apply { font = font.deriveFont(java.awt.Font.BOLD) }) }
         pods.forEach { p ->
             val total = p.app.size
             val icon = when {
@@ -257,18 +236,29 @@ internal object WorkloadCard {
                 toolTipText = "Logs, previous logs and events for ${p.name}"
                 accessibleContext.accessibleName = "Logs and events for pod ${p.name}"
             }
-            val reason = (p.reason ?: p.phase) + if (!p.current) " · old" else ""
+            val reason = (p.reason ?: p.phase) + (if (p.restarts > 0) " · ${p.restarts} restart${if (p.restarts == 1) "" else "s"}" else "") + if (!p.current) " · old" else ""
             grid.add(name)
             grid.add(small("${p.readyCount}/$total", UIUtil.getLabelForeground()))
-            grid.add(small(reason, if (p.problem) RowColors.failure else hint))
-            grid.add(small(if (p.restarts > 0) "${p.restarts}" else "–", if (p.restarts > 0) UIUtil.getLabelForeground() else hint))
+            grid.add(small(reason, if (p.problem) RowColors.failure else hint).apply { toolTipText = reason })
             grid.add(small(WorkloadRules.age(p.created, now)))
             grid.add(flow(*listOfNotNull<JComponent>(logs, actions.podTerminal?.let { t ->
                 icon(TERMINAL_ICON, "Open a Terminal tab with a shell command for ${p.name} typed in (kubectl exec; you press Enter)") { t(p) }
             }).toTypedArray()))
         }
-        return listOf(title, grid)
+        val hidden = all.size - pods.size
+        if (hidden <= 0) return listOf(title, grid)
+        val rest = all.filter { it !in pods }
+        val more = flow(*listOfNotNull<JComponent>(
+            JBLabel("$hidden more" + if (rest.none(PodTable::unhealthy)) ", all healthy" else "").apply {
+                font = smallFont(); foreground = UIUtil.getContextHelpForeground()
+            },
+            actions.podsTable?.let { open -> ActionLink("Open Pods Table") { open() }.apply { font = smallFont() } },
+        ).toTypedArray()).apply { border = JBUI.Borders.emptyTop(2) }
+        return listOf(title, grid, more)
     }
+
+    /** Problems first, current before old, then name (as in the pods tab), at most [MAX_PODS]. */
+    internal fun shownPods(pods: List<PodInfo>): List<PodInfo> = PodTable.rows(pods).map { it.pod }.take(MAX_PODS)
 
     private fun podTooltip(p: PodInfo, now: Instant): String = buildString {
         append("<html><b>${esc(p.name)}</b><br>")

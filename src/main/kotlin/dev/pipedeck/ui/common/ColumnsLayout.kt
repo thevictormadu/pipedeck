@@ -10,6 +10,7 @@ import java.awt.LayoutManager
  * A small table layout: components are added row by row, [columns] per row. Every column is as wide as its widest
  * cell, except column [flexible], which takes what is left (up to its widest cell) and so shrinks first. Columns
  * listed in [right] are right-aligned. Columns stay packed to the left instead of spreading over a wide pane.
+ * With [secondary] set, the flexible column shrinks only down to [flexibleMin]; then the secondary column shrinks too.
  */
 class ColumnsLayout(
     private val columns: Int,
@@ -17,6 +18,8 @@ class ColumnsLayout(
     private val right: Set<Int> = emptySet(),
     private val hgap: Int = 10,
     private val vgap: Int = 2,
+    private val secondary: Int? = null,
+    private val flexibleMin: Int = 40,
 ) : LayoutManager {
     override fun addLayoutComponent(name: String?, comp: Component) {}
     override fun removeLayoutComponent(comp: Component) {}
@@ -50,7 +53,11 @@ class ColumnsLayout(
         val w = widths(parent)
         val gap = JBUI.scale(hgap)
         val fixed = w.sum() - w[flexible] + gap * (columns - 1)
-        w[flexible] = (parent.width - i.left - i.right - fixed).coerceIn(JBUI.scale(40).coerceAtMost(w[flexible]), w[flexible])
+        val room = parent.width - i.left - i.right - fixed
+        w[flexible] = room.coerceIn(JBUI.scale(if (secondary == null) 40 else flexibleMin).coerceAtMost(w[flexible]), w[flexible])
+        if (secondary != null && room < w[flexible]) {
+            w[secondary] = (w[secondary] - (w[flexible] - room)).coerceIn(JBUI.scale(40).coerceAtMost(w[secondary]), w[secondary])
+        }
         var y = i.top
         for (row in cells(parent)) {
             val h = height(row)

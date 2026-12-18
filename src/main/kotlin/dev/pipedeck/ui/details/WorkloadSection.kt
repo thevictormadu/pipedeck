@@ -52,7 +52,6 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
     private var allSuggestions = false
     private var ticks = 0
     /** Pod lists the user toggled; otherwise pods are open unless the workload is Ready. */
-    private val podsToggled = HashMap<String, Boolean>()
 
     /** The kubectl context and a name every link shares, shown once here. */
     private val contextLabel = JBLabel().apply { font = smallFont(); foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.emptyLeft(8) }
@@ -78,7 +77,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         }
         override fun detailKey(link: WorkloadBinding, member: RuntimeNav.Member): Any? = when (member) {
             is RuntimeNav.Deployment -> listOf(member.snapshot?.copy(observedAt = Instant.EPOCH), service.workloads.loading(link.id), ci(member.binding),
-                podsToggled[member.binding.id], service.isWorkloadWatched(link.id), sharedName, sharedContext)
+                service.isWorkloadWatched(link.id), sharedName, sharedContext)
             is RuntimeNav.Tests -> listOf(member, service.workloads.release(link.id)?.goneTests)
             is RuntimeNav.Stubs -> null
         }
@@ -160,7 +159,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         // Listing Deployments for suggestions runs kubectl, so only while the tab is visible.
         val suggestions = if (component.isShowing) service.workloadSuggestions(key) else null
         bindings.forEach { b -> if (content(b) == null && component.isShowing) service.requestWorkload(b) }
-        val state = bindings.map { b -> Triple(b, content(b), service.workloads.loading(b.id)) } to ciKey(bindings) to podsToggled.toMap() to suggestions
+        val state = bindings.map { b -> Triple(b, content(b), service.workloads.loading(b.id)) } to ciKey(bindings) to suggestions
         if (state == shown && !forceDetail) return
         shown = state
         sharedContext = bindings.map { it.context }.distinct().singleOrNull()
@@ -193,25 +192,21 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
 
     /** Details column for a Deployment: its card, always open. */
     private fun deploymentCard(b: WorkloadBinding, link: WorkloadBinding, snap: dev.pipedeck.application.workload.WorkloadSnapshot?, now: Instant): javax.swing.JComponent {
-        val expanded = podsToggled[b.id] ?: (snap?.health != WorkloadHealth.READY)
-        return WorkloadCard.build(b, snap, service.workloads.loading(link.id), ci(b), expanded, now, WorkloadCard.Actions(
+        return WorkloadCard.build(b, snap, service.workloads.loading(link.id), ci(b), now, WorkloadCard.Actions(
             refresh = { service.requestWorkload(link, force = true) },
             more = { c -> menu(b, c, link) },
-            togglePods = { podsToggled[b.id] = !expanded; refresh() },
             copy = { CopyPasteManager.getInstance().setContents(StringSelection(it)) },
             pod = { p, c -> podMenu(b, p, c) },
             events = { KubeEditorOpener.openEvents(project, EventScope.Deployment(b), key) },
             watched = service.isWorkloadWatched(link.id),
             toggleWatched = { service.setWorkloadWatched(link, !service.isWorkloadWatched(link.id)); shown = null; refresh() },
             configMap = { ref -> dev.pipedeck.ui.editor.KubeConfigMapOpener.open(project, b, ref.name, ref.usages, ref.secret) },
-            expanded = true,
             allLogs = { allLogs(b) },
             podsTable = { podsTable(link, b) },
             terminal = if (KubeTerminal.available()) ({ deploymentTerminal(b) }) else null,
             podTerminal = if (KubeTerminal.available()) ({ p -> podTerminal(b, p, mainContainer(b, p)) }) else null,
             place = if (link.isRelease) null else place(b),
             showName = link.isRelease || sharedName == null,
-            collapsible = false,
         ))
     }
 
