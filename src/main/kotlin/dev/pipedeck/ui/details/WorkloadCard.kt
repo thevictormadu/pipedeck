@@ -56,6 +56,8 @@ internal object WorkloadCard {
         val podTerminal: ((PodInfo) -> Unit)? = null,
         /** Where it runs, as shown under the title; null when the section already says it (e.g. inside a release). */
         val place: String? = null,
+        /** False when the section header already names every workload (they all share one name). */
+        val showName: Boolean = true,
     )
 
     val TERMINAL_ICON: Icon get() = AllIcons.Nodes.Console
@@ -112,20 +114,19 @@ internal object WorkloadCard {
         val pill = BadgeComponent().apply { update(badge(health), false, false) }
         val chevron = icon(if (actions.expanded) AllIcons.General.ArrowDown else AllIcons.General.ArrowRight,
             if (actions.expanded) "Collapse" else "Expand") { actions.toggleExpanded() }
-        val auto = if (b.provenance == WorkloadBinding.PROVENANCE_AUTO) "&nbsp;&nbsp;<font color='${com.intellij.ui.ColorUtil.toHtmlColor(UIUtil.getContextHelpForeground())}'>auto</font>" else ""
-        val name = JBLabel("<html><b>${esc(b.environment)}</b>&nbsp;&nbsp;${esc(b.name)}$auto</html>").apply {
-            if (auto.isNotEmpty()) toolTipText = "Linked automatically: a Deployment with exactly this pipeline's name in one of your namespaces. Remove it from the ⋮ menu if it is wrong."
-        }
-        val west = flow(chevron, pill, name)
+        val auto = b.provenance == WorkloadBinding.PROVENANCE_AUTO
+        val name = title(b.environment, b.name.takeIf { actions.showName }, "auto".takeIf { auto },
+            if (auto) "Linked automatically: a Deployment with exactly this pipeline's name in one of your namespaces. Remove it from the ⋮ menu if it is wrong." else null)
+        val west = JPanel(BorderLayout(JBUI.scale(6), 0)).apply { isOpaque = false; add(flow(chevron, pill), BorderLayout.WEST); add(name, BorderLayout.CENTER) }
         // The whole title (not just the chevron) toggles, like a tree node.
         val toggle = object : java.awt.event.MouseAdapter() {
             override fun mouseClicked(e: java.awt.event.MouseEvent) { if (e.button == java.awt.event.MouseEvent.BUTTON1) actions.toggleExpanded() }
         }
-        for (c in listOf(west, pill, name)) { c.addMouseListener(toggle); c.cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR) }
+        for (c in listOf(west, pill, name) + name.components) { c.addMouseListener(toggle); c.cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR) }
         val observed = when {
             loading -> JBLabel(AnimatedIcon.Default.INSTANCE).apply { toolTipText = "Reading from the cluster…" }
             s != null -> JBLabel(StatusUi.relative(s.observedAt, now)).apply {
-                font = smallFont(); foreground = UIUtil.getContextHelpForeground()
+                font = smallFont(); foreground = UIUtil.getContextHelpForeground(); putClientProperty(OBSERVED, b.id)
                 toolTipText = "Observed ${StatusUi.absolute(s.observedAt)} (read-only kubectl get)"
             }
             else -> null
@@ -392,6 +393,26 @@ internal object WorkloadCard {
         lateinit var button: com.intellij.ui.InplaceButton
         button = com.intellij.ui.InplaceButton(com.intellij.openapi.ui.popup.IconButton(tooltip, i)) { run(button) }
         return button
+    }
+
+    /** Client property on "observed … ago" labels: the binding id, so the section can update the age in place. */
+    internal const val OBSERVED = "pipedeck.workload.observed"
+
+    /**
+     * Header title: bold [environment], then [name] (shortened with … when the card is narrow, full text on hover),
+     * then a muted [suffix] such as "auto" or "Helm release".
+     */
+    internal fun title(environment: String, name: String?, suffix: String?, suffixTooltip: String?): JComponent {
+        val box = JPanel().apply { layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.X_AXIS); isOpaque = false; alignmentX = 0f }
+        fun shrinking(l: JBLabel) = l.apply { minimumSize = java.awt.Dimension(0, preferredSize.height); maximumSize = preferredSize }
+        box.add(shrinking(JBLabel(environment).apply { font = font.deriveFont(java.awt.Font.BOLD); toolTipText = environment }))
+        if (name != null) { box.add(javax.swing.Box.createHorizontalStrut(JBUI.scale(8))); box.add(shrinking(JBLabel(name).apply { toolTipText = name })) }
+        if (suffix != null) {
+            box.add(javax.swing.Box.createHorizontalStrut(JBUI.scale(8)))
+            box.add(JBLabel(suffix).apply { foreground = UIUtil.getContextHelpForeground(); toolTipText = suffixTooltip; minimumSize = preferredSize; maximumSize = preferredSize })
+        }
+        box.add(javax.swing.Box.createHorizontalGlue())
+        return box
     }
 
     internal fun flow(vararg parts: Component) = JPanel(HorizontalLayout(JBUI.scale(6))).apply {

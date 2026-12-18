@@ -39,6 +39,7 @@ internal object ReleaseCard {
         val testLogs: (PodInfo) -> Unit,
         val testEvents: (PodInfo) -> Unit,
         val place: String? = null,
+        val showName: Boolean = true,
     )
 
     fun build(b: WorkloadBinding, s: ReleaseSnapshot?, loading: Boolean, now: Instant, actions: Actions): JComponent {
@@ -79,17 +80,16 @@ internal object ReleaseCard {
         val pill = BadgeComponent().apply { update(WorkloadCard.badge(s?.health ?: WorkloadHealth.UNKNOWN), false, false) }
         val chevron = WorkloadCard.icon(if (actions.expanded) AllIcons.General.ArrowDown else AllIcons.General.ArrowRight,
             if (actions.expanded) "Collapse" else "Expand") { actions.toggleExpanded() }
-        val hint = com.intellij.ui.ColorUtil.toHtmlColor(UIUtil.getContextHelpForeground())
-        val name = JBLabel("<html><b>${WorkloadCard.esc(b.environment)}</b>&nbsp;&nbsp;${WorkloadCard.esc(b.name)}&nbsp;&nbsp;<font color='$hint'>Helm release</font></html>")
-        val west = WorkloadCard.flow(chevron, pill, name)
+        val name = WorkloadCard.title(b.environment, b.name.takeIf { actions.showName }, "Helm release", "Links everything labelled ${b.releaseSelector}")
+        val west = JPanel(BorderLayout(JBUI.scale(6), 0)).apply { isOpaque = false; add(WorkloadCard.flow(chevron, pill), BorderLayout.WEST); add(name, BorderLayout.CENTER) }
         val toggle = object : java.awt.event.MouseAdapter() {
             override fun mouseClicked(e: java.awt.event.MouseEvent) { if (e.button == java.awt.event.MouseEvent.BUTTON1) actions.toggleExpanded() }
         }
-        for (c in listOf(west, pill, name)) { c.addMouseListener(toggle); c.cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR) }
+        for (c in listOf(west, pill, name) + name.components) { c.addMouseListener(toggle); c.cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR) }
         val observed = when {
             loading -> JBLabel(AnimatedIcon.Default.INSTANCE).apply { toolTipText = "Reading from the cluster…" }
             s != null -> JBLabel(StatusUi.relative(s.observedAt, now)).apply {
-                font = smallFont(); foreground = UIUtil.getContextHelpForeground()
+                font = smallFont(); foreground = UIUtil.getContextHelpForeground(); putClientProperty(WorkloadCard.OBSERVED, b.id)
                 toolTipText = "Observed ${StatusUi.absolute(s.observedAt)} (read-only kubectl get)"
             }
             else -> null

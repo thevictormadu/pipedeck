@@ -58,6 +58,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
     /** The kubectl context, shown once here when every link uses the same one. */
     private val contextLabel = JBLabel().apply { font = smallFont(); foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.emptyLeft(8) }
     private var sharedContext: String? = null
+    private var sharedName: String? = null
 
     val component = JPanel(BorderLayout()).apply {
         border = JBUI.Borders.empty(6, 12, 8, 8)
@@ -71,15 +72,53 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         add(rows, BorderLayout.CENTER)
     }
 
-    private fun bindings() = service.workloadBindings(group).sortedWith(compareBy({ it.environment.lowercase() }, { it.name }))
+    /** Problems first (Degraded, Progressing, not read yet), then Ready, then Scaled down; by environment within each. */
+    private fun bindings() = service.workloadBindings(group).sortedWith(compareBy({ healthRank(health(it)) }, { it.environment.lowercase() }, { it.name }))
+
+    private fun health(b: WorkloadBinding): WorkloadHealth? =
+        if (b.isRelease) service.workloads.release(b.id)?.takeIf { it.binding == b }?.health
+        else service.workloads.snapshot(b.id)?.takeIf { it.binding == b }?.health
+
+    private fun healthRank(h: WorkloadHealth?) = when (h) {
+        WorkloadHealth.DEGRADED -> 0
+        WorkloadHealth.PROGRESSING -> 1
+        WorkloadHealth.UNKNOWN, null -> 2
+        WorkloadHealth.READY -> 3
+        WorkloadHealth.SCALED_DOWN -> 4
+    }
+
+    /** Snapshot without its observation time, so a poll that changed nothing does not rebuild the cards. */
+    private fun content(b: WorkloadBinding): Any? =
+        if (b.isRelease) service.workloads.release(b.id)?.let { r -> r.copy(observedAt = Instant.EPOCH, deployments = r.deployments.map { it.copy(observedAt = Instant.EPOCH) }) }
+        else service.workloads.snapshot(b.id)?.copy(observedAt = Instant.EPOCH)
+
+    private fun observedAt(id: String): Instant? {
+        val parent = id.substringBefore('/')
+        val release = service.workloads.release(parent)
+        return when {
+            id != parent -> release?.deployments?.firstOrNull { it.binding.id == id }?.observedAt
+            release != null -> release.observedAt
+            else -> service.workloads.snapshot(id)?.observedAt
+        }
+    }
+
+    /** Updates the "observed … ago" labels in place (no rebuild, so hover, tooltips and menus are undisturbed). */
+    private fun updateAges(c: java.awt.Container, now: Instant) {
+        for (child in c.components) {
+            val id = (child as? JBLabel)?.getClientProperty(WorkloadCard.OBSERVED) as? String
+            if (id != null) observedAt(id)?.let { child.text = StatusUi.relative(it, now) }
+            if (child is java.awt.Container) updateAges(child, now)
+        }
+    }
 
     /** Called by the panel's ticker: polls while visible and monitoring runs, and keeps ages current. */
     fun tick() {
         if (!component.isShowing || !service.kubernetesEnabled) return
         // Paused monitoring stops automatic reads; the card's Refresh still works.
         if (!service.state.monitoringPaused) bindings().forEach { service.requestWorkload(it) }
-        // Rebuild every third tick (15s) so ages stay current without disturbing tooltips and hover.
-        if (++ticks % 3 == 0) { shown = null; refresh() }
+        updateAges(rows, Instant.now())
+        // Pod ages and the like change by the minute: rebuild once a minute, but not while the pointer is over the cards.
+        if (++ticks % 12 == 0 && component.getMousePosition(true) == null) { shown = null; refresh() }
     }
 
     fun refresh() {
@@ -89,16 +128,20 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         val now = Instant.now()
         // Listing Deployments for suggestions runs kubectl, so only while the tab is visible.
         val suggestions = if (component.isShowing) service.workloadSuggestions(key) else null
-        val state = bindings.map { b -> Triple(b, if (b.isRelease) service.workloads.release(b.id) else service.workloads.snapshot(b.id), service.workloads.loading(b.id)) } to ciKey(bindings) to podsToggled.toMap() to expandedCards.toSet() to suggestions
+        val state = bindings.map { b -> Triple(b, content(b), service.workloads.loading(b.id)) } to ciKey(bindings) to podsToggled.toMap() to expandedCards.toSet() to suggestions
         if (state == shown) return
         shown = state
         rows.removeAll()
         if (bindings.isEmpty()) {
-            rows.add(JBLabel("No workloads linked. Link a Helm release or a Deployment to see its runtime status, pod logs and events here.").apply { foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.emptyTop(4) })
+            rows.add(WrappingText.row(null, "No workloads linked. Link the Helm release (or Deployment) this pipeline deploys to see its health, pods, logs, events and Helm tests here, next to the builds. PipeDeck only reads from the cluster (kubectl get).",
+                UIUtil.getLabelFont(), UIUtil.getContextHelpForeground()).apply { border = JBUI.Borders.emptyTop(4) })
         }
         sharedContext = bindings.map { it.context }.distinct().singleOrNull()
-        contextLabel.text = sharedContext?.let { "·  $it" } ?: ""
-        contextLabel.toolTipText = sharedContext?.let { "Kubernetes context of every linked workload" }
+        // Several environments of one service: name it once here and let the cards show only the environment.
+        sharedName = bindings.map { it.name }.distinct().singleOrNull()?.takeIf { bindings.size > 1 }
+        contextLabel.text = listOfNotNull(sharedName, sharedContext).joinToString("  ·  ", prefix = if (sharedName != null || sharedContext != null) "·  " else "")
+        contextLabel.toolTipText = listOfNotNull(sharedName?.let { "Every linked workload is named $it" }, sharedContext?.let { "Kubernetes context of every linked workload: $it" })
+            .joinToString("<br>").ifEmpty { null }?.let { "<html>$it</html>" }
         suggestions?.let { addSuggestions(it, bindings.isEmpty()) }
         // Collapsed cards share rows (up to three columns as width allows); an expanded card takes a whole row.
         val grid = CardGrid()
@@ -138,6 +181,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
             testLogs = { p -> KubeEditorOpener.openLogs(project, b, key, p, mainContainer(b, p), previous = false) },
             testEvents = { p -> KubeEditorOpener.openEvents(project, EventScope.Pod(b, p.name, p.uid), key) },
             place = place(b),
+            showName = sharedName == null,
         ))
     }
 
@@ -160,6 +204,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
             terminal = if (KubeTerminal.available()) ({ deploymentTerminal(b) }) else null,
             podTerminal = if (KubeTerminal.available()) ({ p -> podTerminal(b, p, mainContainer(b, p)) }) else null,
             place = if (link.isRelease) null else place(b),
+            showName = link.isRelease || sharedName == null,
         ))
     }
 

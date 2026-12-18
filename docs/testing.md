@@ -314,3 +314,7 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 
 ## Runtime cards in a grid (decision 93)
 - Manual: link 4+ workloads; a wide detail tab shows 2–3 columns, narrowing it drops to 1; expanding a card moves it to its own full-width row; the shared context shows once beside RUNTIME; links in two contexts show the context on each card.
+- `CardGridTest`: column count by width and card count; an expanded card takes a full row; rows as tall as their tallest card.
+
+## Runtime and events polish (decision 94)
+- Manual: a Degraded workload is listed first; several environments of one service show the name once beside RUNTIME; narrowing a card shortens the name with "…"; hovering a card for over a minute keeps its tooltip; a narrow events editor scrolls sideways.

@@ -47,10 +47,13 @@ import javax.swing.table.TableRowSorter
  * Kubernetes events for a Deployment (with its ReplicaSets and pods) or one pod (PD-065). Read with `get events`
  * and matched by object UID. Refreshed every [REFRESH_MS] while the tab is visible; never a watch.
  */
-class KubeEventsPanel(private val project: Project, private val file: KubeEventsFile, autoLoad: Boolean = true) : Disposable {
+class KubeEventsPanel(private val project: Project, private val file: KubeEventsFile, private val autoLoad: Boolean = true) : Disposable {
     private val service = PipeDeckService.getInstance(project)
     private val model = EventsModel()
-    private val table = JBTable(model)
+    /** Fills the width when there is room; below the columns' minimum it scrolls sideways instead of squashing Message. */
+    private val table = object : JBTable(model) {
+        override fun getScrollableTracksViewportWidth() = (parent?.width ?: 0) >= columnModel.columns.toList().sumOf { it.minWidth }
+    }
     private val sorter = TableRowSorter(model)
     private val warningsOnly = JBCheckBox("Warnings only")
     private val reason = ComboBox<String>()
@@ -74,10 +77,11 @@ class KubeEventsPanel(private val project: Project, private val file: KubeEvents
         table.setShowGrid(false)
         table.autoResizeMode = JTable.AUTO_RESIZE_LAST_COLUMN
         intArrayOf(110, 80, 170, 230, 55).forEachIndexed { i, w ->
-            table.columnModel.getColumn(i).apply { preferredWidth = JBUI.scale(w); width = JBUI.scale(w) }
+            table.columnModel.getColumn(i).apply { preferredWidth = JBUI.scale(w); width = JBUI.scale(w); minWidth = JBUI.scale(w * 2 / 3) }
         }
+        table.columnModel.getColumn(table.columnCount - 1).minWidth = JBUI.scale(240)
         Renderer().let { r -> table.setDefaultRenderer(Any::class.java, r); table.setDefaultRenderer(Integer::class.java, r) }
-        table.emptyText.text = "Loading events…"
+        table.emptyText.text = if (autoLoad) "Loading events…" else "Events not read yet. Click Refresh to read them."
 
         warningsOnly.addActionListener { applyFilter() }
         reason.addActionListener { applyFilter() }
@@ -167,8 +171,10 @@ class KubeEventsPanel(private val project: Project, private val file: KubeEvents
         }
         val good = lastGood
         table.emptyText.text = when {
-            good == null && result?.failure != null -> "Events could not be read."
+            good == null && result?.failure != null -> "Events could not be read. See the message above; Refresh to try again."
+            good == null && loading?.isActive != true && !autoLoad -> "Events not read yet. Click Refresh to read them."
             good == null -> "Loading events…"
+            result?.failure != null && good.events.isEmpty() -> "No events when last read ${StatusUi.relative(good.observedAt)}; the latest refresh failed."
             good.events.isEmpty() -> "No events for ${file.scope.title} in the cluster's retention window."
             else -> "No events match the filters."
         }
