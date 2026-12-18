@@ -30,7 +30,7 @@ java {
 // [ciIdeVersion] is downloaded instead, which also runs the platform smoke tests.
 val ideDir: String = providers.gradleProperty("pipedeck.ideDir").orElse("/Applications/Rider.app").get()
 val localIde = file(ideDir).exists()
-val ciIdeVersion: String = providers.gradleProperty("pipedeck.ciIdeVersion").orElse("2026.3.1").get()
+val ciIdeVersion: String = providers.gradleProperty("pipedeck.ciIdeVersion").orElse("2026.2.2").get()
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
