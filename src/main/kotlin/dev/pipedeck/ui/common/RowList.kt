@@ -502,7 +502,10 @@ data class RowAction(val id: String, val icon: Icon, val tooltip: String)
 
 /** Paints [RowAction] icons in fixed-width slots so [RowList] can hit-test them by x. */
 private class ActionStrip : javax.swing.JComponent() {
+    // The renderer is shared by rows with different action counts; invalidating marks the parents too,
+    // so the next layout resizes the strip instead of reusing the previous row's width.
     var actions: List<RowAction> = emptyList()
+        set(v) { if (v.size != field.size) invalidate(); field = v }
     var hovered = -1
 
     override fun getPreferredSize() = Dimension(JBUI.scale(ACTION_SLOT) * actions.size, JBUI.scale(ACTION_SLOT))
