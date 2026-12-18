@@ -352,6 +352,35 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         }
     }
 
+    fun testGotoPipelineIsInNavigateMenuAndFilters() {
+        val am = com.intellij.openapi.actionSystem.ActionManager.getInstance()
+        val action = am.getAction("PipeDeck.GotoPipeline")
+        assertTrue(action is dev.pipedeck.ui.navigation.GotoPipelineAction)
+        val group = am.getAction("GoToTargetEx") as com.intellij.openapi.actionSystem.DefaultActionGroup
+        assertTrue("in Navigate menu", group.childActionsOrStubs.any { am.getId(it) == "PipeDeck.GotoPipeline" })
+
+        val service = dev.pipedeck.application.monitor.PipeDeckService.getInstance(project)
+        service.refreshNow()
+        com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("pipelines", { service.state.pipelines.isNotEmpty() }, 20)
+        val targets = dev.pipedeck.ui.navigation.GotoTarget.all(service)
+        assertTrue(targets.any { it.text == "payment-service/integration-tests" })
+        val popup = (action as dev.pipedeck.ui.navigation.GotoPipelineAction).createPopup(project, targets)
+        try {
+            val filtered = com.intellij.util.ui.UIUtil.uiTraverser(popup.content).filter(com.intellij.ui.speedSearch.ListWithFilter::class.java).first()!!
+            val list = filtered.list
+            for (ch in "integration") {
+                val typed = java.awt.event.KeyEvent(list, java.awt.event.KeyEvent.KEY_TYPED, System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_UNDEFINED, ch)
+                list.keyListeners.forEach { it.keyTyped(typed) }
+            }
+            val shown = (0 until list.model.size).map { (list.model.getElementAt(it) as dev.pipedeck.ui.navigation.GotoTarget).text }
+            assertTrue(shown.isNotEmpty() && shown.all { it.contains("integration") })
+            paint(list, 520, "goto-pipeline", 200)
+        } finally {
+            com.intellij.openapi.util.Disposer.dispose(popup)
+        }
+
+    }
+
     fun testNamespacePillsAcceptOneValueAtATime() {
         var changes = 0
         val input = dev.pipedeck.ui.common.PillInput("Type a namespace and press Enter",

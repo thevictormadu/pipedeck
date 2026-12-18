@@ -45,4 +45,12 @@
         <applicationConfigurable parentId="tools" instance="dev.pipedeck.ui.settings.PipeDeckConfigurable"
                                  id="dev.pipedeck.settings" bundle="messages.PipeDeckBundle" key="configurable.pipedeck"/>
     </extensions>
+
+    <actions>
+        <action id="PipeDeck.GotoPipeline" class="dev.pipedeck.ui.navigation.GotoPipelineAction"
+                text="Concourse Pipeline or Job..." description="Open a Concourse pipeline or job in PipeDeck"
+                icon="/icons/pipedeck.svg">
+            <add-to-group group-id="GoToTargetEx" anchor="last"/>
+        </action>
+    </actions>
 </idea-plugin>
