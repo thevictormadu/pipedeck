@@ -328,3 +328,6 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 ## Follow Output by user input (decision 96)
 - `LogTest.followSurvivesLayoutChangesAndStopsOnlyOnUserScrollUp`: head-drop moves (shorter or same height) re-scroll; a move up stops only with user input; reaching the end starts only with user input. Manual: follow a build at the 10,000-line limit with soft wraps on; the toggle stays on; scroll the wheel up, it turns off; scroll to the end, it turns on.
 - Pending vs running: `FlyListingTest.cachedPendingNextBuildLosesToTheStartedFeedCopy` (cached pending `next_build` + started feed copy → Running with the start time; without the feed copy it stays Pending). 262 tests.
+
+## Busy pipelines re-read (decision 97)
+- `FlyListingTest.pipelinesWithRunningBuildsHaveTheirJobsReadAgainEveryMinute`: no re-read within 60 s; after 60 s only pipelines with a started or pending build are re-read; the result has no partial banner. 263 tests.

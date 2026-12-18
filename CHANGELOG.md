@@ -4,6 +4,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 `<change-notes>` in `plugin.xml`.
 
 ## Unreleased
+- **Fresher job details while builds run:** for pipelines with a running or pending build, the job list (paused jobs, inputs, next build) is read again at most once a minute instead of only when the pipeline changes.
 - **Running builds shown as Pending:** a build that had started could still show Pending in the job row ("unknown" time), the build log header and the "why is it stuck" notice, because the cached job list still had the build as queued. The newest known state now wins.
 - **Follow Output:** following no longer switches off on its own in long logs (for example at the 10,000-line limit, when older lines are dropped, or with soft wraps). It now stops only when you scroll up yourself (mouse wheel, scrollbar, keys, Find), and turns back on when you scroll to the end.
 - **Runtime polish:** problem workloads (Degraded, Progressing, not read yet) are listed first, then Ready, then Scaled down. When every linked workload has the same name, it is shown once next to RUNTIME and the cards show only the environment. Long names are shortened with "…" in narrow cards (full name on hover). The "observed … ago" times update in place, and cards are no longer rebuilt every 15 seconds (once a minute at most, and not while the pointer is over them), so tooltips and hover stay put. The empty RUNTIME section explains what linking gives you.

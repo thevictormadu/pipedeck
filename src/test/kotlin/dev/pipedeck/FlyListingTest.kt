@@ -180,6 +180,22 @@ class FlyListingTest {
         assertEquals("connection is checked once", 1, r.sub("userinfo").size)
     }
 
+    @Test fun pipelinesWithRunningBuildsHaveTheirJobsReadAgainEveryMinute() = runBlocking {
+        val r = standard()
+        var t = now
+        val p = provider(r, clock = { t })
+        p.pipelines()
+        val first = r.sub("jobs").size
+        t = now.plusSeconds(30); p.pipelines()
+        assertEquals("not again within a minute", first, r.sub("jobs").size)
+        t = now.plus(FlyCiProvider.BUSY_JOBS_TTL); val res = p.pipelines()
+        val again = r.sub("jobs").drop(first)
+        assertEquals("only pipelines with a running or pending build",
+            setOf("""checkout-api/phase:"ci"""", """checkout-api/phase:"cd",target:"prod",type:"deploy""""), again.map { it[4] }.toSet())
+        assertEquals(2, again.size)
+        assertTrue("no partial banner for the re-read", res is CiResult.Success)
+    }
+
     @Test fun idlePipelinesAreLoadedOnceInTheBackground() = runBlocking {
         val r = standard { ok("[]") }
         val p = provider(r)

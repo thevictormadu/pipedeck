@@ -43,10 +43,10 @@ class FlyCiProvider(
     override val capabilities = ProviderCapabilities(structuredSteps = false, stepLogAttribution = false, buildCommands = true)
 
     /** [seenBuildId]: newest feed build when fetched; only newer builds of unknown jobs trigger a re-fetch. */
-    private class JobsEntry(val jobs: List<FlyJob>, val pipelineUpdated: Instant?, val seenBuildId: Long)
+    private class JobsEntry(val jobs: List<FlyJob>, val pipelineUpdated: Instant?, val seenBuildId: Long, val fetchedAt: Instant)
 
     private fun entry(p: FlyPipeline, jobs: List<FlyJob>) =
-        JobsEntry(jobs, p.lastUpdated, feed.values.filter { it.pipelineId == p.id }.maxOfOrNull { it.id } ?: 0)
+        JobsEntry(jobs, p.lastUpdated, feed.values.filter { it.pipelineId == p.id }.maxOfOrNull { it.id } ?: 0, clock())
 
     private val lock = Mutex()
     private var scopeKey: String? = null
@@ -390,8 +390,17 @@ class FlyCiProvider(
         val idle = pipelines.filter { p ->
             p.id !in activity && jobsCache[p.id].let { it == null || it.pipelineUpdated != p.lastUpdated }
         }.sortedByDescending { it.lastUpdated }
+        // Pipelines with a build in progress: paused flags, inputs and next builds change while nothing about the
+        // pipeline itself does, so their cached job list is read again at most every [BUSY_JOBS_TTL], after the above.
+        val now = clock()
+        val busy = pipelines.filter { p ->
+            val cached = jobsCache[p.id] ?: return@filter false
+            p !in stale && activity[p.id].orEmpty().any { StatusNormalizer.build(it.status).isActive } &&
+                Duration.between(cached.fetchedAt, now) >= BUSY_JOBS_TTL
+        }.sortedBy { jobsCache[it.id]!!.fetchedAt }
         val active = stale.take(ENRICH_PER_REFRESH)
-        val batch = active + idle.take(minOf(IDLE_PER_REFRESH, ENRICH_PER_REFRESH - active.size))
+        val background = idle.take(minOf(IDLE_PER_REFRESH, ENRICH_PER_REFRESH - active.size))
+        val batch = active + background + busy.take(maxOf(0, minOf(BUSY_PER_REFRESH, ENRICH_PER_REFRESH - active.size - background.size)))
         val results = coroutineScope { batch.map { p -> async { p to fetchJobs(sc, p) } }.awaitAll() }
         var failures = 0
         for ((p, r) in results) when (r) {
@@ -414,6 +423,8 @@ class FlyCiProvider(
         const val MAX_FEED = 20_000
         const val ENRICH_PER_REFRESH = 24
         const val IDLE_PER_REFRESH = 12
+        const val BUSY_PER_REFRESH = 8
+        val BUSY_JOBS_TTL: Duration = Duration.ofSeconds(60)
         val SCOPE_RECHECK: Duration = Duration.ofMinutes(10)
         private val SINCE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
         private val SESSION = setOf(FailureReason.AUTH_EXPIRED, FailureReason.TARGET_MISSING, FailureReason.CLI_MISSING)
