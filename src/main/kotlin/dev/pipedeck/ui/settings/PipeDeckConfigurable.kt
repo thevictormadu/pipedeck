@@ -84,7 +84,7 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
             group("About") {
                 row("Version:") { label("PipeDeck ${CapabilityReport.pluginVersion()}") }
                 row("Capabilities:") {
-                    text("Read-only fly commands, plus trigger/rerun/abort only when Build Actions are enabled and confirmed; never logs in, syncs or changes pipelines. " +
+                    text("Read-only fly commands, plus build, pause, check and pin actions only when Build Actions are enabled and confirmed; never syncs Fly or edits pipeline configuration. " +
                         "Fly builds show the full build log; structured steps are not available.", MAX_LINE_LENGTH_WORD_WRAP)
                 }
                 row {

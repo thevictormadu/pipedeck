@@ -2,17 +2,45 @@
 
 ![PipeDeck logo](docs/images/logo-sheet.png)
 
-Read-only Concourse monitor for JetBrains IDEs: a **job/build monitor beta**. It lists pipelines (all teams you choose),
-shows jobs and build history, notifies on failures of subscribed jobs, and streams exact build logs into editor tabs.
-It uses your existing `fly` login and never logs in, syncs or changes anything. Structured per-step status is not
-available for Fly builds (see `docs/install.md` → Known limitations).
+Concourse CI in your JetBrains IDE. PipeDeck watches your Concourse pipelines, jobs and builds next to your code, using
+the `fly` CLI and the login you already have. Works in any IntelliJ-based IDE 2025.1 or later (Rider, IntelliJ IDEA,
+WebStorm, PyCharm, GoLand, …).
 
-- **What changed:** [`CHANGELOG.md`](CHANGELOG.md) (updated with every feature; Marketplace notes in `plugin.xml`)
-- **Install and use:** [`docs/install.md`](docs/install.md) (ZIP install, configuration, compatibility, limitations, privacy, support)
+## Features
+- **Pipelines** across the teams you choose: status, favourites, filters (status, team, group, instance variables) and
+  search. Sort by *Recently updated* to use the list as an inbox; paused pipelines are tagged and tinted blue.
+- **Pipeline details:** jobs and build history, resources with their last check and pinned version, and *why is it
+  stuck* (paused pipeline or job, failing or never-run input check, waiting for inputs).
+- **Notifications** for the pipelines you subscribe to (failures only, all changes, or off).
+- **Build logs** in editor tabs: live while running, with search, error navigation and links to your source files.
+- **Build actions** (optional, each confirmed): trigger, rerun or abort builds; pause or unpause pipelines and jobs;
+  check, pin or unpin resource versions.
+- **Build commits** (optional): the commit each build used (SHA, author, message), with Copy SHA and Open Commit in Browser.
+- **Navigate › Concourse Pipeline or Job…:** jump to any pipeline or job by typing.
+- **Kubernetes runtime** (optional, read-only `kubectl`): Deployments, pods, logs, events, ConfigMaps and Secrets for
+  the services a pipeline deploys. Deployments are suggested and linked by name; namespaces next to yours are found
+  through HNC when the cluster has it.
+- **Summarise with AI** (optional) for failed builds, pod logs and events, using your own AI command-line tool
+  (Copilot CLI, Claude Code, Gemini CLI, Codex CLI or custom) on a masked log excerpt.
+
+## Safety
+- Never logs in on your behalf (except `fly login -b` when you click *Log In with Browser*), never syncs Fly and never
+  edits pipeline configuration.
+- Everything that changes Concourse is off until you turn on *Build Actions*, and each action asks first.
+- Fly and `kubectl` commands are checked against allowlists before any process starts. Kubernetes access is read-only.
+- The `~/.flyrc` token is read only if you turn on *Build Commits*, and then only for read-only GET requests to that
+  target's server; it is never stored, logged or put on a command line.
+- No telemetry.
+
+## Links
+- **What changed:** [`CHANGELOG.md`](CHANGELOG.md) (updated with every change; Marketplace notes in `plugin.xml`)
+- **Install and use:** [`docs/install.md`](docs/install.md) (install, configuration, limitations, privacy, support)
+- **Getting started (Marketplace text):** [`docs/marketplace-getting-started.html`](docs/marketplace-getting-started.html)
 - **Develop:** `./gradlew runIde` (sandbox Rider with `sample-project`), `./gradlew test buildPlugin verifyPlugin`.
-  Requires JDK 25 and Rider at `/Applications/Rider.app` (or `-Ppipedeck.ideDir=`). The platform smoke test needs
-  IntelliJ IDEA: see `docs/testing.md`.
-- Project docs: `docs/progress.md`, `docs/decisions.md`, `docs/compatibility.md`, `docs/fly-capability.md`, `docs/testing.md`,
-  and the spec `docs/pipedeck-implementation-plan.md`.
+  Requires JDK 25 and Rider at `/Applications/Rider.app` (or `-Ppipedeck.ideDir=`). The platform smoke tests need
+  IntelliJ IDEA: see [`docs/testing.md`](docs/testing.md).
+- **Project docs:** `docs/progress.md`, `docs/decisions.md`, `docs/compatibility.md`, `docs/fly-capability.md`,
+  `docs/kubernetes-capability.md`, `docs/ai-capability.md`, `docs/testing.md`, and the spec `docs/pipedeck-implementation-plan.md`.
 
 Published on JetBrains Marketplace as "PipeDeck for Concourse CI". MIT licensed (see `LICENSE`).
+Not affiliated with or endorsed by the Concourse project.
