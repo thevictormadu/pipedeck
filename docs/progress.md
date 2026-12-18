@@ -98,3 +98,4 @@ Go to Concourse Pipeline or Job (decision 85): Navigate menu action with filtera
 Build commits (decision 86): opt-in read-only Concourse API client (flyrc token, same-server only, GET allowlist, no redirects), commit tag and author/subject on build rows, copy/open commit. Verified live on runway. 218 unit tests (+2 live, skipped by default), smoke 14 tests (new `detail-commits-900` PNG), verifyPlugin compatible on all 5 IDEs, no new deprecated usages.
 Flicker fix: pending build no longer reloads history every refresh (`historyIsBehind`, `HistoryRefreshTest`), in-place row updates, notice uses `WrappingText`; resize smoke check. 236 tests (2 live skipped).
 Follow Output fix (decision 96): stop only on real user input, not on head trimming at the line cap. 261 tests, verifyPlugin compatible on all 5 IDEs.
+Fix: started builds no longer shown as Pending from the cached job list. 262 tests, verifyPlugin compatible on all 5 IDEs.

@@ -112,6 +112,18 @@ class FlyListingTest {
         assertEquals(BuildStatus.UNKNOWN, PipelineSummary.of(quiet).primary)
     }
 
+    @Test fun cachedPendingNextBuildLosesToTheStartedFeedCopy() {
+        val p101 = pipelines()[0]
+        val started = Instant.ofEpochSecond(1765900000)
+        val running = FlyBuild(70100, "4", "started", "main", "build", 101, started, null)
+        val stale = FlyJob("build", 101, emptyList(), false, next = running.copy(status = "pending", start = null), finished = null)
+        for (feed in listOf(listOf(running), emptyList())) {
+            val latest = FlySnapshots.pipeline(server, p101, feed, listOf(stale), now).jobs.single().latest!!
+            if (feed.isEmpty()) assertEquals(BuildStatus.PENDING, latest.status)
+            else { assertEquals(BuildStatus.RUNNING, latest.status); assertEquals(started, latest.startedAt) }
+        }
+    }
+
     // ---- provider ---------------------------------------------------------------------------------------------
 
     internal class Runner(val streamed: List<StreamEvent> = emptyList(), val answer: (List<String>) -> CommandResult) : CommandRunner {
