@@ -220,6 +220,37 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         assertTrue(anchors.all { it is com.intellij.ui.InplaceButton || it is com.intellij.ui.components.ActionLink })
     }
 
+    fun testPodsTabRenders() {
+        val now = java.time.Instant.now()
+        val b = dev.pipedeck.application.workload.WorkloadBinding("d1", "g", "deploy", "nft", "dev-eks", "team-a-nft", "leas-ecp-api", "app", "uid", now)
+        fun c(ready: Boolean = true, reason: String? = null, restarts: Int = 0, lastReason: String? = null, lastExit: Int? = null) =
+            dev.pipedeck.application.workload.ContainerInfo("app", "registry.example/team/leas-ecp-api:1.4.2", null, ready, restarts,
+                if (reason == null) "running" else "waiting", reason, "back-off 5m0s restarting failed container", lastReason, lastExit, lastExit?.let { now.minusSeconds(90) })
+        fun pod(n: String, current: Boolean = true, vararg cs: dev.pipedeck.application.workload.ContainerInfo) = dev.pipedeck.application.workload.PodInfo(
+            n, "uid-$n", "rs", "rs", emptyMap(), "Running", cs.toList(), now.minusSeconds(7200), false, "ip-10-0-1-23.eu-west-1.compute.internal", current)
+        val file = dev.pipedeck.ui.editor.KubePodsFile(dev.pipedeck.ui.editor.KubePodsKey("d1", "d1"), b, b, null, "Pods · leas-ecp-api", "scope")
+        val panel = dev.pipedeck.ui.editor.KubePodsPanel(project, file, autoRequest = false)
+        com.intellij.openapi.util.Disposer.register(testRootDisposable, panel)
+        panel.show(dev.pipedeck.ui.editor.KubePodsPanel.Source(listOf(
+            pod("leas-ecp-api-7ffd56d7fd-2cpnk", true, c()),
+            pod("leas-ecp-api-7ffd56d7fd-9xk2m", true, c(ready = false, reason = "CrashLoopBackOff", restarts = 7, lastReason = "OOMKilled", lastExit = 137)),
+            pod("leas-ecp-api-69c8f-985mm", false, c()),
+        ), observedAt = now.minusSeconds(12)))
+        assertEquals(listOf("leas-ecp-api-7ffd56d7fd-9xk2m", "leas-ecp-api-7ffd56d7fd-2cpnk", "leas-ecp-api-69c8f-985mm"), panel.rowNames())
+        for (width in listOf(520, 1200)) paint(panel.component, width, "pods", 320)
+
+        val rel = b.copy(id = "r1", kind = dev.pipedeck.application.workload.WorkloadBinding.KIND_RELEASE, name = "leas-ed")
+        val tests = dev.pipedeck.ui.editor.KubePodsPanel(project, dev.pipedeck.ui.editor.KubePodsFile(dev.pipedeck.ui.editor.KubePodsKey("r1", null), rel, rel, null, "Helm tests · leas-ed", "scope"), autoRequest = false)
+        com.intellij.openapi.util.Disposer.register(testRootDisposable, tests)
+        fun test(n: String, phase: String, exit: Int) = dev.pipedeck.application.workload.PodInfo(n, "uid-$n", null, null, emptyMap(), phase,
+            listOf(dev.pipedeck.application.workload.ContainerInfo("test", "busybox", null, false, 0, "terminated", if (exit == 0) "Completed" else "Error", null, null, null, null,
+                finishedAt = now.minusSeconds(300), exitCode = exit)), now.minusSeconds(360), false, "node-1", false, "test")
+        tests.show(dev.pipedeck.ui.editor.KubePodsPanel.Source(listOf(test("leas-ed-test-connection", "Failed", 1)),
+            listOf(dev.pipedeck.application.workload.GoneTest(test("leas-ed-test-api", "Succeeded", 0), now.minusSeconds(3600))), now))
+        assertEquals(listOf("leas-ed-test-connection", "leas-ed-test-api"), tests.rowNames())
+        paint(tests.component, 900, "pods-tests", 320)
+    }
+
     fun testRuntimeColumnsDrillDown() {
         val now = java.time.Instant.now()
         val rel = dev.pipedeck.application.workload.WorkloadBinding("r1", "g", "deploy", "nft", "dev-eks", "team-a-nft", "leas-ed", null, null, now, kind = dev.pipedeck.application.workload.WorkloadBinding.KIND_RELEASE)

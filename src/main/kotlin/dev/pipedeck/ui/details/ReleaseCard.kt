@@ -33,12 +33,20 @@ internal object ReleaseCard {
         return out
     }
 
-    fun tests(s: ReleaseSnapshot, now: Instant, logs: (PodInfo) -> Unit, events: (PodInfo) -> Unit): List<JComponent> {
+    fun tests(s: ReleaseSnapshot, now: Instant, logs: (PodInfo) -> Unit, events: (PodInfo) -> Unit, table: (() -> Unit)? = null): List<JComponent> {
         val tests = s.tests ?: return emptyList()
         if (tests.isEmpty() && s.goneTests.isEmpty()) return emptyList()
-        val out = mutableListOf<JComponent>(JBLabel("HELM TESTS").apply {
+        val heading = JBLabel("HELM TESTS").apply {
             font = smallFont().deriveFont(java.awt.Font.BOLD); foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.emptyTop(8)
             toolTipText = "Pods annotated helm.sh/hook: test. Helm usually deletes a test pod once it passes, so PipeDeck remembers the last ones it saw."
+        }
+        val out = mutableListOf<JComponent>(if (table == null) heading else JPanel(java.awt.BorderLayout()).apply {
+            isOpaque = false; alignmentX = 0f
+            add(heading, java.awt.BorderLayout.WEST)
+            add(JPanel(java.awt.BorderLayout()).apply {
+                isOpaque = false; border = JBUI.Borders.emptyTop(8)
+                add(com.intellij.ui.components.ActionLink("Open in table") { table() }.apply { font = smallFont(); toolTipText = "Helm test pods (current and remembered) in an editor tab" }, java.awt.BorderLayout.EAST)
+            }, java.awt.BorderLayout.EAST)
         })
         // Same table as PODS: only the pod name shrinks (in the middle); the version is shown once when all tests share it.
         tests.mapNotNull { it.labels["app.kubernetes.io/version"] }.distinct().singleOrNull()?.let { out += WorkloadCard.muted("Version $it") }

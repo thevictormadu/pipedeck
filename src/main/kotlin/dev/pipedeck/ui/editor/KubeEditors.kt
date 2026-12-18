@@ -84,6 +84,23 @@ class KubeEventsFile(
     init { isWritable = false }
 }
 
+/** Pods tab identity (decision 99): one per Deployment member of a link, or the Helm tests of a release link ([member] null). */
+data class KubePodsKey(val linkId: String, val member: String?)
+
+class KubePodsFile(
+    val key: KubePodsKey,
+    val link: WorkloadBinding,
+    /** The Deployment whose pods are shown (a release member or the link itself); for Helm tests, the release link. */
+    val binding: WorkloadBinding,
+    val pipeline: PipelineKey?,
+    override val title: String,
+    override val scopeText: String,
+) : LightVirtualFile(title, PlainTextFileType.INSTANCE, ""), PipeDeckTabFile {
+    val tests: Boolean get() = key.member == null
+
+    init { isWritable = false }
+}
+
 /** One tab per exact identity: reopening focuses the existing tab and starts no second process. */
 @Service(Service.Level.PROJECT)
 class KubeFileRegistry {
@@ -177,6 +194,20 @@ object KubeEditorOpener {
         com.intellij.openapi.fileEditor.OpenFileDescriptor(project, file).navigate(true)
     }
 
+    /** Pods of [member] (a Deployment of [link], or [link] itself), or with [member] null the Helm tests of release [link]. */
+    fun openPods(project: Project, link: WorkloadBinding, member: WorkloadBinding?, pipeline: PipelineKey?) {
+        val key = KubePodsKey(link.id, member?.id)
+        val registry = KubeFileRegistry.getInstance(project)
+        registry.get(key)?.let { com.intellij.openapi.fileEditor.OpenFileDescriptor(project, it).navigate(true); return }
+        val b = member ?: link
+        val title = if (member == null) "Helm tests · ${link.name}" else "Pods · ${b.name}"
+        val text = "${b.context} / ${b.namespace} › " + (if (member == null) "Helm release ${link.name} › test pods" else "Deployment ${b.name} › pods") +
+            " · ${link.environment}"
+        val file = KubePodsFile(key, link, b, pipeline, title, text)
+        registry.put(key, file)
+        com.intellij.openapi.fileEditor.OpenFileDescriptor(project, file).navigate(true)
+    }
+
     fun openEvents(project: Project, scope: EventScope, pipeline: PipelineKey?) {
         val registry = KubeFileRegistry.getInstance(project)
         registry.get(scope)?.let { com.intellij.openapi.fileEditor.OpenFileDescriptor(project, it).navigate(true); return }
@@ -236,10 +267,11 @@ object KubeConfigMapOpener {
 }
 
 class KubeEditorProvider : FileEditorProvider, DumbAware {
-    override fun accept(project: Project, file: VirtualFile) = file is KubeLogFile || file is KubeEventsFile
+    override fun accept(project: Project, file: VirtualFile) = file is KubeLogFile || file is KubeEventsFile || file is KubePodsFile
 
     override fun createEditor(project: Project, file: VirtualFile): FileEditor = when (file) {
         is KubeLogFile -> KubeLogEditor(project, file)
+        is KubePodsFile -> KubePodsEditor(project, file)
         else -> KubeEventsEditor(project, file as KubeEventsFile)
     }
 
@@ -288,5 +320,18 @@ private class KubeEventsEditor(private val project: Project, private val vFile: 
 
     override fun dispose() {
         KubeFileRegistry.getInstance(project).remove(vFile.scope)
+    }
+}
+
+private class KubePodsEditor(private val project: Project, private val vFile: KubePodsFile) : SimpleEditor(vFile, "PipeDeck Pods"), Disposable {
+    private val panel = KubePodsPanel(project, vFile)
+
+    init { Disposer.register(this, panel) }
+
+    override fun getComponent(): JComponent = panel.component
+    override fun getPreferredFocusedComponent(): JComponent = panel.preferredFocus
+
+    override fun dispose() {
+        KubeFileRegistry.getInstance(project).remove(vFile.key)
     }
 }

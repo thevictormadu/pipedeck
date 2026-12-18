@@ -52,6 +52,8 @@ internal object WorkloadCard {
         val toggleExpanded: () -> Unit = {},
         /** Merged live logs of every pod's main container. */
         val allLogs: () -> Unit = {},
+        /** The pods editor tab of this Deployment (decision 99). */
+        val podsTable: (() -> Unit)? = null,
         /** Terminal tab with a kubectl command typed in (decision 75); null when the Terminal plugin is unavailable. */
         val terminal: (() -> Unit)? = null,
         val podTerminal: ((PodInfo) -> Unit)? = null,
@@ -218,7 +220,14 @@ internal object WorkloadCard {
         val title = JPanel(BorderLayout()).apply {
             isOpaque = false; alignmentX = 0f
             add(sectionTitle("PODS  ·  $current current" + (if (old > 0) ", $old old" else ""), "Pods of this Deployment; click a name for logs and events"), BorderLayout.WEST)
-            add(JPanel(BorderLayout()).apply { isOpaque = false; border = JBUI.Borders.emptyTop(8); add(events, BorderLayout.EAST) }, BorderLayout.EAST)
+            val links = JPanel(com.intellij.ui.components.panels.HorizontalLayout(JBUI.scale(10))).apply {
+                isOpaque = false
+                actions.podsTable?.let { open ->
+                    add(ActionLink("Table") { open() }.apply { font = smallFont(); toolTipText = "Open every pod in an editor tab: status, restarts, node, image, last termination" })
+                }
+                add(events)
+            }
+            add(JPanel(BorderLayout()).apply { isOpaque = false; border = JBUI.Borders.emptyTop(8); add(links, BorderLayout.EAST) }, BorderLayout.EAST)
         }
         if (pods.isEmpty()) return listOf(title, muted("No pods."))
         val grid = JPanel(dev.pipedeck.ui.common.ColumnsLayout(6, flexible = 0, right = setOf(1, 3))).apply { isOpaque = false; alignmentX = 0f; border = JBUI.Borders.emptyTop(2) }
