@@ -21,8 +21,11 @@ object WorkloadBindingStore {
     }
 
     fun valid(b: WorkloadBinding) = b.id.isNotBlank() && b.pipelineGroup.isNotBlank() && b.environment.isNotBlank() &&
-        b.kind == "Deployment" && dev.pipedeck.infrastructure.kube.KubeScope.of(b.context, b.namespace) == b.scope &&
-        dev.pipedeck.infrastructure.kube.KubeScope.validName(b.name)
+        dev.pipedeck.infrastructure.kube.KubeScope.of(b.context, b.namespace) == b.scope && when (b.kind) {
+            WorkloadBinding.KIND_DEPLOYMENT -> dev.pipedeck.infrastructure.kube.KubeScope.validName(b.name)
+            WorkloadBinding.KIND_RELEASE -> b.name.isNotBlank() && !b.id.contains('/') && dev.pipedeck.infrastructure.kube.KubeScope.validSelector(b.releaseSelector)
+            else -> false
+        }
 
     /** Adds or replaces (same id) a binding. The same pipeline may not link the same workload twice. */
     fun upsert(all: List<WorkloadBinding>, b: WorkloadBinding): Result<List<WorkloadBinding>> {

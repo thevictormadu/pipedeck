@@ -71,6 +71,9 @@ data class ContainerInfo(
     val lastTerminationExitCode: Int?,
     val lastTerminatedAt: Instant?,
     val init: Boolean = false,
+    /** When the current instance stopped, and its exit code (terminated containers only). */
+    val finishedAt: Instant? = null,
+    val exitCode: Int? = null,
 )
 
 data class PodInfo(
@@ -86,7 +89,15 @@ data class PodInfo(
     val node: String?,
     /** Set when the pod is related to the workload: true for the current ReplicaSet, false for older ones. */
     val current: Boolean = false,
+    /** The `helm.sh/hook` annotation, e.g. `test` for a Helm test pod. */
+    val helmHook: String? = null,
 ) {
+    /** A Helm test pod (`helm test`): not owned by any controller, run once. */
+    val helmTest: Boolean get() = ownerUid == null && helmHook?.split(',')?.any { it.trim().startsWith("test") } == true
+
+    /** When the last app container stopped; null while any still runs. */
+    val finishedAt: Instant? get() = app.takeIf { a -> a.isNotEmpty() && a.all { it.finishedAt != null } }?.maxOf { it.finishedAt!! }
+
     val app: List<ContainerInfo> get() = containers.filterNot { it.init }
     val readyCount: Int get() = app.count { it.ready }
     val restarts: Int get() = app.sumOf { it.restarts }
@@ -195,6 +206,13 @@ object KubeParse {
         )
     }.getOrNull()
 
+    fun deployments(list: JsonObject): List<DeploymentStatus> = list.arr("items").objects().mapNotNull { deployment(it) }
+
+    /** The `app.kubernetes.io/instance` values of a Deployment list, with how many Deployments carry each. */
+    fun releaseNames(list: JsonObject): Map<String, Int> = list.arr("items").objects()
+        .mapNotNull { it.obj("metadata")?.obj("labels")?.str(WorkloadBinding.RELEASE_LABEL) }
+        .groupingBy { it }.eachCount().toSortedMap()
+
     fun replicaSets(list: JsonObject): List<ReplicaSetInfo> = list.arr("items").objects().mapNotNull { o ->
         runCatching {
             val meta = o.obj("metadata")!!
@@ -233,6 +251,7 @@ object KubeParse {
                 created = meta.time("creationTimestamp"),
                 deleting = meta.has("deletionTimestamp") && !meta.get("deletionTimestamp").isJsonNull,
                 node = o.obj("spec")?.str("nodeName"),
+                helmHook = meta.obj("annotations")?.str("helm.sh/hook"),
             )
         }.getOrNull()
     }
@@ -340,6 +359,8 @@ object KubeParse {
             lastTerminationExitCode = last?.int("exitCode"),
             lastTerminatedAt = last?.time("finishedAt"),
             init = init,
+            finishedAt = detail?.takeIf { kind == "terminated" }?.time("finishedAt"),
+            exitCode = detail?.takeIf { kind == "terminated" }?.int("exitCode"),
         )
     }
 

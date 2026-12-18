@@ -26,7 +26,7 @@ class WorkloadAlerts {
     private val tracks = HashMap<String, Track>()
 
     @Synchronized
-    fun forget(id: String) { tracks.remove(id) }
+    fun forget(id: String) { tracks.remove(id); tracks.keys.removeIf { it.startsWith("$id/") } }
 
     @Synchronized
     fun observe(s: WorkloadSnapshot, mode: NotificationMode, pipelineName: String): WorkloadAlert? {

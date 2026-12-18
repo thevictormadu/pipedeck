@@ -303,3 +303,8 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 - Live data check: `leas-ed-orchestrator/phase:ci,pr:"670"` resource `pull-request-instances` has `head_name=fix/vulns-20261217-snyk`.
 - Manual: This project + My branch on a PR's branch shows that PR's instance after a few seconds.
 
+## Helm release links (decision 91)
+- `ReleaseTest`: grouping by release label, stubs scaled to 0 folded and not unhealthy, Helm test pod parsing (exit code, finish time), deleted tests remembered and replaced by a re-run, children stored under the release id and forgotten with it, nothing labelled is a failure, store validation.
+- Live data check: `cp-olympus-leasedo-nft` has Deployments `leas-*` (stubs 0/0) and Helm test pod `leas-nft`, all labelled `app.kubernetes.io/instance=leas-ed-orchestrator`.
+- Manual: Link Workload… › Link: Helm release › List Releases › `leas-ed-orchestrator` › Verify › Save; the card shows running Deployments, "N scaled to 0" and Helm tests.
+

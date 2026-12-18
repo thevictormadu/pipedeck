@@ -6,7 +6,8 @@ import java.time.Instant
 
 /**
  * A link from a pipeline (all its instances; optionally one deploy job) to one Kubernetes workload in an exact context
- * and namespace. User-confirmed, or ([PROVENANCE_AUTO]) an exact name match in a namespace the user listed. [uid] is the Deployment's UID when it was verified: the same
+ * and namespace: one Deployment, or ([KIND_RELEASE], decision 91) every Deployment and Helm test pod labelled
+ * `app.kubernetes.io/instance=`[name]. User-confirmed, or ([PROVENANCE_AUTO]) an exact name match in a namespace the user listed. [uid] is the Deployment's UID when it was verified: the same
  * name with another UID is a different (recreated) workload.
  */
 data class WorkloadBinding(
@@ -20,10 +21,24 @@ data class WorkloadBinding(
     val container: String?,
     val uid: String?,
     val verifiedAt: Instant?,
-    val kind: String = "Deployment",
+    val kind: String = KIND_DEPLOYMENT,
     val provenance: String = PROVENANCE_MANUAL,
 ) {
     val scope: KubeScope get() = KubeScope(context, namespace)
+
+    val isRelease: Boolean get() = kind == KIND_RELEASE
+
+    /** The label selector of a release link. */
+    val releaseSelector: String get() = "$RELEASE_LABEL=$name"
+
+    /** One Deployment of a release link, shown and read like a Deployment link; never saved. */
+    fun child(deployment: String, uid: String?, containers: Collection<String>): WorkloadBinding = copy(
+        id = "$id/$deployment", kind = KIND_DEPLOYMENT, name = deployment, uid = uid,
+        container = containers.firstOrNull { it == deployment } ?: containers.singleOrNull(), provenance = PROVENANCE_MANUAL,
+    )
+
+    /** The saved link this binding belongs to (itself, or the release of a [child]). */
+    val linkId: String get() = id.substringBefore('/')
 
     /** Same workload regardless of label, job or container. */
     val target: String get() = "$context|$namespace|$kind|$name"
@@ -32,6 +47,10 @@ data class WorkloadBinding(
         const val PROVENANCE_MANUAL = "manual"
         /** Linked by PipeDeck: an exact name match in one of the user's own namespaces (decision 87). */
         const val PROVENANCE_AUTO = "auto"
+        const val KIND_DEPLOYMENT = "Deployment"
+        const val KIND_RELEASE = "Release"
+        /** Helm and most charts set this on every object of a release. */
+        const val RELEASE_LABEL = "app.kubernetes.io/instance"
     }
 }
 
@@ -68,6 +87,7 @@ data class DeploymentFacts(
 sealed interface Verification {
     data class Verified(val facts: DeploymentFacts, val optional: Map<KubeResource, KubeFailure?>) : Verification
     data class Problem(val failure: KubeFailure) : Verification
+    data class ReleaseVerified(val facts: ReleaseFacts) : Verification
 }
 
 object WorkloadVerifier {

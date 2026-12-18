@@ -374,30 +374,30 @@ internal object WorkloadCard {
         }
     }
 
-    private fun notice(icon: Icon, text: String): JComponent {
+    internal fun notice(icon: Icon, text: String): JComponent {
         val color = if (icon == AllIcons.General.Error) JBColor.namedColor("Label.errorForeground", RowColors.failure) else UIUtil.getLabelForeground()
         return WrappingText.row(icon, text, UIUtil.getLabelFont(), color).apply { border = JBUI.Borders.emptyTop(3) }
     }
 
-    private fun muted(text: String, tooltip: String? = null): JComponent =
+    internal fun muted(text: String, tooltip: String? = null): JComponent =
         WrappingText(text, smallFont(), UIUtil.getContextHelpForeground()).apply {
             border = JBUI.Borders.emptyTop(2)
             toolTipText = tooltip?.let { "<html>$it</html>" } ?: text
         }
 
     // InplaceButton reports the MouseEvent as the event source, so anchor popups on the button itself.
-    private fun icon(i: Icon, tooltip: String, run: (Component) -> Unit): JComponent {
+    internal fun icon(i: Icon, tooltip: String, run: (Component) -> Unit): JComponent {
         lateinit var button: com.intellij.ui.InplaceButton
         button = com.intellij.ui.InplaceButton(com.intellij.openapi.ui.popup.IconButton(tooltip, i)) { run(button) }
         return button
     }
 
-    private fun flow(vararg parts: Component) = JPanel(HorizontalLayout(JBUI.scale(6))).apply {
+    internal fun flow(vararg parts: Component) = JPanel(HorizontalLayout(JBUI.scale(6))).apply {
         isOpaque = false; alignmentX = 0f
         parts.forEach { add(it) }
     }
 
-    private fun esc(t: String) = StringUtil.escapeXmlEntities(t)
+    internal fun esc(t: String) = StringUtil.escapeXmlEntities(t)
 
     /** Unavailable reads in a stable order. */
     private fun Map<KubeResource, KubeFailure>.toSortedMap() = entries.sortedBy { it.key.ordinal }.associate { it.key to it.value }

@@ -592,7 +592,9 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     }
 
     private fun onWorkloadSnapshot(s: dev.pipedeck.application.workload.WorkloadSnapshot) {
-        if (!isWorkloadWatched(s.binding.id)) return
+        if (!isWorkloadWatched(s.binding.linkId)) return
+        // A release's stubs are scaled to 0 and back by its tests; that is not news.
+        if (s.binding.id != s.binding.linkId && s.deployment?.desired == 0) return
         val pipeline = state.pipelines.firstOrNull { PipelinePresentation.pipelineGroupKey(it) == s.binding.pipelineGroup }?.key
         val name = pipeline?.name ?: s.binding.pipelineGroup.substringAfterLast('|')
         val alert = workloadAlerts.observe(s, settings.state.notificationMode, name) ?: return
@@ -630,7 +632,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         val extra = kubeDiscovery.extraNamespaces(s.kubeContext, namespaces)
         val extraFound = extra.mapNotNull { ns -> dev.pipedeck.infrastructure.kube.KubeScope.of(s.kubeContext, ns)?.let { kubeDiscovery[it] }?.names?.let { ns to it } }.toMap()
         val group = PipelinePresentation.pipelineGroupKey(key)
-        val linked = workloadBindings(group).map { "${it.context}|${it.namespace}|${it.name}" }.toSet()
+        val linked = linkedTargets(workloadBindings(group))
         val dismissed = prefs.state.dismissedWorkloadSuggestions.filter { it.startsWith("$group|") }.map { it.removePrefix("$group|") }.toSet()
         val found = listings.mapNotNull { (ns, l) -> l?.names?.let { ns to it } }.toMap()
         val list = dev.pipedeck.application.workload.WorkloadSuggest.rank(key.name, stringVars(key), s.kubeContext, found + extraFound)
@@ -643,6 +645,12 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
             listings.mapNotNull { (ns, l) -> l?.failure?.let { ns to it } }.toMap(), namespaces, extra.size,
         )
     }
+
+    /** "context|namespace|deployment" of every Deployment already linked, including those seen in linked releases. */
+    private fun linkedTargets(bindings: List<dev.pipedeck.application.workload.WorkloadBinding>): Set<String> = bindings.flatMap { b ->
+        listOf("${b.context}|${b.namespace}|${b.name}") +
+            (if (b.isRelease) workloads.release(b.id)?.deployments.orEmpty().map { "${b.context}|${b.namespace}|${it.binding.name}" } else emptyList())
+    }.toSet()
 
     private fun stringVars(key: PipelineKey) = key.instanceVars.mapValues { (_, v) -> (v as? dev.pipedeck.domain.model.JsonScalar.Str)?.value ?: v.json }
 
@@ -672,7 +680,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         val todo = state.pipelines.groupBy { PipelinePresentation.pipelineGroupKey(it) }.flatMap { (group, views) ->
             val bindings = workloadBindings(group)
             if (bindings.any { it.provenance != dev.pipedeck.application.workload.WorkloadBinding.PROVENANCE_AUTO }) return@flatMap emptyList()
-            val linked = bindings.map { "${it.context}|${it.namespace}|${it.name}" }.toSet()
+            val linked = linkedTargets(bindings)
             val dismissed = prefs.state.dismissedWorkloadSuggestions.filter { it.startsWith("$group|") }.map { it.removePrefix("$group|") }.toSet()
             val key = views.first().key
             dev.pipedeck.application.workload.WorkloadSuggest.rank(key.name, stringVars(key), s.kubeContext, found)

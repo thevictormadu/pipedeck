@@ -84,7 +84,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         val now = Instant.now()
         // Listing Deployments for suggestions runs kubectl, so only while the tab is visible.
         val suggestions = if (component.isShowing) service.workloadSuggestions(key) else null
-        val state = bindings.map { b -> Triple(b, service.workloads.snapshot(b.id), service.workloads.loading(b.id)) } to ciKey(bindings) to podsToggled.toMap() to expandedCards.toSet() to suggestions
+        val state = bindings.map { b -> Triple(b, if (b.isRelease) service.workloads.release(b.id) else service.workloads.snapshot(b.id), service.workloads.loading(b.id)) } to ciKey(bindings) to podsToggled.toMap() to expandedCards.toSet() to suggestions
         if (state == shown) return
         shown = state
         rows.removeAll()
@@ -93,33 +93,58 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         }
         suggestions?.let { addSuggestions(it, bindings.isEmpty()) }
         for (b in bindings) {
-            val snap = service.workloads.snapshot(b.id)?.takeIf { it.binding == b }
-            if (snap == null && component.isShowing) service.requestWorkload(b)
-            val expanded = podsToggled[b.id] ?: (snap?.health != WorkloadHealth.READY)
             // A thin line separates workloads (and the suggestions above them) so each card reads as one unit.
             if (rows.componentCount > 0) rows.add(JPanel().apply {
                 isOpaque = false
                 border = JBUI.Borders.compound(JBUI.Borders.emptyTop(6), JBUI.Borders.customLineTop(com.intellij.ui.JBColor.border()))
                 preferredSize = JBUI.size(0, 7)
             })
-            rows.add(WorkloadCard.build(b, snap, service.workloads.loading(b.id), ci(b), expanded, now, WorkloadCard.Actions(
-                refresh = { service.requestWorkload(b, force = true) },
-                more = { c -> menu(b, c) },
-                togglePods = { podsToggled[b.id] = !expanded; refresh() },
-                copy = { CopyPasteManager.getInstance().setContents(StringSelection(it)) },
-                pod = { p, c -> podMenu(b, p, c) },
-                events = { KubeEditorOpener.openEvents(project, EventScope.Deployment(b), key) },
-                watched = service.isWorkloadWatched(b.id),
-                toggleWatched = { service.setWorkloadWatched(b, !service.isWorkloadWatched(b.id)); shown = null; refresh() },
-                configMap = { ref -> dev.pipedeck.ui.editor.KubeConfigMapOpener.open(project, b, ref.name, ref.usages, ref.secret) },
-                expanded = b.id in expandedCards,
-                toggleExpanded = { if (!expandedCards.remove(b.id)) expandedCards += b.id; refresh() },
-                allLogs = { allLogs(b) },
-                terminal = if (KubeTerminal.available()) ({ deploymentTerminal(b) }) else null,
-                podTerminal = if (KubeTerminal.available()) ({ p -> podTerminal(b, p, mainContainer(b, p)) }) else null,
-            )))
+            if (b.isRelease) { rows.add(releaseCard(b, now)); continue }
+            val snap = service.workloads.snapshot(b.id)?.takeIf { it.binding == b }
+            if (snap == null && component.isShowing) service.requestWorkload(b)
+            rows.add(deploymentCard(b, b, snap, now))
         }
         rows.revalidate(); rows.repaint()
+    }
+
+    private fun releaseCard(b: WorkloadBinding, now: Instant): javax.swing.JComponent {
+        val rel = service.workloads.release(b.id)?.takeIf { it.binding == b }
+        if (rel == null && component.isShowing) service.requestWorkload(b)
+        val stubs = "${b.id}#stubs"
+        return ReleaseCard.build(b, rel, service.workloads.loading(b.id), now, ReleaseCard.Actions(
+            refresh = { service.requestWorkload(b, force = true) },
+            more = { c -> menu(b, c) },
+            expanded = b.id in expandedCards,
+            toggleExpanded = { if (!expandedCards.remove(b.id)) expandedCards += b.id; refresh() },
+            stubsExpanded = stubs in expandedCards,
+            toggleStubs = { if (!expandedCards.remove(stubs)) expandedCards += stubs; refresh() },
+            watched = service.isWorkloadWatched(b.id),
+            toggleWatched = { service.setWorkloadWatched(b, !service.isWorkloadWatched(b.id)); shown = null; refresh() },
+            deployment = { s -> deploymentCard(s.binding, b, s, now).apply { border = JBUI.Borders.emptyTop(2) } },
+            testLogs = { p -> KubeEditorOpener.openLogs(project, b, key, p, mainContainer(b, p), previous = false) },
+            testEvents = { p -> KubeEditorOpener.openEvents(project, EventScope.Pod(b, p.name, p.uid), key) },
+        ))
+    }
+
+    /** A Deployment card: a Deployment link ([link] == [b]) or one Deployment of the release [link]. */
+    private fun deploymentCard(b: WorkloadBinding, link: WorkloadBinding, snap: dev.pipedeck.application.workload.WorkloadSnapshot?, now: Instant): javax.swing.JComponent {
+        val expanded = podsToggled[b.id] ?: (snap?.health != WorkloadHealth.READY)
+        return WorkloadCard.build(b, snap, service.workloads.loading(b.id), ci(b), expanded, now, WorkloadCard.Actions(
+            refresh = { service.requestWorkload(link, force = true) },
+            more = { c -> menu(b, c, link) },
+            togglePods = { podsToggled[b.id] = !expanded; refresh() },
+            copy = { CopyPasteManager.getInstance().setContents(StringSelection(it)) },
+            pod = { p, c -> podMenu(b, p, c) },
+            events = { KubeEditorOpener.openEvents(project, EventScope.Deployment(b), key) },
+            watched = service.isWorkloadWatched(link.id),
+            toggleWatched = { service.setWorkloadWatched(link, !service.isWorkloadWatched(link.id)); shown = null; refresh() },
+            configMap = { ref -> dev.pipedeck.ui.editor.KubeConfigMapOpener.open(project, b, ref.name, ref.usages, ref.secret) },
+            expanded = b.id in expandedCards,
+            toggleExpanded = { if (!expandedCards.remove(b.id)) expandedCards += b.id; refresh() },
+            allLogs = { allLogs(b) },
+            terminal = if (KubeTerminal.available()) ({ deploymentTerminal(b) }) else null,
+            podTerminal = if (KubeTerminal.available()) ({ p -> podTerminal(b, p, mainContainer(b, p)) }) else null,
+        ))
     }
 
     private fun addSuggestions(s: PipeDeckService.WorkloadSuggestions, nothingLinked: Boolean) {
@@ -184,25 +209,41 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
     private fun mainContainer(b: WorkloadBinding, p: PodInfo) =
         p.app.firstOrNull { it.name == b.container }?.name ?: p.app.firstOrNull()?.name ?: b.container ?: b.name
 
-    private fun menu(b: WorkloadBinding, c: java.awt.Component) {
+    private fun menu(b: WorkloadBinding, c: java.awt.Component, link: WorkloadBinding = b) {
         val menu = DefaultActionGroup().apply {
+            if (b.isRelease) {
+                val watched = service.isWorkloadWatched(b.id)
+                add(action(if (watched) "Stop Health Notifications" else "Notify on Health Changes",
+                    "Balloon when a running Deployment of this release becomes degraded, unreadable or not found, and when it recovers", if (watched) StatusUi.bellFilled else StatusUi.bell) {
+                    service.setWorkloadWatched(b, !watched); shown = null; refresh()
+                })
+                addSeparator()
+                add(action("Edit Link…", null, AllIcons.Actions.Edit) { openDialog(b) })
+                add(action("Copy kubectl Command", "A read-only command for this release, to run yourself", AllIcons.Actions.Copy) {
+                    CopyPasteManager.getInstance().setContents(StringSelection("kubectl --context ${b.context} -n ${b.namespace} get deploy,pods -l ${b.releaseSelector}"))
+                })
+                addSeparator()
+                add(action("Remove Link", null, AllIcons.General.Remove) { remove(b) })
+                ActionManager.getInstance().createActionPopupMenu("PipeDeckWorkload", this).component.show(c, 0, c.height)
+                return
+            }
             add(action("Logs of All Pods", "Main container of every pod, merged and prefixed by pod, live", dev.pipedeck.ui.details.PipelineDetailPanel.LOGS_ICON) { allLogs(b) })
             if (KubeTerminal.available()) add(action("Open in Terminal", "A Terminal tab with kubectl get for this Deployment typed in; you press Enter", WorkloadCard.TERMINAL_ICON) { deploymentTerminal(b) })
             add(action("Deployment Events", "Recent events for the Deployment, its ReplicaSets and pods", AllIcons.General.Information) {
                 KubeEditorOpener.openEvents(project, EventScope.Deployment(b), key)
             })
-            val watched = service.isWorkloadWatched(b.id)
+            val watched = service.isWorkloadWatched(link.id)
             add(action(if (watched) "Stop Health Notifications" else "Notify on Health Changes",
                 "Balloon when this workload becomes degraded, unreadable or not found, and when it recovers", if (watched) StatusUi.bellFilled else StatusUi.bell) {
-                service.setWorkloadWatched(b, !watched); shown = null; refresh()
+                service.setWorkloadWatched(link, !watched); shown = null; refresh()
             })
             addSeparator()
-            add(action("Edit Link…", null, AllIcons.Actions.Edit) { openDialog(b) })
+            add(action("Edit Link…", null, AllIcons.Actions.Edit) { openDialog(link) })
             add(action("Copy kubectl Command", "A read-only command for this workload, to run yourself", AllIcons.Actions.Copy) {
                 CopyPasteManager.getInstance().setContents(StringSelection("kubectl --context ${b.context} -n ${b.namespace} get deployment ${b.name}"))
             })
             addSeparator()
-            add(action("Remove Link", null, AllIcons.General.Remove) { remove(b) })
+            add(action("Remove Link", null, AllIcons.General.Remove) { remove(link) })
         }
         ActionManager.getInstance().createActionPopupMenu("PipeDeckWorkload", menu).component.show(c, 0, c.height)
     }
@@ -245,7 +286,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
 
     private fun remove(b: WorkloadBinding) {
         val ok = Messages.showYesNoDialog(
-            project, "Remove the link to ${b.name} (${b.environment})? Nothing changes in the cluster.", "Remove Workload Link",
+            project, "Remove the link to ${if (b.isRelease) "Helm release " else ""}${b.name} (${b.environment})? Nothing changes in the cluster.", "Remove Workload Link",
             "Remove", "Cancel", Messages.getQuestionIcon(),
         ) == Messages.YES
         if (ok) { service.removeWorkloadBinding(b.id); refresh() }
