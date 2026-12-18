@@ -735,14 +735,15 @@ class PipelineDetailPanel(
                 (b.finishedAt?.let { "<br>Finished ${StatusUi.absolute(it)}" } ?: "") +
                 "<br>Build ID ${StringUtil.escapeXmlEntities(b.key.id)}" + commitTooltip(b) + "</html>",
             trailingText = age,
+            // Optional actions first, so the ones every row has keep the same place.
             actions = listOfNotNull(
+                if (aiFor(b)) RowAction(ACTION_AI, AiEntryPoints.ICON, "Summarise the failure of #$n with AI") else null,
                 when {
                     !service.buildCommandsEnabled -> null
                     b.status.isActive -> RowAction(ACTION_ABORT, AllIcons.Actions.Suspend, "Abort #$n…")
                     else -> RowAction(ACTION_RERUN, AllIcons.Actions.Restart, "Rerun #$n with the same inputs…")
                 },
                 RowAction(ACTION_LOGS, LOGS_ICON, "View logs of #$n (Space)"),
-                if (aiFor(b)) RowAction(ACTION_AI, AiEntryPoints.ICON, "Summarise the failure of #$n with AI") else null,
                 RowAction(ACTION_COPY, AllIcons.Actions.Copy, "Copy build ID"),
                 service.webUrl(b.key)?.let { RowAction(ACTION_WEB, AllIcons.General.Web, "Open #$n in browser") },
             ),

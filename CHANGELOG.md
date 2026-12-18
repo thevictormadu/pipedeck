@@ -4,7 +4,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 `<change-notes>` in `plugin.xml`.
 
 ## Unreleased
-- Nothing yet.
+- Build rows: the "Summarise with AI" button (failed builds only) now comes first, so Rerun, Logs, Copy and Browser stay in the same place on every row.
 
 ## 1.1.0 (prepared 18 Dec 2026, not yet published)
 ### New
