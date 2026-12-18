@@ -160,9 +160,10 @@ class KubeDiscoveryService(private val cs: CoroutineScope) : PersistentStateComp
                 }
                 progress = Progress(0, todo.size)
                 changed()
+                var finished = tree.failure?.kind !in STOP
                 for ((i, s) in todo.withIndex()) {
                     // Kubernetes turned off (or the context changed) mid-scan: stop at once.
-                    if (!active()) break
+                    if (!active()) { finished = false; break }
                     val r = WorkloadVerifier.deployments(cli, s)
                     set(s, when (r) {
                         is KubeCall.Ok -> WorkloadFinder.Listing(Instant.now(), r.value, null)
@@ -170,9 +171,11 @@ class KubeDiscoveryService(private val cs: CoroutineScope) : PersistentStateComp
                     })
                     progress = Progress(i + 1, todo.size)
                     // Sign-in or network problems fail every namespace the same way: stop and retry next time.
-                    if (r is KubeCall.Failed && r.failure.kind in STOP) break
+                    if (r is KubeCall.Failed && r.failure.kind in STOP) { finished = false; break }
                     if ((i + 1) % 10 == 0) changed()
                 }
+                // The retry pause is only for scans that could not finish; a new namespace is picked up straight away.
+                if (finished) lastAttempt = null
             } finally {
                 progress = null
                 running.set(false)

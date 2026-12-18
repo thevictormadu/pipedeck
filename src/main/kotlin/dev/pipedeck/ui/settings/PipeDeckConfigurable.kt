@@ -153,6 +153,7 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
         }
         val connectionBefore = AppSettings.getInstance().state.let { listOf(it.flyPath, it.flyTarget, it.flyTeam) }
         val compactBefore = AppSettings.getInstance().state.let { listOf(it.compactList, it.kubernetesEnabled, it.buildCommandsEnabled, it.concourseApiEnabled) }
+        val kubeBefore = AppSettings.getInstance().state.let { listOf(it.kubernetesEnabled, it.kubeContext, it.kubeNamespace) }
         super.apply()
         val connectionAfter = AppSettings.getInstance().state.let { listOf(it.flyPath, it.flyTarget, it.flyTeam) }
         if (connectionAfter != connectionBefore) {
@@ -160,6 +161,10 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
         }
         if (AppSettings.getInstance().state.let { listOf(it.compactList, it.kubernetesEnabled, it.buildCommandsEnabled, it.concourseApiEnabled) } != compactBefore) {
             ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).touch() }
+        }
+        // New namespaces or context: discover now (a no-op when the saved discovery already covers them).
+        if (AppSettings.getInstance().state.let { listOf(it.kubernetesEnabled, it.kubeContext, it.kubeNamespace) } != kubeBefore) {
+            ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).scanNamespaces() }
         }
     }
 }

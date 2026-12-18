@@ -51,7 +51,7 @@ internal class KubernetesForm(private val s: AppSettings.State) {
                         "Deployments here named like a pipeline are suggested in its RUNTIME section; one with exactly the pipeline's name is linked automatically.")
             }
             row("") {
-                discovery = comment(discoveryText(), MAX_LINE_LENGTH_WORD_WRAP).component
+                discovery = comment(discoveryText(), MAX_LINE_LENGTH_WORD_WRAP).component.also(::followDiscovery)
                 link("Rediscover now") { rediscover() }.applyToComponent { toolTipText = "Reads the namespace hierarchy again and lists Deployment names in every namespace found" }
             }
             row { button("Check Access") { check() } }
@@ -113,9 +113,11 @@ internal class KubernetesForm(private val s: AppSettings.State) {
         discoveryService.progress?.let { return "Discovering namespaces and listing Deployments… ${it.done} of ${it.total}" }
         if (discoveryService.scanning) return "Discovering namespaces…"
         val d = discoveryService.discovered(currentContext().ifEmpty { s.kubeContext })
-            ?: return "Namespaces under the same parent (HNC) are discovered in the background after pipelines load."
+            ?: return "Namespaces under the same parent (HNC) are discovered in the background after you save."
         val ago = com.intellij.util.text.DateFormatUtil.formatPrettyDateTime(d.at.toEpochMilli())
         val f = d.failure
+        val pending = namespaces.valuesIncludingTyped().filter { it !in d.seeds && it !in d.namespaces }
+        if (pending.isNotEmpty()) return "Not discovered yet: ${esc(pending.joinToString())}. Discovery runs when you save."
         return when {
             f != null && d.namespaces.isEmpty() && f.kind in setOf(KubeFailureKind.UNSUPPORTED, KubeFailureKind.FORBIDDEN, KubeFailureKind.NOT_FOUND) ->
                 "No namespace hierarchy (HNC) readable on this cluster, so only the namespaces above are searched."
@@ -125,6 +127,21 @@ internal class KubernetesForm(private val s: AppSettings.State) {
                 "their Deployments are suggested too · $ago"
         }
     }
+
+    /** Keeps the status line current while the settings page shows (scans also start on save and after pipelines load). */
+    private fun followDiscovery(pane: javax.swing.JEditorPane) {
+        val timer = javax.swing.Timer(1_000) {
+            val text = discoveryText()
+            if (text != lastDiscoveryText) { lastDiscoveryText = text; pane.text = text }
+        }
+        pane.addHierarchyListener { e ->
+            if (e.changeFlags and java.awt.event.HierarchyEvent.SHOWING_CHANGED.toLong() != 0L) {
+                if (pane.isShowing) timer.start() else timer.stop()
+            }
+        }
+    }
+
+    private var lastDiscoveryText: String? = null
 
     private fun rediscover() {
         namespaces.commit()
