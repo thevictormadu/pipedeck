@@ -137,8 +137,11 @@ class KubeDiscoveryService(private val cs: CoroutineScope) : PersistentStateComp
      * Rediscovers the namespaces under [configured]'s HNC parents and lists Deployment names in all of them, skipping
      * what is still fresh unless [force]. One scan at a time; listeners hear about progress.
      */
-    fun scan(context: String, configured: List<String>, force: Boolean = false) {
-        if (context.isBlank() || configured.isEmpty()) return
+    fun scan(
+        context: String, configured: List<String>, force: Boolean = false,
+        active: () -> Boolean = { AppSettings.getInstance().state.let { it.kubernetesEnabled && it.kubeContext == context } },
+    ) {
+        if (context.isBlank() || configured.isEmpty() || !active()) return
         val now = Instant.now()
         if (!force && (backingOff(context, now) || !stale(context, configured, now))) return
         if (!running.compareAndSet(false, true)) return
@@ -158,6 +161,8 @@ class KubeDiscoveryService(private val cs: CoroutineScope) : PersistentStateComp
                 progress = Progress(0, todo.size)
                 changed()
                 for ((i, s) in todo.withIndex()) {
+                    // Kubernetes turned off (or the context changed) mid-scan: stop at once.
+                    if (!active()) break
                     val r = WorkloadVerifier.deployments(cli, s)
                     set(s, when (r) {
                         is KubeCall.Ok -> WorkloadFinder.Listing(Instant.now(), r.value, null)

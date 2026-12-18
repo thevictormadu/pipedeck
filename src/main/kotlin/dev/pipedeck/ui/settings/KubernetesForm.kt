@@ -128,7 +128,8 @@ internal class KubernetesForm(private val s: AppSettings.State) {
 
     private fun rediscover() {
         namespaces.commit()
-        discoveryService.scan(currentContext(), namespaces.values, force = true)
+        val context = currentContext()
+        discoveryService.scan(context, namespaces.values, force = true) { enabled.isSelected && currentContext() == context }
         discovery.text = discoveryText()
         background {
             // Settings have no lifecycle hook here; follow the scan for at most 10 minutes.
