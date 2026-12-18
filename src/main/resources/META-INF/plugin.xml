@@ -9,13 +9,18 @@
           <li>Pipelines across the teams you choose, sorted by recent activity, with status, favourites and filters.</li>
           <li>Job and build history, failure notifications for the pipelines you follow, and live build logs in editor tabs
           with search, error navigation and links to your source files.</li>
-          <li>Optional, with confirmation: trigger a new build, rerun with the same inputs, or abort a build.</li>
+          <li>Resources with their last check, and why a job is stuck (paused, failing input check, waiting for inputs).</li>
+          <li>Optional, with confirmation: trigger, rerun or abort builds; pause or unpause pipelines and jobs; check, pin
+          or unpin resource versions.</li>
+          <li>Optional: the commit each build used (author and message), read from the Concourse API.</li>
+          <li>Navigate › Concourse Pipeline or Job: jump to any pipeline or job by typing.</li>
           <li>Optional Kubernetes view (read-only <code>kubectl</code>): Deployments, pods, logs, events, ConfigMaps and
           Secrets for the services a pipeline deploys.</li>
           <li>Optional "Summarise with AI" for failed builds and logs, using your own AI command-line tool on a masked excerpt.</li>
         </ul>
-        <p>PipeDeck never logs in, syncs or changes pipelines, and never reads your tokens. Not affiliated with or endorsed by
-        the Concourse project.</p>
+        <p>PipeDeck never syncs Fly or edits pipeline configuration, and actions that change anything are off until you turn
+        them on. It reads your <code>fly login</code> token only if you turn on build commits, and then only for read-only
+        requests to that target's own server. Not affiliated with or endorsed by the Concourse project.</p>
     ]]></description>
     <change-notes><![CDATA[
         <p><b>1.0.1</b>: fixes the Marketplace compatibility report for IntelliJ-based IDEs 2025.1–2025.2 (Terminal API). No functional changes.</p>

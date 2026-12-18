@@ -1,0 +1,9 @@
+{
+ "inputs": [
+  {"name": "app", "version": {"commit": "49db06a3c76d46f89a9474b92efcb30704b99360", "ref": "payments-api-0.83.0"}, "pipeline_id": 7, "first_occurrence": false},
+  {"name": "app-metadata", "version": {"ref": "e7fb5785c9a06a65b7b010a7f9a269005aa5599b"}, "pipeline_id": 7, "first_occurrence": true},
+  {"name": "main-lock", "version": {"ref": "8d26f280c0d60b105caa30f886a4cc3786630c58"}, "pipeline_id": 7, "first_occurrence": true},
+  {"name": "every-hour", "version": {"time": "2026-12-17T20:00:00Z"}, "pipeline_id": 7, "first_occurrence": true}
+ ],
+ "outputs": [{"name": "app-metadata", "version": {"ref": "36fd8ec8f957e444c30bf333d76f8ed3e49ccdd1"}}]
+}

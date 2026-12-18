@@ -42,6 +42,9 @@ class AppSettings : PersistentStateComponent<AppSettings.State> {
         /** Trigger, rerun and abort builds (decision 74); off until the user turns it on. */
         var buildCommandsEnabled: Boolean = false
 
+        /** Exact build commits via the Concourse API with the ~/.flyrc token (decision 86); off until the user turns it on. */
+        var concourseApiEnabled: Boolean = false
+
         /** Summarise logs with the user's own AI CLI (decision 76); off until the user turns it on. */
         var aiEnabled: Boolean = false
         var aiPreset: dev.pipedeck.application.ai.AiPreset = dev.pipedeck.application.ai.AiPreset.COPILOT

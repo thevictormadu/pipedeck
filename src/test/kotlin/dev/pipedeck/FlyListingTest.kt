@@ -114,7 +114,7 @@ class FlyListingTest {
 
     // ---- provider ---------------------------------------------------------------------------------------------
 
-    private class Runner(val streamed: List<StreamEvent> = emptyList(), val answer: (List<String>) -> CommandResult) : CommandRunner {
+    internal class Runner(val streamed: List<StreamEvent> = emptyList(), val answer: (List<String>) -> CommandResult) : CommandRunner {
         val calls = mutableListOf<List<String>>()
         override suspend fun run(spec: CommandSpec): CommandResult = synchronized(calls) { calls += spec.args }.let { answer(spec.args) }
         override fun stream(spec: CommandSpec): Flow<StreamEvent> { synchronized(calls) { calls += spec.args }; return streamed.asFlow() }
@@ -127,7 +127,7 @@ class FlyListingTest {
 
     private fun provider(runner: Runner, clock: () -> Instant = { now }, teams: String = ""): FlyCiProvider {
         val cli = FlyCli(runner) { fakeFly }
-        return FlyCiProvider(cli, FlyConnection(cli, clock), { "ci-main" }, { teams }, clock)
+        return FlyCiProvider(cli, FlyConnection(cli, clock), { "ci-main" }, { teams }, clock = clock)
     }
 
     private fun standard(streamed: List<StreamEvent> = emptyList(), builds: () -> CommandResult = { ok(fixture("builds.json")) }) = Runner(streamed) { args ->

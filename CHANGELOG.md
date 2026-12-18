@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Build commits (opt-in, Settings › Monitoring): build rows show the commit each build used (short SHA, author, message), with Copy Commit SHA and Open Commit in Browser; read-only Concourse API requests using your existing `fly login` token for that target only (decision 86).
 - Navigate › Concourse Pipeline or Job...: type to jump to any known pipeline or job (decision 85).
 - Pipeline details: Resources tab (type, last check with status and log, pinned version) and a "why is this job stuck" notice above the builds (paused pipeline/job, failing or missing input checks, pinned inputs, pending causes) (decision 84).
 - Build actions (opt-in) now include Pause/Unpause Pipeline, Pause/Unpause Job, Check Resource Now, Pin Version and Unpin, each confirmed (decision 83).

@@ -2,12 +2,18 @@ package dev.pipedeck.infrastructure.fly
 
 import dev.pipedeck.domain.model.*
 import dev.pipedeck.domain.ports.*
+import dev.pipedeck.infrastructure.concourse.ApiResult
+import dev.pipedeck.infrastructure.concourse.ConcourseApi
+import dev.pipedeck.infrastructure.concourse.FlyRc
+import dev.pipedeck.infrastructure.concourse.FlyRcTarget
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -29,6 +35,8 @@ class FlyCiProvider(
     private val target: () -> String,
     /** Comma-separated teams; empty = the target's own team. */
     private val teams: () -> String,
+    private val api: ConcourseApi = ConcourseApi(),
+    private val flyRc: () -> Map<String, FlyRcTarget> = { FlyRc.load() },
     private val clock: () -> Instant = Instant::now,
 ) : CiProvider {
     override val displayName = "Fly CLI"
@@ -150,6 +158,61 @@ class FlyCiProvider(
         }
     }
 
+    private class Types(val byName: Map<String, String>, val at: Instant)
+    private val resourceTypes = java.util.concurrent.ConcurrentHashMap<String, Types>()
+
+    /**
+     * Through the Concourse API with the target's `fly login` token (decision 86): the build's recorded inputs, then
+     * for at most [MAX_COMMIT_INPUTS] Git-like ones the matching version's metadata. The token goes only to the
+     * server this target and pipeline belong to.
+     */
+    override suspend fun buildCommits(build: BuildKey, jobInputs: List<JobInput>, linkedResource: String?): CiResult<List<BuildCommit>> {
+        val sc = scope ?: return CiResult.Failure(FailureReason.UNKNOWN, "Not connected yet.")
+        val pipeline = build.job.pipeline
+        if (build.checkedResource != null || !build.id.all(Char::isDigit)) return CiResult.Success(emptyList(), clock())
+        val rc = withContext(Dispatchers.IO) { runCatching { flyRc()[sc.target.name] }.getOrNull() }
+            ?: return CiResult.Failure(FailureReason.TARGET_MISSING, "Target ${sc.target.name} is not in ~/.flyrc.")
+        val server = FlyRefs.server(sc.target.url)
+        if (FlyRefs.server(rc.api) != server || pipeline.serverIdentity != server) {
+            return CiResult.Failure(FailureReason.UNKNOWN, "The ~/.flyrc API URL does not match this pipeline's server; the token is not sent.")
+        }
+        fun <T> fail(r: ApiResult<T>): CiResult.Failure<List<BuildCommit>> = when (r) {
+            is ApiResult.Unauthorized -> CiResult.Failure(FailureReason.AUTH_EXPIRED,
+                "The Concourse API refused the saved token.", hint = "fly -t ${sc.target.name} login")
+            is ApiResult.NotFound -> CiResult.Failure(FailureReason.UNKNOWN, "Concourse no longer has this build.")
+            is ApiResult.Failed -> CiResult.Failure(
+                if (r.timeout) FailureReason.TIMEOUT else if (r.offline) FailureReason.OFFLINE else FailureReason.UNKNOWN, r.message)
+            is ApiResult.Ok -> error("not a failure")
+        }
+        val inputs = when (val r = withContext(Dispatchers.IO) { api.buildResources(rc, build.id) }) {
+            is ApiResult.Ok -> FlyJson.buildInputs(r.value)
+            else -> return fail(r)
+        }
+        if (inputs.none { BuildCommits.sha(it.version) != null }) return CiResult.Success(emptyList(), clock())
+        val now = clock()
+        val types = resourceTypes[pipeline.stableId]?.takeIf { Duration.between(it.at, now) < TYPES_TTL }?.byName
+            ?: when (val r = resources(pipeline)) {
+                is CiResult.Success -> r.data.associate { it.name to it.type }.also { resourceTypes[pipeline.stableId] = Types(it, now) }
+                else -> null
+            }
+        val chosen = BuildCommits.candidates(inputs, jobInputs, types, linkedResource).take(MAX_COMMIT_INPUTS)
+        val vars = pipeline.instanceVars.takeIf { it.isNotEmpty() }?.let { v ->
+            if (v.values.any { it is JsonScalar.Str && it.value.trimStart().let { s -> s.startsWith("{") || s.startsWith("[") } }) null
+            else v.toSortedMap().entries.joinToString(",", "{", "}") { (k, x) -> JsonScalar.Str(k).json + ":" + x.json }
+        }
+        val nestedVars = pipeline.instanceVars.isNotEmpty() && vars == null
+        val commits = withContext(Dispatchers.IO) {
+            chosen.map { (input, resource) ->
+                val meta = if (nestedVars) null else when (val r = api.resourceVersion(rc, pipeline.team, pipeline.name, vars, resource, input.version)) {
+                    is ApiResult.Ok -> FlyJson.versionMetadata(r.value, input.version)
+                    else -> null
+                }
+                BuildCommits.commit(input, resource, meta)
+            }
+        }
+        return CiResult.Success(commits, clock())
+    }
+
     override suspend fun builds(job: JobKey, limit: Int): CiResult<List<BuildSummary>> {
         val sc = scope ?: return CiResult.Failure(FailureReason.UNKNOWN, "Not connected yet.")
         val args = listOf("-t", sc.target.name, "builds", "-j", FlyRefs.job(job), "-c", limit.toString(), "--json") +
@@ -248,7 +311,7 @@ class FlyCiProvider(
         val key = "${target()}|${parseTeams(teams())}"
         if (key != scopeKey) {
             scopeKey = key; scope = null
-            pipelines = emptyList(); feed.clear(); feedLoadedAt = null; jobsCache.clear(); checkBuilds.clear()
+            pipelines = emptyList(); feed.clear(); feedLoadedAt = null; jobsCache.clear(); checkBuilds.clear(); resourceTypes.clear()
         }
         val now = clock()
         scope?.takeIf { Duration.between(scopeCheckedAt, now) < SCOPE_RECHECK }?.let { return FlyCall.Ok(it) }
@@ -336,6 +399,8 @@ class FlyCiProvider(
     }
 
     companion object {
+        const val MAX_COMMIT_INPUTS = 3
+        val TYPES_TTL: Duration = Duration.ofMinutes(10)
         val INITIAL_WINDOW: Duration = Duration.ofDays(7)
         const val MAX_WINDOW_BUILDS = 5000
         const val PAGE = 300

@@ -157,6 +157,29 @@ object FlyJson {
      * Instance variables keep their JSON type. Nested objects/arrays (allowed by Concourse) are kept as their
      * compact JSON text so identity stays lossless; such pipelines are still listed.
      */
+    /** Inputs of `GET /api/v1/builds/ID/resources`; only scalar version fields are kept. */
+    fun buildInputs(e: JsonElement): List<dev.pipedeck.domain.model.BuildInput> {
+        val inputs = e.takeIf { it.isJsonObject }?.asJsonObject?.get("inputs")?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
+        return inputs.mapNotNull { i ->
+            val o = i.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val name = o.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: return@mapNotNull null
+            dev.pipedeck.domain.model.BuildInput(name, (o.get("version")?.takeIf { it.isJsonObject }?.asJsonObject?.let(::stringMap) ?: emptyMap()),
+                o.get("first_occurrence")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: false)
+        }
+    }
+
+    /** Metadata (`name` → `value`) of the version in a versions listing whose fields equal [version] exactly. */
+    fun versionMetadata(e: JsonElement, version: Map<String, String>): Map<String, String>? {
+        val items = e.takeIf { it.isJsonArray }?.asJsonArray ?: return null
+        val match = items.firstOrNull { it.isJsonObject && (it.asJsonObject.get("version")?.takeIf { v -> v.isJsonObject }?.asJsonObject?.let(::stringMap) ?: emptyMap<String, String>()) == version }?.asJsonObject ?: return null
+        val meta = match.get("metadata")?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyMap()
+        return meta.mapNotNull { m ->
+            val o = m.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val k = o.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: return@mapNotNull null
+            k to (o.get("value")?.takeIf { it.isJsonPrimitive }?.asString ?: return@mapNotNull null)
+        }.toMap()
+    }
+
     fun vars(e: JsonElement?): Map<String, JsonScalar> {
         if (e == null || !e.isJsonObject) return emptyMap()
         return e.asJsonObject.entrySet().associate { (k, v) -> k to scalar(v) }.toSortedMap()

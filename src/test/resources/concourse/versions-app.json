@@ -1,0 +1,10 @@
+[
+ {"id": 11, "version": {"commit": "49db06a3c76d46f89a9474b92efcb30704b99360", "ref": "payments-api-0.83.0"}, "enabled": true,
+  "metadata": [
+   {"name": "commit", "value": "49db06a3c76d46f89a9474b92efcb30704b99360"},
+   {"name": "author", "value": "Jane Doe"},
+   {"name": "author_date", "value": "2026-10-26 16:30:06 +0000"},
+   {"name": "message", "value": "Update shared library (#996)\n\n* details"},
+   {"name": "url", "value": "https://github.example/acme/payments/commit/49db06a3c76d46f89a9474b92efcb30704b99360"}
+  ]}
+]

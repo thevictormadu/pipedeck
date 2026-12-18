@@ -104,3 +104,9 @@ The repository is derived from the metadata `url`; only metadata names PipeDeck 
 - `fly watch -b <check build id>` replays a check's log (`initializing check: …`, `selected worker: …`, then the status).
 - `fly resource-versions --json`: `{id, version{…}, metadata[{name,value}], enabled}`; Git versions have `version.ref`.
 - `fly jobs --json`: `inputs: [{name, resource, trigger}]`; `paused` is omitted when false.
+
+## Concourse API for build commits (decision 86, server 8.3.4, runway read-only probes)
+- `GET /api/v1/builds/{id}/resources` → `{inputs:[{name, version, pipeline_id, first_occurrence}], outputs}`. Inputs are empty for builds of teams the user is not a member of.
+- Version shapes: git `{ref: SHA}`; git with tag filter `{commit: SHA, ref: TAG}`; pull-request `{commit, pr, state, ...}`. Git-backed `pool` locks also have SHA refs (excluded by type).
+- `GET /api/v1/teams/T/pipelines/P/resources/R/versions?filter=k:v&...&vars=JSON&limit=1` → version with `metadata` (`commit, author, author_date "2026-10-26 16:30:06 +0000", committer, branch, message, tags, url`).
+- `~/.flyrc` targets: `api`, `team`, `token{type: bearer, value}`, optional `insecure`, `ca_cert`.

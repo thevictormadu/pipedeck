@@ -352,6 +352,25 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         }
     }
 
+    fun testBuildRowsShowTheirCommitWhenTurnedOn() {
+        val service = dev.pipedeck.application.monitor.PipeDeckService.getInstance(project)
+        service.refreshNow()
+        com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("pipelines", { service.state.pipelines.isNotEmpty() }, 20)
+        val key = service.state.pipelines.first { it.key.name == "payment-service" }.key
+        val appState = dev.pipedeck.application.settings.AppSettings.getInstance().state
+        appState.concourseApiEnabled = true
+        val panel = dev.pipedeck.ui.details.PipelineDetailPanel(project, key, "integration-tests", null)
+        try {
+            com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("commits", { panel.buildIds().isNotEmpty() && panel.buildIds().all { panel.commitsOf(it) != null } }, 20)
+            val c = panel.commitsOf(panel.selectedBuildId()!!)!!.single()
+            assertEquals("Fix flaky retry in integration-tests", c.subject)
+            paint(panel.component, 900, "detail-commits")
+        } finally {
+            com.intellij.openapi.util.Disposer.dispose(panel)
+            appState.concourseApiEnabled = false
+        }
+    }
+
     fun testGotoPipelineIsInNavigateMenuAndFilters() {
         val am = com.intellij.openapi.actionSystem.ActionManager.getInstance()
         val action = am.getAction("PipeDeck.GotoPipeline")

@@ -25,6 +25,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.random.Random
@@ -102,6 +103,36 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     val buildCommandsEnabled: Boolean get() = settings.state.buildCommandsEnabled && provider.capabilities.buildCommands
 
     /** Where a build command goes, for the confirmation. */
+    /** Build commits through the Concourse API (decision 86): the user turned it on. */
+    val buildCommitsEnabled: Boolean get() = settings.state.concourseApiEnabled
+
+    private val commitCache = java.util.concurrent.ConcurrentHashMap<String, List<dev.pipedeck.domain.model.BuildCommit>>()
+    private val commitLimit = kotlinx.coroutines.sync.Semaphore(2)
+
+    /**
+     * Commits [build] used, or null when turned off. Finished builds are cached (their inputs never change); at most
+     * two lookups run at once. Failures are returned, not cached, so the next request retries.
+     */
+    suspend fun buildCommits(build: dev.pipedeck.domain.model.BuildSummary, job: dev.pipedeck.domain.model.JobSnapshot?): CiResult<List<dev.pipedeck.domain.model.BuildCommit>>? {
+        if (!buildCommitsEnabled) return null
+        val id = build.key.stableId
+        commitCache[id]?.let { return CiResult.Success(it, java.time.Instant.now()) }
+        val linked = bindings()[dev.pipedeck.application.presentation.PipelinePresentation.pipelineGroupKey(build.key.job.pipeline)]?.resource?.takeIf { it.isNotBlank() }
+        val r = commitLimit.withPermit {
+            commitCache[id]?.let { return@withPermit CiResult.Success(it, java.time.Instant.now()) }
+            provider.buildCommits(build.key, job?.inputs.orEmpty(), linked)
+        }
+        // A running build may still be fetching an input, so only finished builds' answers are kept.
+        if (r is CiResult.Success && build.status.isCompleted) {
+            if (commitCache.size > 2_000) commitCache.clear()
+            commitCache[id] = r.data
+        }
+        return r
+    }
+
+    fun cachedBuildCommits(build: dev.pipedeck.domain.model.BuildKey): List<dev.pipedeck.domain.model.BuildCommit>? =
+        if (buildCommitsEnabled) commitCache[build.stableId] else null
+
     val commandTarget: String get() = "Fly target ${settings.state.flyTarget}"
 
     /** Runs one confirmed command, then refreshes the pipeline so the change shows. Never retried. */
@@ -278,6 +309,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     /** Settings changed (e.g. scenario): drop in-flight results and everything derived from the old scope. */
     fun resetScope() {
         generation.incrementAndGet()
+        commitCache.clear()
         synchronized(this) {
             consecutiveFailures = 0; autoRetryBlocked = false; notified.clear()
             lastSavedAt = 0

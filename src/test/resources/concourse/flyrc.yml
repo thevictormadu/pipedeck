@@ -1,0 +1,22 @@
+targets:
+  ci-main:
+    api: https://ci.example.invalid
+    team: team-a
+    token:
+      type: bearer
+      value: TOKEN-ci-main
+  "private ca":
+    api: 'https://ci.internal.example:8443/'
+    team: main
+    insecure: false
+    ca_cert: |
+      -----BEGIN CERTIFICATE-----
+      AAAA
+      -----END CERTIFICATE-----
+    token:
+      type: Bearer
+      value: "TOKEN-private"
+  old:
+    api: https://old.example.invalid
+    team: team-b
+    insecure: true

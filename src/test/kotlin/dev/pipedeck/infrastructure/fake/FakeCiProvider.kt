@@ -264,6 +264,14 @@ class FakeCiProvider(
         }, clock())
     }
 
+    /** Every build used one demo commit of `source`, derived from its id. */
+    override suspend fun buildCommits(build: BuildKey, jobInputs: List<JobInput>, linkedResource: String?): CiResult<List<BuildCommit>> {
+        gate()?.let { return it }
+        val sha = java.security.MessageDigest.getInstance("SHA-1").digest(build.stableId.toByteArray()).joinToString("") { "%02x".format(it) }
+        return CiResult.Success(listOf(BuildCommit("source", "source", sha, null, "Demo Author", clock(),
+            "Fix flaky retry in ${build.job.name}\n\nDetails", "https://git.example.invalid/demo/commit/$sha")), clock())
+    }
+
     /** Simulated: a trigger or rerun adds a pending build (demo numbering), an abort marks the build aborted. */
     override suspend fun run(command: dev.pipedeck.domain.ports.CiCommand): CiResult<String> {
         gate()?.let { return it }

@@ -73,6 +73,8 @@ tasks.test {
     providers.gradleProperty("pipedeck.snapshotDir").orNull?.let { systemProperty("pipedeck.snapshotDir", it) }
     // -Ppipedeck.kubeScope=CONTEXT/NAMESPACE runs the read-only kubectl check against an owner-approved namespace.
     providers.gradleProperty("pipedeck.kubeScope").orNull?.let { systemProperty("pipedeck.kubeScope", it) }
+    // -Ppipedeck.liveBuild=TARGET/BUILD_ID reads that build's commits through the Concourse API (read-only GETs).
+    providers.gradleProperty("pipedeck.liveBuild").orNull?.let { systemProperty("pipedeck.liveBuild", it) }
 }
 
 // Open the bundled sample folder in the sandbox IDE (override with -Ppipedeck.project=/path).

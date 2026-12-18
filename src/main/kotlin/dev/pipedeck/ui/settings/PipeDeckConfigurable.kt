@@ -40,9 +40,17 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
             group("Connection") { FlyConnectionForm(s).build(this) }
             group("Build Actions") {
                 row {
-                    checkBox("Allow triggering, rerunning and aborting builds").bindSelected(s::buildCommandsEnabled)
-                        .comment("Adds Trigger New Build to jobs, and Rerun with Same Inputs / Abort to builds. Each asks for confirmation and runs " +
-                            "<code>fly trigger-job</code>, <code>rerun-build</code> or <code>abort-build</code> on that exact job or build.")
+                    checkBox("Allow build, pause, check and pin actions").bindSelected(s::buildCommandsEnabled)
+                        .comment("Adds Trigger / Rerun / Abort for builds, Pause / Unpause for pipelines and jobs, and Check Now / Pin / Unpin for " +
+                            "resources. Each asks for confirmation and runs the matching <code>fly</code> command on that exact pipeline, job, build or resource.")
+                }
+            }
+            group("Build Commits") {
+                row {
+                    checkBox("Show the commit each build used").bindSelected(s::concourseApiEnabled)
+                        .comment("Reads the build's inputs and the commit's author and message from the Concourse API, using the token " +
+                            "<code>fly login</code> saved in <code>~/.flyrc</code> for the selected target. Read-only GET requests to that server only; " +
+                            "the token is never stored, logged or passed on a command line.")
                 }
             }
         }
@@ -144,13 +152,13 @@ class PipeDeckConfigurable : BoundSearchableConfigurable("PipeDeck", "dev.pipede
             }
         }
         val connectionBefore = AppSettings.getInstance().state.let { listOf(it.flyPath, it.flyTarget, it.flyTeam) }
-        val compactBefore = AppSettings.getInstance().state.let { listOf(it.compactList, it.kubernetesEnabled, it.buildCommandsEnabled) }
+        val compactBefore = AppSettings.getInstance().state.let { listOf(it.compactList, it.kubernetesEnabled, it.buildCommandsEnabled, it.concourseApiEnabled) }
         super.apply()
         val connectionAfter = AppSettings.getInstance().state.let { listOf(it.flyPath, it.flyTarget, it.flyTeam) }
         if (connectionAfter != connectionBefore) {
             ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).resetScope() }
         }
-        if (AppSettings.getInstance().state.let { listOf(it.compactList, it.kubernetesEnabled, it.buildCommandsEnabled) } != compactBefore) {
+        if (AppSettings.getInstance().state.let { listOf(it.compactList, it.kubernetesEnabled, it.buildCommandsEnabled, it.concourseApiEnabled) } != compactBefore) {
             ProjectManager.getInstance().openProjects.forEach { PipeDeckService.getInstance(it).touch() }
         }
     }

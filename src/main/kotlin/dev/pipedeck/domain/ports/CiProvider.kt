@@ -98,6 +98,13 @@ interface CiProvider {
     /** Versions Concourse has detected for [resource], newest first. */
     suspend fun resourceVersions(pipeline: PipelineKey, resource: String, limit: Int): CiResult<List<ResourceVersion>> =
         CiResult.Failure(FailureReason.UNKNOWN, "$displayName does not list resource versions.")
+
+    /**
+     * The commits [build] used through Git-like inputs, most relevant first (decision 86). [jobInputs] maps input
+     * names to resources; [linkedResource] is the resource the user linked to the project, ranked first.
+     */
+    suspend fun buildCommits(build: BuildKey, jobInputs: List<JobInput>, linkedResource: String?): CiResult<List<BuildCommit>> =
+        CiResult.Failure(FailureReason.UNKNOWN, "$displayName does not report build inputs.")
     /** All resources of a pipeline with their last check and pin. */
     suspend fun resources(pipeline: PipelineKey): CiResult<List<ResourceSnapshot>> =
         CiResult.Failure(FailureReason.UNKNOWN, "$displayName does not list resources.")

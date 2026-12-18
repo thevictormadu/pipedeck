@@ -17,6 +17,11 @@
 - Commands, resources and stuck explainer (decisions 83–84): `FlyListingTest` (exact write shapes incl. refused `--all/--async/-f/-c`, pause/check/pin argv, pin/unpin refused for other teams, resources parsing never exposes the check `plan`, check-build log key, job inputs/paused, version pin field), `StuckExplainerTest` (paused, failing/unchecked/pinned inputs, pending causes), smoke `testDetailExplainsStuckJobAndListsResources` (failing check first, notice, pause updates the notice; `detail-stuck-900`, `detail-resources-420/900`).
 - Go to Pipeline/Job (decision 85): `GotoTargetTest` (blank lists all, `pay/dep` and word-start matching, pipeline ranks before its jobs), smoke `testGotoPipelineIsInNavigateMenuAndFilters` (registered in `GoToTargetEx`, typing filters the chooser; `goto-pipeline-520`).
 
+## Build commits (decision 86)
+- `ConcourseApiTest`: flyrc parsing (quoted keys, token hidden in `toString`), GET allowlist and headers, refusals (insecure, non-bearer, user info, other server, redirects), input ranking and metadata, 401 → AUTH_EXPIRED.
+- `ConcourseApiLiveTest` (read-only, skipped unless set): `./gradlew test --tests '*ConcourseApiLiveTest*' -Ppipedeck.liveBuild=TARGET/PIPELINE_ID/BUILD_ID` (passed with runway).
+- Smoke `testBuildRowsShowTheirCommitWhenTurnedOn` renders `detail-commits-900`.
+
 ## NOT automated (manual checklist for Rider sandbox)
 1. Open the PipeDeck tool window (right stripe): a single "Pipelines" tab (no separate Inbox/Favourites) with search and filter chips: All▾ (All/Favourites/Subscribed/Unread), Status▾, Updated▾, Sort▾ (default Recently updated, which makes it behave like an inbox: unread pipelines are bold with a dot).
 2. Click a pipeline row (it is marked read): a pipeline tab opens **inside the tool window**, not the editor; click the same pipeline again: same tab is focused. Open a second pipeline: two tabs. Each detail tab has a close "x" on the tab and a "Close" link in its header.

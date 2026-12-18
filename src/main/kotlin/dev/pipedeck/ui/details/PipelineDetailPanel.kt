@@ -53,6 +53,10 @@ class PipelineDetailPanel(
     private var pinnedBuildId: String? = null
     private var history: List<BuildSummary> = emptyList()
     private var historyToken = 0
+    /** Commits per build id (decision 86); a failure message is kept per build so the tooltip can say why. */
+    private val commits = HashMap<String, List<BuildCommit>>()
+    private val commitErrors = HashMap<String, String>()
+    private var commitsToken = 0
     private var syncing = false
     private var stuckShown: List<StuckExplainer.Finding> = emptyList()
     private val running = HashSet<CiCommand>()
@@ -482,6 +486,7 @@ class PipelineDetailPanel(
 
     private fun applyHistory(builds: List<BuildSummary>, warning: String?, keepSelection: Boolean) {
         history = builds
+        loadCommits(builds)
         historyMessage.text = warning ?: ""
         historyMessage.isVisible = historyMessage.text.isNotEmpty()
         syncing = true
@@ -501,6 +506,35 @@ class PipelineDetailPanel(
         pinnedBuildId = b.key.id
         syncSelection(b)
     }
+
+    /** Commits of the listed builds, newest first, at most two requests at a time (the service limits that). */
+    private fun loadCommits(builds: List<BuildSummary>) {
+        if (!service.buildCommitsEnabled) { commits.clear(); commitErrors.clear(); return }
+        val my = ++commitsToken
+        val job = selectedJob?.let { k -> service.view(key)?.snapshot?.jobs?.firstOrNull { it.key == k } }
+        val todo = builds.filter { b -> b.key.id !in commits || !b.status.isCompleted }
+        if (todo.isEmpty()) return
+        scope.launch {
+            for (b in todo) {
+                val r = try { service.buildCommits(b, job) } catch (e: CancellationException) { throw e } catch (e: Exception) { null } ?: return@launch
+                withContext(Dispatchers.EDT) {
+                    if (my != commitsToken) return@withContext
+                    when (r) {
+                        is CiResult.Success -> { commits[b.key.id] = r.data; commitErrors.remove(b.key.id) }
+                        is CiResult.Partial -> { commits[b.key.id] = r.data; commitErrors.remove(b.key.id) }
+                        is CiResult.Failure -> commitErrors[b.key.id] = "${r.reason.title}. ${r.message}" + (r.hint?.let { " Run: $it" } ?: "")
+                    }
+                    buildsList.repaint()
+                }
+                // An expired token or an unreachable server fails every build the same way: stop after the first.
+                if (r is CiResult.Failure && r.reason != FailureReason.UNKNOWN) return@launch
+                if (my != commitsToken) return@launch
+            }
+        }
+    }
+
+    internal fun commitsOf(buildId: String): List<BuildCommit>? = commits[buildId]
+    internal fun buildIds(): List<String> = history.map { it.key.id }
 
     /** User chose a build in the list. */
     private fun pickBuild(b: BuildSummary) {
@@ -677,6 +711,14 @@ class PipelineDetailPanel(
         }
         add(action("Copy Build ID", null, AllIcons.Actions.Copy) { copyBuildId(b) })
         if (service.webUrl(b.key) != null) add(browserAction("Open Build in Browser") { service.webUrl(b.key) })
+        commits[b.key.id]?.takeIf { it.isNotEmpty() }?.let { list ->
+            addSeparator()
+            for (c in list) {
+                val suffix = if (list.size > 1) " (${c.resource})" else ""
+                add(action("Copy Commit SHA$suffix", c.sha, AllIcons.Actions.Copy) { CopyPasteManager.getInstance().setContents(StringSelection(c.sha)) })
+                c.url?.let { u -> add(browserAction("Open Commit in Browser$suffix", "Open ${c.short} on the Git host") { u }) }
+            }
+        }
     }
 
     private fun describeBuild(b: BuildSummary): RowContent {
@@ -687,16 +729,18 @@ class PipelineDetailPanel(
         ).joinToString("  ·  ")
         val age = StatusUi.relative(b.changedAt, now)
         val n = b.key.number
+        val commit = commits[b.key.id]?.firstOrNull()
         return RowContent(
             title = "#$n",
-            accessibleName = "Build $n, ${b.status.label}, $timing, $age",
+            accessibleName = "Build $n, ${b.status.label}, $timing, $age" + (commit?.let { ", commit ${it.short}" } ?: ""),
             bold = b.status.isProblem,
             badge = statusBadge(b.status),
-            detail = timing,
+            tags = listOfNotNull(commit?.let { Tag(it.short + (it.label?.let { l -> " $l" } ?: "")) }),
+            detail = listOfNotNull(timing.takeIf { it.isNotEmpty() }, commit?.let(::commitLine)).joinToString("  ·  "),
             accent = if (b.status.isProblem) RowColors.failure else null,
             tooltip = "<html><b>#$n</b> ${b.status.label}<br>Started ${b.startedAt?.let { StatusUi.absolute(it) } ?: "unknown"}" +
                 (b.finishedAt?.let { "<br>Finished ${StatusUi.absolute(it)}" } ?: "") +
-                "<br>Build ID ${StringUtil.escapeXmlEntities(b.key.id)}</html>",
+                "<br>Build ID ${StringUtil.escapeXmlEntities(b.key.id)}" + commitTooltip(b) + "</html>",
             trailingText = age,
             actions = listOfNotNull(
                 when {
@@ -710,6 +754,21 @@ class PipelineDetailPanel(
                 service.webUrl(b.key)?.let { RowAction(ACTION_WEB, AllIcons.General.Web, "Open #$n in browser") },
             ),
         )
+    }
+
+    private fun commitLine(c: BuildCommit): String? =
+        listOfNotNull(c.author, c.subject).joinToString(": ").takeIf { it.isNotEmpty() }
+
+    private fun commitTooltip(b: BuildSummary): String {
+        val esc = StringUtil::escapeXmlEntities
+        commitErrors[b.key.id]?.let { return "<br><br>Commit unavailable: ${esc(it)}" }
+        val list = commits[b.key.id] ?: return ""
+        if (list.isEmpty()) return "<br><br>No Git input recorded for this build."
+        return list.joinToString("") { c ->
+            "<br><br><b>${esc(c.resource)}</b> <code>${esc(c.short)}</code>" + (c.label?.let { " ${esc(it)}" } ?: "") +
+                (c.author?.let { "<br>${esc(it)}" + (c.date?.let { d -> ", ${StatusUi.absolute(d)}" } ?: "") } ?: "") +
+                (c.subject?.let { "<br>${esc(it.take(200))}" } ?: "")
+        }
     }
 
     /** Failed or errored finished builds, when the user turned AI summaries on. */
