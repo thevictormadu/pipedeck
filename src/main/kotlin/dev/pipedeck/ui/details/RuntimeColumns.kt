@@ -61,8 +61,8 @@ internal class RuntimeColumns(private val host: Host) {
 
     private val links = CollectionListModel<WorkloadBinding>()
     private val members = CollectionListModel<RuntimeNav.Member>()
-    private val linkList = JBList(links)
-    private val memberList = JBList(members)
+    private val linkList = fitted(links)
+    private val memberList = fitted(members)
     private val releaseInfo = JPanel(VerticalLayout(0)).apply { isOpaque = false; border = JBUI.Borders.empty(0, 8, 4, 8) }
     private val detailHolder = object : JPanel(BorderLayout()), javax.swing.Scrollable {
         override fun getPreferredScrollableViewportSize() = preferredSize
@@ -305,7 +305,15 @@ internal class RuntimeColumns(private val host: Host) {
         isOpaque = false; add(title, BorderLayout.NORTH); add(body, BorderLayout.CENTER)
     }
 
-    private fun scroll(list: JList<*>) = JBScrollPane(list).apply { border = JBUI.Borders.empty(); isOpaque = false; viewport.isOpaque = false }
+    private fun scroll(list: JList<*>) = JBScrollPane(list).apply {
+        border = JBUI.Borders.empty(); isOpaque = false; viewport.isOpaque = false
+        horizontalScrollBarPolicy = JBScrollPane.HORIZONTAL_SCROLLBAR_NEVER
+    }
+
+    /** Rows take the column's width, so long text is shortened with … and the ⋮ stays visible. */
+    private fun <T> fitted(model: CollectionListModel<T>) = object : JBList<T>(model) {
+        override fun getScrollableTracksViewportWidth() = true
+    }
 
     private fun muted(selected: Boolean, focused: Boolean) = if (selected && focused) UIUtil.getListSelectionForeground(true) else UIUtil.getContextHelpForeground()
 
@@ -323,8 +331,18 @@ internal class RuntimeColumns(private val host: Host) {
         minimumSize = Dimension(0, preferredSize.height)
     }
 
-    private fun pill(h: WorkloadHealth?, selected: Boolean) = BadgeComponent().apply {
-        update(WorkloadCard.badge(h ?: WorkloadHealth.UNKNOWN), selected, compact = true)
+    /** Pills share the widest pill's width so the names line up. */
+    private val pillWidth by lazy {
+        WorkloadHealth.entries.maxOf { BadgeComponent().apply { update(WorkloadCard.badge(it), false, compact = false) }.preferredSize.width }
+    }
+
+    private fun pill(h: WorkloadHealth?, selected: Boolean): JComponent {
+        val badge = BadgeComponent().apply { update(WorkloadCard.badge(h ?: WorkloadHealth.UNKNOWN), selected, compact = false) }
+        return JPanel(BorderLayout()).apply {
+            isOpaque = false
+            add(badge, BorderLayout.WEST)
+            preferredSize = Dimension(pillWidth, badge.preferredSize.height)
+        }
     }
 
     private inner class LinkRenderer : ListCellRenderer<WorkloadBinding> {

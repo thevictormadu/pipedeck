@@ -220,6 +220,56 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         assertTrue(anchors.all { it is com.intellij.ui.InplaceButton || it is com.intellij.ui.components.ActionLink })
     }
 
+    fun testRuntimeColumnsDrillDown() {
+        val now = java.time.Instant.now()
+        val rel = dev.pipedeck.application.workload.WorkloadBinding("r1", "g", "deploy", "nft", "dev-eks", "team-a-nft", "leas-ed", null, null, now, kind = dev.pipedeck.application.workload.WorkloadBinding.KIND_RELEASE)
+        val single = dev.pipedeck.application.workload.WorkloadBinding("d1", "g", "deploy", "stable-it", "dev-eks", "team-a", "leas-ed", null, "uid", now)
+        fun dep(name: String, replicas: Int, ready: Int = replicas) = dev.pipedeck.application.workload.DeploymentStatus(name, "uid", 4, 4, replicas, replicas,
+            ready, ready, replicas - ready, "7", false, mapOf("app" to name), false, mapOf("app" to name), mapOf(name to "registry.example/$name:1.4.2"), emptyList(), emptyList())
+        fun pod(n: String) = dev.pipedeck.application.workload.PodInfo(n, n, "rs", "rs", emptyMap(), "Running",
+            listOf(dev.pipedeck.application.workload.ContainerInfo("app", "img", null, true, 0, "running", null, null, null, null, null)), now.minusSeconds(600), false, "node-1", true)
+        fun child(name: String, replicas: Int, ready: Int = replicas) = rel.copy(id = "r1/$name", kind = dev.pipedeck.application.workload.WorkloadBinding.KIND_DEPLOYMENT, name = name).let {
+            dev.pipedeck.application.workload.WorkloadSnapshot(it, now, dep(name, replicas, ready), emptyList(), List(ready) { i -> pod("$name-$i") })
+        }
+        val release = dev.pipedeck.application.workload.ReleaseSnapshot(rel, now,
+            listOf(child("orchestrator", 2), child("scheduler", 2, 1), child("wiremock", 0), child("kafka-mock", 0)), tests = emptyList())
+        val plain = dev.pipedeck.application.workload.WorkloadSnapshot(single, now, dep("leas-ed", 3), emptyList(), List(3) { pod("leas-ed-$it") })
+        val details = mutableListOf<String>()
+        val cols = dev.pipedeck.ui.details.RuntimeColumns(object : dev.pipedeck.ui.details.RuntimeColumns.Host {
+            override val sharedName: String? = "leas-ed"
+            override val sharedContext: String? = "dev-eks"
+            override fun release(b: dev.pipedeck.application.workload.WorkloadBinding) = release.takeIf { b.id == "r1" }
+            override fun snapshot(b: dev.pipedeck.application.workload.WorkloadBinding) = plain.takeIf { b.id == "d1" }
+            override fun loading(id: String) = false
+            override fun watched(id: String) = id == "r1"
+            override fun linkMenu(b: dev.pipedeck.application.workload.WorkloadBinding, c: java.awt.Component, x: Int, y: Int) {}
+            override fun releaseNotices(b: dev.pipedeck.application.workload.WorkloadBinding, s: dev.pipedeck.application.workload.ReleaseSnapshot) = emptyList<javax.swing.JComponent>()
+            override fun detail(link: dev.pipedeck.application.workload.WorkloadBinding, member: dev.pipedeck.ui.details.RuntimeNav.Member, now: java.time.Instant): javax.swing.JComponent {
+                details += member.id
+                return javax.swing.JLabel("Details of ${member.id}")
+            }
+            override fun detailKey(link: dev.pipedeck.application.workload.WorkloadBinding, member: dev.pipedeck.ui.details.RuntimeNav.Member) = member.id
+        })
+        cols.update(listOf(rel, single), now, false)
+        val lists = com.intellij.util.ui.UIUtil.uiTraverser(cols.component).filter(com.intellij.ui.components.JBList::class.java).toList()
+        assertEquals(2, lists.size)
+        val (linkList, memberList) = lists
+        assertEquals(2, linkList.model.size)
+        linkList.selectedIndex = 0
+        com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        val ids = (0 until memberList.model.size).map { (memberList.model.getElementAt(it) as dev.pipedeck.ui.details.RuntimeNav.Member).id }
+        assertTrue(ids.toString(), ids.containsAll(listOf("r1/orchestrator", "r1/scheduler", "r1#stubs")))
+        memberList.selectedIndex = ids.indexOf("r1/scheduler")
+        com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals("r1/scheduler", details.last())
+        cols.update(listOf(rel, single), now.plusSeconds(5), false)
+        assertEquals("a poll keeps the selection", "r1/scheduler", (memberList.selectedValue as dev.pipedeck.ui.details.RuntimeNav.Member).id)
+        for (width in listOf(420, 700, 1000)) paint(cols.component, width, "runtime-columns", 320)
+        linkList.selectedIndex = (0 until linkList.model.size).first { (linkList.model.getElementAt(it) as dev.pipedeck.application.workload.WorkloadBinding).id == "d1" }
+        com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals("a Deployment link shows its details directly", "d1", details.last())
+    }
+
     fun testAiSummaryTabStreamsRenderedMarkdown() {
         val dir = java.nio.file.Files.createTempDirectory("pipedeck-ai-smoke")
         val script = dir.resolve("fake-ai").also {
