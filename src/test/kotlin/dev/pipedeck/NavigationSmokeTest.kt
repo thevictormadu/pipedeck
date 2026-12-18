@@ -285,6 +285,8 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             override fun loading(id: String) = false
             override fun watched(id: String) = id == "r1"
             override fun linkMenu(b: dev.pipedeck.application.workload.WorkloadBinding, c: java.awt.Component, x: Int, y: Int) {}
+            override fun lockLine(b: dev.pipedeck.application.workload.WorkloadBinding, now: java.time.Instant) =
+                ("Locked by PR #671 · stubbed_functional_tests #3 · 22m" to false).takeIf { b.id == "r1" }
             override fun releaseNotices(b: dev.pipedeck.application.workload.WorkloadBinding, s: dev.pipedeck.application.workload.ReleaseSnapshot) = emptyList<javax.swing.JComponent>()
             override fun detail(link: dev.pipedeck.application.workload.WorkloadBinding, member: dev.pipedeck.ui.details.RuntimeNav.Member, now: java.time.Instant): javax.swing.JComponent {
                 details += member.id
@@ -330,6 +332,17 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         assertTrue(tests.componentCount > 1)
         for (width in listOf(360, 700)) paint(tests, width, "helm-tests", 120)
         assertTrue("a Deployment link has no members column", !shows(memberList) && shows(linkList))
+        @Suppress("UNCHECKED_CAST") val typed = linkList as javax.swing.JList<dev.pipedeck.application.workload.WorkloadBinding>
+        val row = typed.cellRenderer.getListCellRendererComponent(typed, typed.model.getElementAt(0), 0, false, false) as java.awt.Container
+        assertTrue("the workload row names the lock holder", com.intellij.util.ui.UIUtil.uiTraverser(row).filter(javax.swing.JLabel::class.java).any { it.text.startsWith("Locked by PR #671") })
+        // Environment lock block (decision 102): held by an unnamed version, renewal overdue, commits off.
+        val lock = dev.pipedeck.application.workload.EnvLock("leas-ed-orchestrator", "leas-ed-orchestrator-0.325.0-SNAPSHOT-314422fb",
+            now.minusSeconds(1320), now.minusSeconds(300), 60)
+        val block = dev.pipedeck.ui.details.EnvLockUi.block(dev.pipedeck.ui.details.EnvLockUi.Resolved(lock, null, deployedHere = true, commitsOff = true), now, {}, {})
+        paint(block, 420, "env-lock", 140)
+        val texts = com.intellij.util.ui.UIUtil.uiTraverser(block).map { (it as? dev.pipedeck.ui.common.WrappingText)?.text ?: (it as? javax.swing.AbstractButton)?.text ?: "" }.toList().joinToString("\n")
+        assertTrue(texts, texts.contains("Locked by 0.325.0-SNAPSHOT-314422fb") && texts.contains("the version deployed here") &&
+            texts.contains("Not renewed") && texts.contains("Turn on build commits"))
     }
 
     fun testAiSummaryTabStreamsRenderedMarkdown() {

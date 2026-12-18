@@ -182,6 +182,8 @@ class WorkloadStatusTest {
             """{"metadata":{"name":"free"},"spec":{}}""",
         )))
         assertEquals(listOf("web-leader"), WorkloadRules.leases(pods, leases).map { it.name })
+        assertEquals("a pod-held lease is leader election, not an environment lock", listOf("free", "lookalike"),
+            EnvLocks.locks(leases, setOf("web-leader", "lookalike", "free"), pods).map { it.name }.sorted())
     }
 
     @Test fun routeStatusPathsAndGatewaysAndLeaseRenewalAreRead() {

@@ -66,8 +66,9 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         override fun loading(id: String) = service.workloads.loading(id)
         override fun watched(id: String) = service.isWorkloadWatched(id)
         override fun linkMenu(b: WorkloadBinding, c: java.awt.Component, x: Int, y: Int) = menu(b, c, b, x, y)
+        override fun lockLine(b: WorkloadBinding, now: Instant) = EnvLockUi.rowLine(locks(b), now)
         override fun releaseNotices(b: WorkloadBinding, s: dev.pipedeck.application.workload.ReleaseSnapshot) =
-            ReleaseCard.notices(s) + listOfNotNull(b.excluded.takeIf { it.isNotEmpty() }?.let {
+            lockBlocks(b) + ReleaseCard.notices(s) + listOfNotNull(b.excluded.takeIf { it.isNotEmpty() }?.let {
                 WorkloadCard.muted("${it.size} hidden: ${it.joinToString()}", "Deployments you unticked in Edit Link…")
             })
         override fun detail(link: WorkloadBinding, member: RuntimeNav.Member, now: Instant): javax.swing.JComponent = when (member) {
@@ -77,6 +78,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         }
         override fun detailKey(link: WorkloadBinding, member: RuntimeNav.Member): Any? = when (member) {
             is RuntimeNav.Deployment -> listOf(member.snapshot?.copy(observedAt = Instant.EPOCH), service.workloads.loading(link.id), ci(member.binding),
+                if (link.isRelease) null else locks(link).map { it.copy(holder = null) to it.holder?.key },
                 service.isWorkloadWatched(link.id), sharedName, sharedContext)
             is RuntimeNav.Tests -> listOf(member, service.workloads.release(link.id)?.goneTests)
             is RuntimeNav.Stubs -> null
@@ -191,7 +193,36 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
     }
 
     /** Details column for a Deployment: its card, always open. */
+    /** Environment locks of [link] with the build holding each, when it can be named (decision 102). */
+    private fun locks(link: WorkloadBinding): List<EnvLockUi.Resolved> {
+        val (locks, images) = if (link.isRelease) service.workloads.release(link.id)?.takeIf { it.binding == link }?.let { r ->
+            r.locks to r.deployments.flatMap { it.deployment?.images?.values.orEmpty() }
+        } ?: return emptyList()
+        else service.workloads.snapshot(link.id)?.takeIf { it.binding == link }?.let { s -> s.locks to s.deployment?.images?.values.orEmpty() } ?: return emptyList()
+        return locks.orEmpty().map { l ->
+            EnvLockUi.Resolved(l, l.holder?.let { service.lockHolder(l, link.pipelineGroup) },
+                dev.pipedeck.application.workload.EnvLocks.deployedHere(l, images), commitsOff = !service.buildCommitsEnabled)
+        }
+    }
+
+    private fun lockBlocks(link: WorkloadBinding): List<javax.swing.JComponent> = locks(link).map { r ->
+        EnvLockUi.block(r, Instant.now(),
+            open = { b -> dev.pipedeck.ui.toolwindow.PipeDeckNavigator.getInstance(project).openPipeline(b.key.job.pipeline, b.key.job.name, b.key.id) },
+            settings = { com.intellij.openapi.options.ShowSettingsUtil.getInstance().showSettingsDialog(project, dev.pipedeck.ui.settings.PipeDeckConfigurable::class.java) })
+    }
+
     private fun deploymentCard(b: WorkloadBinding, link: WorkloadBinding, snap: dev.pipedeck.application.workload.WorkloadSnapshot?, now: Instant): javax.swing.JComponent {
+        val card = deploymentCardOnly(b, link, snap, now)
+        val blocks = if (link.isRelease) emptyList() else lockBlocks(link)
+        if (blocks.isEmpty()) return card
+        return JPanel(com.intellij.ui.components.panels.VerticalLayout(0)).apply {
+            isOpaque = false
+            add(JPanel(com.intellij.ui.components.panels.VerticalLayout(0)).apply { isOpaque = false; border = JBUI.Borders.empty(0, 8); blocks.forEach { add(it) } })
+            add(card)
+        }
+    }
+
+    private fun deploymentCardOnly(b: WorkloadBinding, link: WorkloadBinding, snap: dev.pipedeck.application.workload.WorkloadSnapshot?, now: Instant): javax.swing.JComponent {
         return WorkloadCard.build(b, snap, service.workloads.loading(link.id), ci(b), now, WorkloadCard.Actions(
             refresh = { service.requestWorkload(link, force = true) },
             more = { c -> menu(b, c, link) },

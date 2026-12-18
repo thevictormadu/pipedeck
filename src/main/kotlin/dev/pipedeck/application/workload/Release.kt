@@ -19,6 +19,8 @@ data class ReleaseSnapshot(
     val goneTests: List<GoneTest> = emptyList(),
     val failure: KubeFailure? = null,
     val unavailable: Map<KubeResource, KubeFailure> = emptyMap(),
+    /** Environment locks (decision 102): Leases named after the release or one of its Deployments, not held by its pods. */
+    val locks: List<EnvLock>? = null,
 ) {
     /** Deployments scaled to 0 with no pods left, e.g. stubs that only run during tests. */
     val scaledDown: List<WorkloadSnapshot> get() = deployments.filter { it.health == WorkloadHealth.SCALED_DOWN }

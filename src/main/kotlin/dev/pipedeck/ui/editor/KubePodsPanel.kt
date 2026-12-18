@@ -59,6 +59,8 @@ class KubePodsPanel(private val project: Project, private val file: KubePodsFile
         val podsFailure: KubeFailure? = null,
         val loading: Boolean = false,
         val selector: String? = null,
+        /** Leader-election Leases held by these pods (decision 102). */
+        val leases: List<dev.pipedeck.application.workload.LeaseInfo> = emptyList(),
     )
 
     private val service = PipeDeckService.getInstance(project)
@@ -200,10 +202,10 @@ class KubePodsPanel(private val project: Project, private val file: KubePodsFile
             val s = r.deployments.firstOrNull { it.binding.id == file.binding.id }
                 ?: return Source(emptyList(), observedAt = r.observedAt, failure = r.failure ?: KubeFailure(
                     dev.pipedeck.infrastructure.kube.KubeFailureKind.NOT_FOUND, "${file.binding.name} is no longer part of release ${file.link.name}."), loading = loading)
-            return Source(s.pods, observedAt = s.observedAt, failure = s.failure, podsFailure = s.unavailable[KubeResource.PODS], loading = loading, selector = selector(s))
+            return Source(s.pods, observedAt = s.observedAt, failure = s.failure, podsFailure = s.unavailable[KubeResource.PODS], loading = loading, selector = selector(s), leases = s.leases.orEmpty())
         }
         val s = monitor.snapshot(file.link.id) ?: return Source(null, loading = loading)
-        return Source(s.pods, observedAt = s.observedAt, failure = s.failure, podsFailure = s.unavailable[KubeResource.PODS], loading = loading, selector = selector(s))
+        return Source(s.pods, observedAt = s.observedAt, failure = s.failure, podsFailure = s.unavailable[KubeResource.PODS], loading = loading, selector = selector(s), leases = s.leases.orEmpty())
     }
 
     private fun selector(s: dev.pipedeck.application.workload.WorkloadSnapshot) =
@@ -342,10 +344,13 @@ class KubePodsPanel(private val project: Project, private val file: KubePodsFile
                         else -> StatusUi.icon(BuildStatus.SUCCEEDED)
                     }
                     append(p.name, plain)
+                    val leads = source?.leases.orEmpty().filter { it.pod == p.name && !r.gone }
+                    if (leads.isNotEmpty()) append("  leader", if (leads.any { it.overdue(now) }) problem else grey)
                     if (!p.current && !p.helmTest) append("  old ReplicaSet", grey)
                     r.goneSince?.let { append("  gone, last seen ${StatusUi.relative(it, now)}", grey) }
                     toolTipText = "<html><b>${esc(p.name)}</b>" + (p.replicaSet?.let { "<br>ReplicaSet ${esc(it)}" } ?: "") +
-                        PodTable.imagesFull(p).joinToString("") { "<br>${esc(it)}" } + "</html>"
+                        PodTable.imagesFull(p).joinToString("") { "<br>${esc(it)}" } +
+                        (if (leads.isNotEmpty()) "<br>" + dev.pipedeck.ui.details.WorkloadCard.leaderTip(leads, now) else "") + "</html>"
                 }
                 "Status", "Result" -> {
                     append(value as String, if (r.gone) plain else if (bad) problem else plain)

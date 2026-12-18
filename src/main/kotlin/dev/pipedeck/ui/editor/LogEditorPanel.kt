@@ -98,6 +98,8 @@ class LogEditorPanel(
     private val metaLabel = JBLabel().apply { foreground = UIUtil.getContextHelpForeground(); font = smallFont() }
     private val hintLabel = JBLabel().apply { foreground = UIUtil.getContextHelpForeground(); font = smallFont() }
     private val messageLabel = JBLabel().apply { foreground = UIUtil.getErrorForeground() }
+    /** Environment lock this running build holds or probably waits for (decision 102). */
+    private val lockLabel = JBLabel().apply { foreground = UIUtil.getContextHelpForeground(); font = smallFont(); icon = dev.pipedeck.ui.details.EnvLockUi.ICON; isVisible = false }
     private val truncationLabel = FullLog.Row(project, session.buffer) { file.title }
     private val outline = dev.pipedeck.application.logs.LogOutline()
     /** Line number in the whole log (dropped lines included) of the first line in the document. */
@@ -216,7 +218,7 @@ class LogEditorPanel(
         }
         val info = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS); isOpaque = false
-            for (c in listOf<JComponent>(titleRow, Box.createVerticalStrut(JBUI.scale(4)) as JComponent, metaRow, messageLabel, truncationLabel)) {
+            for (c in listOf<JComponent>(titleRow, Box.createVerticalStrut(JBUI.scale(4)) as JComponent, metaRow, lockLabel, messageLabel, truncationLabel)) {
                 c.alignmentX = 0f; add(c)
             }
         }
@@ -302,6 +304,10 @@ class LogEditorPanel(
             LogState.DISCONNECTED, LogState.UNAVAILABLE -> AllIcons.General.Warning
             else -> null
         }
+        val lock = s?.let { service.requestLocks(it); service.lockNote(it) }
+        lockLabel.text = lock?.let { dev.pipedeck.application.workload.EnvLocks.noteText(it.environment, it.lock, it.holder, it.holds, now) } ?: ""
+        lockLabel.toolTipText = lock?.lock?.holder?.let { "Lease holder identity: $it" }
+        lockLabel.isVisible = lock != null
         updateBanner(s)
         component.revalidate(); component.repaint()
     }

@@ -148,7 +148,8 @@ data class LeaseInfo(val name: String, val holder: String, val pod: String, val 
     fun overdue(now: Instant): Boolean = renewed != null && durationSeconds != null && renewed.plusSeconds(durationSeconds.toLong()).isBefore(now)
 }
 
-data class RawLease(val name: String, val holder: String, val renewed: Instant?, val durationSeconds: Int?)
+/** A Lease as read; [holder] is null when nobody holds it (a released lock). */
+data class RawLease(val name: String, val holder: String?, val renewed: Instant?, val durationSeconds: Int?, val acquired: Instant? = null)
 
 /** One observation of a bound workload. [failure] means the Deployment itself could not be read. */
 data class WorkloadSnapshot(
@@ -160,6 +161,8 @@ data class WorkloadSnapshot(
     val pods: List<PodInfo>? = null,
     val routes: List<RouteInfo>? = null,
     val leases: List<LeaseInfo>? = null,
+    /** Environment locks (decision 102) of a Deployment link; a release's are on [ReleaseSnapshot.locks]. Null: not read. */
+    val locks: List<EnvLock>? = null,
     val failure: KubeFailure? = null,
     /** Optional resource types this cluster does not have (e.g. no Gateway API). */
     val unsupported: Set<KubeResource> = emptySet(),
@@ -288,12 +291,12 @@ object KubeParse {
         )
     }
 
-    /** Raw leases with a holder. Matching to pods is in [WorkloadRules.leases]. */
+    /** Raw leases, held or not. Matching to pods is in [WorkloadRules.leases], locks in [EnvLocks.locks]. */
     fun leases(list: JsonObject): List<RawLease> = list.arr("items").objects().mapNotNull { o ->
         val name = o.obj("metadata")?.str("name") ?: return@mapNotNull null
         val spec = o.obj("spec")
-        val holder = spec?.str("holderIdentity")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-        RawLease(name, holder, spec.time("renewTime"), spec.int("leaseDurationSeconds"))
+        val holder = spec?.str("holderIdentity")?.takeIf { it.isNotBlank() }
+        RawLease(name, holder, spec?.time("renewTime"), spec?.int("leaseDurationSeconds"), spec?.time("acquireTime"))
     }
 
     /**
@@ -421,8 +424,11 @@ object WorkloadRules {
      * `_` and a unique suffix (client-go convention); nothing else is matched.
      */
     fun leases(pods: List<PodInfo>, raw: List<RawLease>): List<LeaseInfo> = raw.mapNotNull { l ->
-        pods.firstOrNull { l.holder == it.name || l.holder.startsWith(it.name + "_") }?.let { LeaseInfo(l.name, l.holder, it.name, l.renewed, l.durationSeconds) }
+        val holder = l.holder ?: return@mapNotNull null
+        pods.firstOrNull { heldBy(holder, it.name) }?.let { LeaseInfo(l.name, holder, it.name, l.renewed, l.durationSeconds) }
     }
+
+    fun heldBy(holder: String, pod: String) = holder == pod || holder.startsWith(pod + "_")
 
     fun health(s: WorkloadSnapshot): WorkloadHealth {
         val d = s.deployment ?: return WorkloadHealth.UNKNOWN

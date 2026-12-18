@@ -106,3 +106,4 @@ Details column refinements (decision 100). 270 tests, verifyPlugin compatible on
 Fix: running pipeline rows lead with the running build, not an earlier failure. 271 tests.
 Fix: mouse wheel scrolls logs again. 271 tests.
 Log outline and full log on disk (decision 101). 278 tests, verifyPlugin compatible on all 5 IDEs.
+Environment locks, leader tag and CI lock hints (decision 102). 283 tests, verifyPlugin compatible on all 5 IDEs.

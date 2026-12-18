@@ -130,6 +130,82 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         return r
     }
 
+    // ---- environment locks (decision 102) -------------------------------------------------------------------
+
+    /** Commits of running builds looked up to name a lock's holder; a found commit never changes. */
+    private val lockCommits = java.util.concurrent.ConcurrentHashMap<String, List<dev.pipedeck.domain.model.BuildCommit>>()
+    private val lockLookups = java.util.concurrent.ConcurrentHashMap<String, java.time.Instant>()
+    /** Per pipeline group, jobs seen holding one of its environment locks: their running builds probably wait for it. */
+    private val lockJobs = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
+
+    /**
+     * The running build in pipeline group [group] holding [lock], matched by the commit at the end of the holder
+     * identity. Needs build commits (decision 86); missing commits are looked up in the background (at most every
+     * 2 minutes per build) and listeners are notified when they arrive.
+     */
+    fun lockHolder(lock: dev.pipedeck.application.workload.EnvLock, group: String): dev.pipedeck.domain.model.BuildSummary? {
+        if (lock.commit == null || !buildCommitsEnabled) return null
+        val now = java.time.Instant.now()
+        val candidates = state.pipelines.filter { PipelinePresentation.pipelineGroupKey(it.key) == group }.flatMap { v ->
+            v.snapshot.jobs.mapNotNull { j -> j.latest?.takeIf { it.status.isActive && it.startedAt != null }?.let { it to j } }
+        }.mapNotNull { (b, j) ->
+            val id = b.key.stableId
+            val known = commitCache[id] ?: lockCommits[id]
+            if (known == null && lockLookups[id]?.let { java.time.Duration.between(it, now) < java.time.Duration.ofMinutes(2) } != true) {
+                lockLookups[id] = now
+                scope.launch {
+                    val r = try { buildCommits(b, j) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+                    if (r is CiResult.Success && r.data.isNotEmpty()) {
+                        if (lockCommits.size > 500) lockCommits.clear()
+                        lockCommits[id] = r.data
+                        touch()
+                    }
+                }
+            }
+            known?.let { b to it }
+        }
+        val jobs = lockJobs.getOrPut(group) { java.util.concurrent.ConcurrentHashMap.newKeySet() }
+        return dev.pipedeck.application.workload.EnvLocks.holder(lock, candidates, jobs)?.also { jobs += it.key.job.name }
+    }
+
+    /** What a running build has to do with its pipeline's environment locks, for the job row and the log header. */
+    data class LockNote(
+        val lock: dev.pipedeck.application.workload.EnvLock,
+        val environment: String,
+        val holder: dev.pipedeck.domain.model.BuildSummary?,
+        /** This build holds the lock. */
+        val holds: Boolean,
+    )
+
+    /**
+     * For a running [build]: it holds a lock of a workload linked to its pipeline, or another build holds one and this
+     * build's job is one seen holding it before (so it probably waits). Null otherwise, or when the lock was last
+     * read more than 2 minutes ago.
+     */
+    fun lockNote(build: dev.pipedeck.domain.model.BuildSummary): LockNote? {
+        if (!kubernetesEnabled || !build.status.isActive) return null
+        val group = PipelinePresentation.pipelineGroupKey(build.key.job.pipeline)
+        val now = java.time.Instant.now()
+        for (b in workloadBindings(group)) {
+            val (locks, at) = if (b.isRelease) workloads.release(b.id)?.let { it.locks to it.observedAt } ?: continue
+                else workloads.snapshot(b.id)?.let { it.locks to it.observedAt } ?: continue
+            if (java.time.Duration.between(at, now) > java.time.Duration.ofMinutes(2)) continue
+            for (lock in locks.orEmpty().filter { it.holder != null }) {
+                val holder = lockHolder(lock, group)
+                if (holder?.key == build.key) return LockNote(lock, b.environment, holder, holds = true)
+                val usesLock = build.key.job.name == holder?.key?.job?.name || build.key.job.name in lockJobs[group].orEmpty()
+                if (usesLock && build.status == dev.pipedeck.domain.model.BuildStatus.RUNNING) return LockNote(lock, b.environment, holder, holds = false)
+            }
+        }
+        return null
+    }
+
+    /** Reads the workloads linked to [build]'s pipeline when due, so [lockNote] stays current (no-op within the poll interval). */
+    fun requestLocks(build: dev.pipedeck.domain.model.BuildSummary) {
+        if (!kubernetesEnabled || !build.status.isActive || state.monitoringPaused) return
+        workloadBindings(PipelinePresentation.pipelineGroupKey(build.key.job.pipeline)).forEach { workloads.request(it, light = true) }
+    }
+
     fun cachedBuildCommits(build: dev.pipedeck.domain.model.BuildKey): List<dev.pipedeck.domain.model.BuildCommit>? =
         if (buildCommitsEnabled) commitCache[build.stableId] else null
 

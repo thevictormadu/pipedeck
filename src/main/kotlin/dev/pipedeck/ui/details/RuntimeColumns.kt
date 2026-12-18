@@ -54,6 +54,8 @@ internal class RuntimeColumns(private val host: Host) {
         fun linkMenu(b: WorkloadBinding, c: Component, x: Int, y: Int)
         /** Release-wide lines above the members (failures, unreadable resources, hidden Deployments). */
         fun releaseNotices(b: WorkloadBinding, s: ReleaseSnapshot): List<JComponent>
+        /** The environment lock line for the workload row (text, warning), or null (decision 102). */
+        fun lockLine(b: WorkloadBinding, now: Instant): Pair<String, Boolean>?
         fun detail(link: WorkloadBinding, member: RuntimeNav.Member, now: Instant): JComponent
         /** What the details column depends on; it is rebuilt only when this changes. */
         fun detailKey(link: WorkloadBinding, member: RuntimeNav.Member): Any?
@@ -397,6 +399,9 @@ internal class RuntimeColumns(private val host: Host) {
                 add(line(summary, if (health == WorkloadHealth.DEGRADED && !selected) JBColor.namedColor("Label.errorForeground", RowColors.failure) else muted(selected, focus), small = true))
                 val tag = listOfNotNull("Helm release".takeIf { b.isRelease }, "auto".takeIf { b.provenance == WorkloadBinding.PROVENANCE_AUTO }).joinToString(" · ")
                 add(line(listOfNotNull(tag.ifEmpty { null }, place, b.job?.let { "job $it" }).joinToString("  ·  "), muted(selected, focus), small = true))
+                host.lockLine(b, now)?.let { (t, warn) ->
+                    add(line(t, if (warn && !selected) RowColors.warning else muted(selected, focus), small = true).apply { icon = EnvLockUi.ICON })
+                }
             }
             val east = JPanel(VerticalLayout(JBUI.scale(2))).apply {
                 isOpaque = false

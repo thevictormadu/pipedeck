@@ -389,16 +389,19 @@ class PipelineDetailPanel(
             prevFailed -> "#${latest.key.number} ${latest.status.label.lowercase()}, previous build ${j.lastCompleted!!.status.label.lowercase()}"
             else -> "#${latest.key.number} ${latest.status.label.lowercase()}"
         }
+        val lock = latest?.let { service.lockNote(it) }
+        val lockText = lock?.let { dev.pipedeck.application.workload.EnvLocks.noteText(it.environment, it.lock, it.holder, it.holds, now) }
         return RowContent(
             title = j.key.name,
-            accessibleName = "${j.key.name}, ${if (j.paused) "paused, " else ""}$text, ${latest?.let { StatusUi.relative(it.changedAt, now) } ?: ""}",
+            accessibleName = "${j.key.name}, ${if (j.paused) "paused, " else ""}$text, ${latest?.let { StatusUi.relative(it.changedAt, now) } ?: ""}" + (lockText?.let { ", $it" } ?: ""),
             bold = status.isProblem,
-            tags = listOfNotNull(Tag("paused", RowColors.paused).takeIf { j.paused }, Tag("prev. failed").takeIf { prevFailed }),
+            tags = listOfNotNull(Tag("paused", RowColors.paused).takeIf { j.paused }, Tag("prev. failed").takeIf { prevFailed },
+                lock?.let { n -> Tag(if (n.holds) "holds lock" else "locked by " + (n.holder?.let { dev.pipedeck.application.workload.EnvLocks.holderLabel(it).substringBefore(" · ") } ?: "other"), RowColors.warning.takeUnless { n.holds }) }),
             badge = statusBadge(status),
             accent = if (status.isProblem) RowColors.failure else null,
             tint = if (j.paused) RowColors.pausedRow else null,
             tooltip = "<html><b>${StringUtil.escapeXmlEntities(j.key.name)}</b>: ${StringUtil.escapeXmlEntities(text)}" +
-                (latest?.let { "<br>${StatusUi.absolute(it.changedAt)}" } ?: "") + "</html>",
+                (latest?.let { "<br>${StatusUi.absolute(it.changedAt)}" } ?: "") + (lockText?.let { "<br>${StringUtil.escapeXmlEntities(it)}" } ?: "") + "</html>",
             trailingText = trailing,
             actions = listOfNotNull(
                 RowAction(ACTION_TRIGGER, AllIcons.Actions.Execute, "Trigger a new build of ${j.key.name}")

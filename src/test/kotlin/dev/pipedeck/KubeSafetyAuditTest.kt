@@ -114,9 +114,9 @@ class KubeSafetyAuditTest {
     }
 
     @Test fun pollingStaysWithinTheMeasuredBudget() {
-        // Detail tab open (asks every 15 s): 3 core reads per 30 s + routes/services/leases every 2 minutes.
+        // Detail tab open (asks every 15 s): 3 core reads + leases per 30 s (environment locks, decision 102), routes/services every 2 minutes.
         val tab = reads(10, 15 to false)
-        assertEquals(20 * 3 + 5 * 3, tab.size)
+        assertEquals(20 * 4 + 5 * 2, tab.size)
         // Background watching only: 3 core reads a minute, never the optional ones.
         val watch = reads(10, 60 to true)
         assertEquals(10 * 3, watch.size)

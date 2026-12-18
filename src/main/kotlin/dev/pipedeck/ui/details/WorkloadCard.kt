@@ -190,6 +190,10 @@ internal object WorkloadCard {
                 out += notice(AllIcons.General.Information, "Ready, but the latest ${if (s.binding.job != null) "deploy job" else "CI"} build did not succeed.")
         }
         if (d.paused) out += notice(AllIcons.General.Information, "Rollouts are paused for this Deployment.")
+        // Leader election shows as a tag on the leader pod; only a late renewal needs attention (decision 102).
+        s.leases.orEmpty().filter { it.overdue(Instant.now()) }.forEach { l ->
+            out += notice(AllIcons.General.Warning, "Leader ${l.pod} has not renewed Lease ${l.name} for ${l.renewed?.let { WorkloadRules.age(it, Instant.now()) }} (lease ${l.durationSeconds}s): leadership may move.")
+        }
         d.conditions.filter { c -> (c.type == "ReplicaFailure" && c.status == "True") || (c.type != "ReplicaFailure" && c.status != "True") }.forEach { c ->
             out += notice(AllIcons.General.Warning, "${c.type}: ${c.status}" + (c.reason?.let { " · $it" } ?: "") + (c.message?.let { " — $it" } ?: ""))
         }
@@ -236,7 +240,10 @@ internal object WorkloadCard {
                 toolTipText = "Logs, previous logs and events for ${p.name}"
                 accessibleContext.accessibleName = "Logs and events for pod ${p.name}"
             }
-            val reason = (p.reason ?: p.phase) + (if (p.restarts > 0) " · ${p.restarts} restart${if (p.restarts == 1) "" else "s"}" else "") + if (!p.current) " · old" else ""
+            val leads = s.leases.orEmpty().filter { it.pod == p.name }
+            val reason = (p.reason ?: p.phase) + (if (p.restarts > 0) " · ${p.restarts} restart${if (p.restarts == 1) "" else "s"}" else "") + (if (!p.current) " · old" else "") +
+                if (leads.isNotEmpty()) " · leader" else ""
+            if (leads.isNotEmpty()) name.toolTipText = "<html>" + podTooltip(p, now).removePrefix("<html>").removeSuffix("</html>") + "<br>" + leaderTip(leads, now) + "</html>"
             grid.add(name)
             grid.add(small("${p.readyCount}/$total", UIUtil.getLabelForeground()))
             grid.add(small(reason, if (p.problem) RowColors.failure else hint).apply { toolTipText = reason })
@@ -255,6 +262,11 @@ internal object WorkloadCard {
             actions.podsTable?.let { open -> ActionLink("Open Pods Table") { open() }.apply { font = smallFont() } },
         ).toTypedArray()).apply { border = JBUI.Borders.emptyTop(2) }
         return listOf(title, grid, more)
+    }
+
+    /** "Leader: holds Lease x, renewed 3s ago (lease 15s)" lines, HTML. */
+    internal fun leaderTip(leads: List<dev.pipedeck.application.workload.LeaseInfo>, now: Instant): String = leads.joinToString("<br>") { l ->
+        "Leader: holds Lease ${esc(l.name)}" + (l.renewed?.let { ", renewed ${WorkloadRules.age(it, now)} ago" } ?: "") + (l.durationSeconds?.let { " (lease ${it}s)" } ?: "")
     }
 
     /** Problems first, current before old, then name (as in the pods tab), at most [MAX_PODS]. */
@@ -282,9 +294,9 @@ internal object WorkloadCard {
     }
 
     /** Shown in their own sections instead of the generic "not shown" notices. */
-    private val SECTION_RESOURCES = setOf(KubeResource.HTTPROUTES, KubeResource.SERVICES, KubeResource.LEASES)
+    private val SECTION_RESOURCES = setOf(KubeResource.HTTPROUTES, KubeResource.SERVICES)
 
-    /** TRAFFIC (HTTPRoutes), LEADER (Leases) and CONFIG (referenced ConfigMaps), each with an explicit empty/unavailable state. */
+    /** TRAFFIC (HTTPRoutes) and CONFIG (referenced ConfigMaps), each with an explicit empty/unavailable state. */
     private fun sections(s: WorkloadSnapshot, now: Instant, actions: Actions): List<JComponent> {
         val out = mutableListOf<JComponent>()
         out += sectionTitle("TRAFFIC", "HTTPRoutes (Gateway API) whose backends are Services selecting this Deployment's pods")
@@ -296,21 +308,6 @@ internal object WorkloadCard {
             routes == null -> out += muted("Not read yet.")
             routes.isEmpty() -> out += muted("No HTTPRoute sends traffic to this Deployment.")
             else -> routes.forEach { out += route(it) }
-        }
-        out += sectionTitle("LEADER", "Leases (leader election) held by this Deployment's pods")
-        val leases = s.leases
-        when {
-            KubeResource.LEASES in s.unsupported -> out += muted("This cluster has no Leases.")
-            s.unavailable[KubeResource.LEASES] != null -> out += muted("Leases not shown: ${s.unavailable.getValue(KubeResource.LEASES).kind.title.lowercase()}.")
-            leases == null && s.pods == null -> out += muted("Pods are needed to match Lease holders.")
-            leases == null -> out += muted("Not read yet.")
-            leases.isEmpty() -> out += muted("No pod of this Deployment holds a Lease.")
-            else -> leases.forEach { l ->
-                val renewed = l.renewed?.let { "renewed ${WorkloadRules.age(it, now)} ago" } ?: "never renewed"
-                val text = "${l.name} · held by ${l.pod} · $renewed" + (l.durationSeconds?.let { " (lease ${it}s)" } ?: "")
-                out += if (l.overdue(now)) notice(AllIcons.General.Warning, "$text — renewal overdue, leadership may move")
-                else muted(text, tooltip = esc("Holder identity ${l.holder}"))
-            }
         }
         out += sectionTitle("CONFIG", "ConfigMaps and Secrets referenced by the pod template (env, envFrom, volumes)")
         val refs = s.deployment?.let { it.configMaps + it.secrets }.orEmpty()

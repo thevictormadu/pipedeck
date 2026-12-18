@@ -129,6 +129,7 @@ class WorkloadMonitor(
             failure = if (deployments.isEmpty() && tests.isNullOrEmpty())
                 KubeFailure(KubeFailureKind.NOT_FOUND, "Nothing in ${b.namespace} is labelled $selector") else null,
             unavailable = unavailable,
+            locks = opt.leases?.let { EnvLocks.locks(it, setOf(b.name) + deployments.map { d -> d.name }, pods) },
         )
     }
 
@@ -166,6 +167,7 @@ class WorkloadMonitor(
             pods = pods,
             routes = if (opt.services != null && opt.routes != null) WorkloadRules.routes(d, opt.services, opt.routes) else null,
             leases = if (pods != null && opt.leases != null) WorkloadRules.leases(pods, opt.leases) else null,
+            locks = opt.leases?.let { EnvLocks.locks(it, setOf(b.name), pods) },
             unavailable = unavailable,
             unsupported = KubeResource.entries.filter { "${b.context}|${b.namespace}|${it.name}" in unsupported }.toSet(),
         )
@@ -176,11 +178,12 @@ class WorkloadMonitor(
         val routes: List<RouteInfo>?,
         val leases: List<RawLease>?,
         val failures: Map<KubeResource, KubeFailure>,
+        val leasesAt: Instant = Instant.EPOCH,
     )
 
     private suspend fun optional(kube: KubectlCli, b: WorkloadBinding, now: Instant): Optional {
         val key = "${b.context}|${b.namespace}"
-        optional[key]?.let { (at, v) -> if (Duration.between(at, now) < OPTIONAL_TTL) return v }
+        val cached = optional[key]?.takeIf { (at, _) -> Duration.between(at, now) < OPTIONAL_TTL }
         val failures = mutableMapOf<KubeResource, KubeFailure>()
         suspend fun <T> read(r: KubeResource, parse: (com.google.gson.JsonObject) -> T): T? {
             if ("$key|${r.name}" in unsupported) return null
@@ -192,11 +195,20 @@ class WorkloadMonitor(
                 }
             }
         }
+        if (cached != null) {
+            val v = cached.second
+            if (Duration.between(v.leasesAt, now) < LEASE_TTL) return v
+            // Locks change hands between builds, so Leases are read on every poll; the rest every OPTIONAL_TTL.
+            val leases = read(KubeResource.LEASES) { KubeParse.leases(it) }
+            val fresh = v.copy(leases = leases, failures = v.failures.filterKeys { it != KubeResource.LEASES } + failures, leasesAt = now)
+            optional[key] = cached.first to fresh
+            return fresh
+        }
         val routes = read(KubeResource.HTTPROUTES) { KubeParse.routes(it, b.namespace) }
         val services = if (routes.isNullOrEmpty()) null else read(KubeResource.SERVICES) { KubeParse.services(it) }
         val leases = read(KubeResource.LEASES) { KubeParse.leases(it) }
         // Routes need Services to be matched; no routes at all means nothing to match.
-        val v = Optional(services ?: if (routes != null && routes.isEmpty()) emptyList() else null, routes, leases, failures)
+        val v = Optional(services ?: if (routes != null && routes.isEmpty()) emptyList() else null, routes, leases, failures, leasesAt = now)
         optional[key] = now to v
         return v
     }
@@ -204,5 +216,6 @@ class WorkloadMonitor(
     companion object {
         val POLL_INTERVAL: Duration = Duration.ofSeconds(30)
         val OPTIONAL_TTL: Duration = Duration.ofMinutes(2)
+        val LEASE_TTL: Duration = Duration.ofSeconds(20)
     }
 }
