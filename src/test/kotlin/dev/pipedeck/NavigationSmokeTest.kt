@@ -277,6 +277,16 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
         assertEquals("a Deployment link shows its details directly", "d1", details.last())
         paint(cols.component, 1000, "runtime-deployment", 320)
+        // Helm tests are a table too: the pod name shrinks, the result, exit and time stay readable.
+        val failed = dev.pipedeck.application.workload.PodInfo("leas-nft-test-connection-and-schema", "t1", null, null,
+            mapOf("app.kubernetes.io/version" to "0.353.0"), "Failed",
+            listOf(dev.pipedeck.application.workload.ContainerInfo("test", "img", null, false, 0, "terminated", "Error", null, null, null, null,
+                finishedAt = now.minusSeconds(90), exitCode = 1)), now.minusSeconds(300), false, "node-1", helmHook = "test")
+        val tests = javax.swing.JPanel(com.intellij.ui.components.panels.VerticalLayout(0)).apply {
+            dev.pipedeck.ui.details.ReleaseCard.tests(release.copy(tests = listOf(failed)), now, {}, {}).forEach { add(it) }
+        }
+        assertTrue(tests.componentCount > 1)
+        for (width in listOf(360, 700)) paint(tests, width, "helm-tests", 120)
         assertTrue("a Deployment link has no members column", !shows(memberList) && shows(linkList))
     }
 

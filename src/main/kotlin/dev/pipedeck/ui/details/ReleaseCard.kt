@@ -36,25 +36,35 @@ internal object ReleaseCard {
     fun tests(s: ReleaseSnapshot, now: Instant, logs: (PodInfo) -> Unit, events: (PodInfo) -> Unit): List<JComponent> {
         val tests = s.tests ?: return emptyList()
         if (tests.isEmpty() && s.goneTests.isEmpty()) return emptyList()
-        val out = mutableListOf<JComponent>(JBLabel("Helm tests").apply {
+        val out = mutableListOf<JComponent>(JBLabel("HELM TESTS").apply {
             font = smallFont().deriveFont(java.awt.Font.BOLD); foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.emptyTop(8)
             toolTipText = "Pods annotated helm.sh/hook: test. Helm usually deletes a test pod once it passes, so PipeDeck remembers the last ones it saw."
         })
-        for (p in tests) {
-            val c = p.app.firstOrNull { it.exitCode != null && it.exitCode != 0 } ?: p.app.firstOrNull()
-            val text = listOfNotNull(
-                p.name,
-                phaseLabel(p.phase),
-                c?.exitCode?.let { "exit $it" + (c.reason?.let { r -> " ($r)" } ?: "") },
-                p.reason?.takeIf { c?.exitCode == null },
-                p.finishedAt?.let { "finished ${StatusUi.clock(it)}" } ?: p.created?.let { "started ${StatusUi.relative(it, now)}" },
-                p.labels["app.kubernetes.io/version"]?.let { "version $it" },
-            ).joinToString("  ·  ")
-            out += WorkloadCard.flow(
-                JBLabel(text, phaseIcon(p.phase), JBLabel.LEFT),
-                ActionLink("Logs") { logs(p) }.apply { font = smallFont() },
-                ActionLink("Events") { events(p) }.apply { font = smallFont() },
-            ).apply { border = JBUI.Borders.emptyTop(3) }
+        // Same table as PODS: only the pod name shrinks (in the middle); the version is shown once when all tests share it.
+        tests.mapNotNull { it.labels["app.kubernetes.io/version"] }.distinct().singleOrNull()?.let { out += WorkloadCard.muted("Version $it") }
+        if (tests.isNotEmpty()) {
+            val hint = UIUtil.getContextHelpForeground()
+            fun small(t: String, color: java.awt.Color = hint) = JBLabel(t).apply { font = smallFont(); foreground = color }
+            val grid = JPanel(dev.pipedeck.ui.common.ColumnsLayout(5, flexible = 0)).apply { isOpaque = false; alignmentX = 0f; border = JBUI.Borders.emptyTop(3) }
+            listOf("Pod", "Result", "Exit", "Finished", "").forEach { grid.add(small(it).apply { font = font.deriveFont(java.awt.Font.BOLD) }) }
+            for (p in tests) {
+                val c = p.app.firstOrNull { it.exitCode != null && it.exitCode != 0 } ?: p.app.firstOrNull()
+                val version = p.labels["app.kubernetes.io/version"]
+                grid.add(dev.pipedeck.ui.common.MiddleText(p.name, phaseIcon(p.phase), color = UIUtil.getLabelForeground()).apply {
+                    toolTipText = "<html><b>${WorkloadCard.esc(p.name)}</b>" + (version?.let { "<br>Version ${WorkloadCard.esc(it)}" } ?: "") +
+                        (p.reason?.let { "<br>${WorkloadCard.esc(it)}" } ?: "") + "</html>"
+                })
+                grid.add(small(phaseLabel(p.phase), if (p.phase == "Failed") dev.pipedeck.ui.common.RowColors.failure else UIUtil.getLabelForeground()))
+                grid.add(small(c?.exitCode?.let { "$it" + (c.reason?.let { r -> " ($r)" } ?: "") } ?: p.reason ?: "–"))
+                grid.add(small(p.finishedAt?.let { StatusUi.clock(it) } ?: p.created?.let { "started ${StatusUi.relative(it, now)}" } ?: "–").apply {
+                    p.finishedAt?.let { toolTipText = StatusUi.absolute(it) }
+                })
+                grid.add(WorkloadCard.flow(
+                    ActionLink("Logs") { logs(p) }.apply { font = smallFont() },
+                    ActionLink("Events") { events(p) }.apply { font = smallFont() },
+                ))
+            }
+            out += grid
         }
         for (g in s.goneTests) {
             val phase = phaseLabel(g.pod.phase).lowercase()
