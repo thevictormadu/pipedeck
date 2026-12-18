@@ -46,48 +46,75 @@ import javax.swing.JPanel
 internal class WorkloadSection(private val project: Project, private val key: PipelineKey, private val jobs: () -> List<String>) {
     private val service = PipeDeckService.getInstance(project)
     private val group = PipelinePresentation.pipelineGroupKey(key)
+    /** Suggestions and the empty state, above the columns. */
     private val rows = JPanel(com.intellij.ui.components.panels.VerticalLayout(0)).apply { isOpaque = false }
     private var shown: Any? = null
     private var allSuggestions = false
     private var ticks = 0
     /** Pod lists the user toggled; otherwise pods are open unless the workload is Ready. */
     private val podsToggled = HashMap<String, Boolean>()
-    /** Cards the user expanded in this tab; every card starts collapsed (owner). */
-    private val expandedCards = HashSet<String>()
 
-    /** The kubectl context, shown once here when every link uses the same one. */
+    /** The kubectl context and a name every link shares, shown once here. */
     private val contextLabel = JBLabel().apply { font = smallFont(); foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.emptyLeft(8) }
     private var sharedContext: String? = null
     private var sharedName: String? = null
 
+    private val columns = RuntimeColumns(object : RuntimeColumns.Host {
+        override val sharedName get() = this@WorkloadSection.sharedName
+        override val sharedContext get() = this@WorkloadSection.sharedContext
+        override fun release(b: WorkloadBinding) = service.workloads.release(b.id)?.takeIf { it.binding == b }
+        override fun snapshot(b: WorkloadBinding) = service.workloads.snapshot(b.id)?.takeIf { it.binding == b }
+        override fun loading(id: String) = service.workloads.loading(id)
+        override fun watched(id: String) = service.isWorkloadWatched(id)
+        override fun linkMenu(b: WorkloadBinding, c: java.awt.Component, x: Int, y: Int) = menu(b, c, b, x, y)
+        override fun releaseNotices(b: WorkloadBinding, s: dev.pipedeck.application.workload.ReleaseSnapshot) =
+            ReleaseCard.notices(s) + listOfNotNull(b.excluded.takeIf { it.isNotEmpty() }?.let {
+                WorkloadCard.muted("${it.size} hidden: ${it.joinToString()}", "Deployments you unticked in Edit Link…")
+            })
+        override fun detail(link: WorkloadBinding, member: RuntimeNav.Member, now: Instant): javax.swing.JComponent = when (member) {
+            is RuntimeNav.Deployment -> deploymentCard(member.binding, link, member.snapshot, now)
+            is RuntimeNav.Tests -> testsDetail(link, now)
+            is RuntimeNav.Stubs -> JPanel()
+        }
+        override fun detailKey(link: WorkloadBinding, member: RuntimeNav.Member): Any? = when (member) {
+            is RuntimeNav.Deployment -> listOf(member.snapshot?.copy(observedAt = Instant.EPOCH), service.workloads.loading(link.id), ci(member.binding),
+                podsToggled[member.binding.id], service.isWorkloadWatched(link.id), sharedName, sharedContext)
+            is RuntimeNav.Tests -> listOf(member, service.workloads.release(link.id)?.goneTests)
+            is RuntimeNav.Stubs -> null
+        }
+    })
+
+    /** Nothing linked: suggestions scroll in the whole pane. Otherwise suggestions sit above the columns. */
+    private val body = JPanel(BorderLayout()).apply { isOpaque = false }
+    private val rowsScroll = object : JPanel(BorderLayout()), javax.swing.Scrollable {
+        override fun getPreferredScrollableViewportSize() = preferredSize
+        override fun getScrollableUnitIncrement(r: java.awt.Rectangle, o: Int, d: Int) = JBUI.scale(16)
+        override fun getScrollableBlockIncrement(r: java.awt.Rectangle, o: Int, d: Int) = r.height
+        override fun getScrollableTracksViewportWidth() = true
+        override fun getScrollableTracksViewportHeight() = false
+    }.apply { isOpaque = false }
+    private var linked: Boolean? = null
+
     val component = JPanel(BorderLayout()).apply {
-        border = JBUI.Borders.empty(6, 12, 8, 8)
+        border = JBUI.Borders.empty(6, 12, 0, 8)
         val head = JPanel(BorderLayout()).apply {
             isOpaque = false
             add(JBLabel("RUNTIME").apply { font = smallFont().deriveFont(java.awt.Font.BOLD); foreground = UIUtil.getContextHelpForeground() }, BorderLayout.WEST)
+            add(contextLabel, BorderLayout.CENTER)
             add(ActionLink("Link Workload…") { openDialog(null) }.apply { toolTipText = "Link the Helm release or Deployment that this pipeline deploys (read-only)" }, BorderLayout.EAST)
         }
-        head.add(contextLabel, BorderLayout.CENTER)
         add(head, BorderLayout.NORTH)
-        add(rows, BorderLayout.CENTER)
+        add(body, BorderLayout.CENTER)
     }
 
     /** Problems first (Degraded, Progressing, not read yet), then Ready, then Scaled down; by environment within each. */
-    private fun bindings() = service.workloadBindings(group).sortedWith(compareBy({ healthRank(health(it)) }, { it.environment.lowercase() }, { it.name }))
+    private fun bindings() = service.workloadBindings(group).sortedWith(compareBy({ RuntimeNav.healthRank(health(it)) }, { it.environment.lowercase() }, { it.name }))
 
     private fun health(b: WorkloadBinding): WorkloadHealth? =
         if (b.isRelease) service.workloads.release(b.id)?.takeIf { it.binding == b }?.health
         else service.workloads.snapshot(b.id)?.takeIf { it.binding == b }?.health
 
-    private fun healthRank(h: WorkloadHealth?) = when (h) {
-        WorkloadHealth.DEGRADED -> 0
-        WorkloadHealth.PROGRESSING -> 1
-        WorkloadHealth.UNKNOWN, null -> 2
-        WorkloadHealth.READY -> 3
-        WorkloadHealth.SCALED_DOWN -> 4
-    }
-
-    /** Snapshot without its observation time, so a poll that changed nothing does not rebuild the cards. */
+    /** Snapshot without its observation time, so a poll that changed nothing does not rebuild anything. */
     private fun content(b: WorkloadBinding): Any? =
         if (b.isRelease) service.workloads.release(b.id)?.let { r -> r.copy(observedAt = Instant.EPOCH, deployments = r.deployments.map { it.copy(observedAt = Instant.EPOCH) }) }
         else service.workloads.snapshot(b.id)?.copy(observedAt = Instant.EPOCH)
@@ -114,81 +141,60 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
     /** Called by the panel's ticker: polls while visible and monitoring runs, and keeps ages current. */
     fun tick() {
         if (!component.isShowing || !service.kubernetesEnabled) return
-        // Paused monitoring stops automatic reads; the card's Refresh still works.
+        // Paused monitoring stops automatic reads; Refresh still works.
         if (!service.state.monitoringPaused) bindings().forEach { service.requestWorkload(it) }
-        updateAges(rows, Instant.now())
-        // Pod ages and the like change by the minute: rebuild once a minute, but not while the pointer is over the cards.
-        if (++ticks % 12 == 0 && component.getMousePosition(true) == null) { shown = null; refresh() }
+        val now = Instant.now()
+        updateAges(columns.detailComponent, now)
+        columns.repaintAges(now)
+        // Pod ages and the like change by the minute: rebuild details once a minute, but not while the pointer is over them.
+        if (++ticks % 12 == 0 && columns.detailComponent.getMousePosition(true) == null) { shown = null; refresh(forceDetail = true) }
     }
 
-    fun refresh() {
+    fun refresh() = refresh(forceDetail = false)
+
+    private fun refresh(forceDetail: Boolean) {
         component.isVisible = service.kubernetesEnabled
         if (!component.isVisible) return
         val bindings = bindings()
         val now = Instant.now()
         // Listing Deployments for suggestions runs kubectl, so only while the tab is visible.
         val suggestions = if (component.isShowing) service.workloadSuggestions(key) else null
-        val state = bindings.map { b -> Triple(b, content(b), service.workloads.loading(b.id)) } to ciKey(bindings) to podsToggled.toMap() to expandedCards.toSet() to suggestions
-        if (state == shown) return
+        bindings.forEach { b -> if (content(b) == null && component.isShowing) service.requestWorkload(b) }
+        val state = bindings.map { b -> Triple(b, content(b), service.workloads.loading(b.id)) } to ciKey(bindings) to podsToggled.toMap() to suggestions
+        if (state == shown && !forceDetail) return
         shown = state
+        sharedContext = bindings.map { it.context }.distinct().singleOrNull()
+        // Several environments of one service: name it once here and let the rows show only the environment.
+        sharedName = bindings.map { it.name }.distinct().singleOrNull()?.takeIf { bindings.size > 1 }
+        contextLabel.text = listOfNotNull(sharedName, sharedContext).joinToString("  ·  ", prefix = if (sharedName != null || sharedContext != null) "·  " else "")
+        contextLabel.toolTipText = listOfNotNull(sharedName?.let { "Every linked workload is named $it" }, sharedContext?.let { "Kubernetes context of every linked workload: $it" })
+            .joinToString("<br>").ifEmpty { null }?.let { "<html>$it</html>" }
         rows.removeAll()
         if (bindings.isEmpty()) {
             rows.add(WrappingText.row(null, "No workloads linked. Link the Helm release (or Deployment) this pipeline deploys to see its health, pods, logs, events and Helm tests here, next to the builds. PipeDeck only reads from the cluster (kubectl get).",
                 UIUtil.getLabelFont(), UIUtil.getContextHelpForeground()).apply { border = JBUI.Borders.emptyTop(4) })
         }
-        sharedContext = bindings.map { it.context }.distinct().singleOrNull()
-        // Several environments of one service: name it once here and let the cards show only the environment.
-        sharedName = bindings.map { it.name }.distinct().singleOrNull()?.takeIf { bindings.size > 1 }
-        contextLabel.text = listOfNotNull(sharedName, sharedContext).joinToString("  ·  ", prefix = if (sharedName != null || sharedContext != null) "·  " else "")
-        contextLabel.toolTipText = listOfNotNull(sharedName?.let { "Every linked workload is named $it" }, sharedContext?.let { "Kubernetes context of every linked workload: $it" })
-            .joinToString("<br>").ifEmpty { null }?.let { "<html>$it</html>" }
         suggestions?.let { addSuggestions(it, bindings.isEmpty()) }
-        // Collapsed cards share rows (up to three columns as width allows); an expanded card takes a whole row.
-        val grid = CardGrid()
-        for (b in bindings) {
-            val wide = b.id in expandedCards
-            if (b.isRelease) { grid.add(releaseCard(b, now), wide); continue }
-            val snap = service.workloads.snapshot(b.id)?.takeIf { it.binding == b }
-            if (snap == null && component.isShowing) service.requestWorkload(b)
-            grid.add(deploymentCard(b, b, snap, now), wide)
-        }
-        if (bindings.isNotEmpty()) {
-            // A thin line separates the suggestions from the cards.
-            if (rows.componentCount > 0) rows.add(JPanel().apply {
-                isOpaque = false
-                border = JBUI.Borders.compound(JBUI.Borders.emptyTop(6), JBUI.Borders.customLineTop(com.intellij.ui.JBColor.border()))
-                preferredSize = JBUI.size(0, 7)
-            })
-            rows.add(grid)
+        if (linked != bindings.isNotEmpty()) {
+            linked = bindings.isNotEmpty()
+            body.removeAll(); rowsScroll.removeAll()
+            if (bindings.isEmpty()) {
+                rowsScroll.add(rows, BorderLayout.NORTH)
+                body.add(com.intellij.ui.components.JBScrollPane(rowsScroll).apply { border = JBUI.Borders.empty(); isOpaque = false; viewport.isOpaque = false }, BorderLayout.CENTER)
+            } else {
+                body.add(rows.apply { border = JBUI.Borders.emptyBottom(4) }, BorderLayout.NORTH)
+                body.add(columns.component, BorderLayout.CENTER)
+            }
+            body.revalidate()
         }
         rows.revalidate(); rows.repaint()
+        columns.update(bindings, now, forceDetail)
     }
 
-    private fun releaseCard(b: WorkloadBinding, now: Instant): javax.swing.JComponent {
-        val rel = service.workloads.release(b.id)?.takeIf { it.binding == b }
-        if (rel == null && component.isShowing) service.requestWorkload(b)
-        val stubs = "${b.id}#stubs"
-        return ReleaseCard.build(b, rel, service.workloads.loading(b.id), now, ReleaseCard.Actions(
-            refresh = { service.requestWorkload(b, force = true) },
-            more = { c -> menu(b, c) },
-            expanded = b.id in expandedCards,
-            toggleExpanded = { if (!expandedCards.remove(b.id)) expandedCards += b.id; refresh() },
-            stubsExpanded = stubs in expandedCards,
-            toggleStubs = { if (!expandedCards.remove(stubs)) expandedCards += stubs; refresh() },
-            watched = service.isWorkloadWatched(b.id),
-            toggleWatched = { service.setWorkloadWatched(b, !service.isWorkloadWatched(b.id)); shown = null; refresh() },
-            deployment = { s -> deploymentCard(s.binding, b, s, now).apply { border = JBUI.Borders.emptyTop(2) } },
-            testLogs = { p -> KubeEditorOpener.openLogs(project, b, key, p, mainContainer(b, p), previous = false) },
-            testEvents = { p -> KubeEditorOpener.openEvents(project, EventScope.Pod(b, p.name, p.uid), key) },
-            place = place(b),
-            showName = sharedName == null,
-        ))
-    }
-
-    /** A Deployment card: a Deployment link ([link] == [b]) or one Deployment of the release [link]. */
+    /** Details column for a Deployment: its card, always open. */
     private fun deploymentCard(b: WorkloadBinding, link: WorkloadBinding, snap: dev.pipedeck.application.workload.WorkloadSnapshot?, now: Instant): javax.swing.JComponent {
         val expanded = podsToggled[b.id] ?: (snap?.health != WorkloadHealth.READY)
-        return WorkloadCard.build(b, snap, service.workloads.loading(b.id), ci(b), expanded, now, WorkloadCard.Actions(
+        return WorkloadCard.build(b, snap, service.workloads.loading(link.id), ci(b), expanded, now, WorkloadCard.Actions(
             refresh = { service.requestWorkload(link, force = true) },
             more = { c -> menu(b, c, link) },
             togglePods = { podsToggled[b.id] = !expanded; refresh() },
@@ -198,14 +204,26 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
             watched = service.isWorkloadWatched(link.id),
             toggleWatched = { service.setWorkloadWatched(link, !service.isWorkloadWatched(link.id)); shown = null; refresh() },
             configMap = { ref -> dev.pipedeck.ui.editor.KubeConfigMapOpener.open(project, b, ref.name, ref.usages, ref.secret) },
-            expanded = b.id in expandedCards,
-            toggleExpanded = { if (!expandedCards.remove(b.id)) expandedCards += b.id; refresh() },
+            expanded = true,
             allLogs = { allLogs(b) },
             terminal = if (KubeTerminal.available()) ({ deploymentTerminal(b) }) else null,
             podTerminal = if (KubeTerminal.available()) ({ p -> podTerminal(b, p, mainContainer(b, p)) }) else null,
             place = if (link.isRelease) null else place(b),
             showName = link.isRelease || sharedName == null,
+            collapsible = false,
         ))
+    }
+
+    /** Details column for a release's Helm tests. */
+    private fun testsDetail(link: WorkloadBinding, now: Instant): javax.swing.JComponent {
+        val s = service.workloads.release(link.id) ?: return JPanel()
+        return JPanel(com.intellij.ui.components.panels.VerticalLayout(0)).apply {
+            isOpaque = false
+            ReleaseCard.tests(s, now,
+                logs = { p -> KubeEditorOpener.openLogs(project, link, key, p, mainContainer(link, p), previous = false) },
+                events = { p -> KubeEditorOpener.openEvents(project, EventScope.Pod(link, p.name, p.uid), key) },
+            ).forEach { add(it) }
+        }
     }
 
     /** Namespace, plus the context unless the section header already shows it. */
@@ -273,8 +291,9 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
     private fun mainContainer(b: WorkloadBinding, p: PodInfo) =
         p.app.firstOrNull { it.name == b.container }?.name ?: p.app.firstOrNull()?.name ?: b.container ?: b.name
 
-    private fun menu(b: WorkloadBinding, c: java.awt.Component, link: WorkloadBinding = b) {
+    private fun menu(b: WorkloadBinding, c: java.awt.Component, link: WorkloadBinding = b, x: Int = 0, y: Int = c.height) {
         val menu = DefaultActionGroup().apply {
+            add(action("Refresh", "Read it again now (read-only)", AllIcons.Actions.Refresh) { service.requestWorkload(link, force = true) })
             if (b.isRelease) {
                 val watched = service.isWorkloadWatched(b.id)
                 add(action(if (watched) "Stop Health Notifications" else "Notify on Health Changes",
@@ -288,7 +307,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
                 })
                 addSeparator()
                 add(action("Remove Link", null, AllIcons.General.Remove) { remove(b) })
-                ActionManager.getInstance().createActionPopupMenu("PipeDeckWorkload", this).component.show(c, 0, c.height)
+                ActionManager.getInstance().createActionPopupMenu("PipeDeckWorkload", this).component.show(c, x, y)
                 return
             }
             add(action("Logs of All Pods", "Main container of every pod, merged and prefixed by pod, live", dev.pipedeck.ui.details.PipelineDetailPanel.LOGS_ICON) { allLogs(b) })
@@ -309,7 +328,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
             addSeparator()
             add(action("Remove Link", null, AllIcons.General.Remove) { remove(link) })
         }
-        ActionManager.getInstance().createActionPopupMenu("PipeDeckWorkload", menu).component.show(c, 0, c.height)
+        ActionManager.getInstance().createActionPopupMenu("PipeDeckWorkload", menu).component.show(c, x, y)
     }
 
     /** Logs per container (the link's default container first), previous logs, and pod events. */

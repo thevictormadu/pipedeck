@@ -25,6 +25,7 @@ Scope: Phase 0 and Phase 1A done (gate confirmed 2026-12-17). Phase 1B: PD-020 s
 | Release-first linking (decision 92) | Done | ReleaseTest; 255 tests |
 | Runtime cards in a grid (decision 93) | Done | CardGridTest; 257 tests |
 | Runtime and events polish (decision 94) | Done | manual; 257 tests |
+| Runtime as columns, step 1 (decision 95) | Done | ReleaseTest nav tests; 258 tests; verifyPlugin 5 IDEs |
 | Namespace discovery via HNC, background scan, cache, auto-links (decision 87) | Done | NamespaceDiscoveryTest, KubeSafetyAuditTest; live HNC tree checked on sky-cks-cti-dev-eu-west-1-eks |
 
 ## Phase 1A gate

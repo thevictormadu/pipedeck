@@ -318,3 +318,7 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 
 ## Runtime and events polish (decision 94)
 - Manual: a Degraded workload is listed first; several environments of one service show the name once beside RUNTIME; narrowing a card shortens the name with "…"; hovering a card for over a minute keeps its tooltip; a narrow events editor scrolls sideways.
+
+## Runtime columns (decision 95)
+- Manual: link a release and a single Deployment. Selecting the release lists its Deployments, a "Scaled to 0" group (click to unfold) and Helm tests; selecting a Deployment shows its details in column 3. A Deployment link shows its details directly. Narrow the pane: 2 then 1 column, with a breadcrumb and a working back link. ←/→/Enter move between columns. The ⋮ or a right-click opens the link menu. The selection survives polling.
+- `ReleaseTest`: release members (stubs folded and unfolded, failed Helm tests counted, none before the first read), selection fallback (Deployment link selects itself, a member that is gone clears, stubs are never selected, a link that is gone falls back to the first), visible columns by width and depth. 258 tests.

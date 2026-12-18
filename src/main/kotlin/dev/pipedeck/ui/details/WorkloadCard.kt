@@ -58,6 +58,8 @@ internal object WorkloadCard {
         val place: String? = null,
         /** False when the section header already names every workload (they all share one name). */
         val showName: Boolean = true,
+        /** False in the RUNTIME details column: always open, no chevron. */
+        val collapsible: Boolean = true,
     )
 
     val TERMINAL_ICON: Icon get() = AllIcons.Nodes.Console
@@ -117,12 +119,14 @@ internal object WorkloadCard {
         val auto = b.provenance == WorkloadBinding.PROVENANCE_AUTO
         val name = title(b.environment, b.name.takeIf { actions.showName }, "auto".takeIf { auto },
             if (auto) "Linked automatically: a Deployment with exactly this pipeline's name in one of your namespaces. Remove it from the ⋮ menu if it is wrong." else null)
-        val west = JPanel(BorderLayout(JBUI.scale(6), 0)).apply { isOpaque = false; add(flow(chevron, pill), BorderLayout.WEST); add(name, BorderLayout.CENTER) }
+        val west = JPanel(BorderLayout(JBUI.scale(6), 0)).apply {
+            isOpaque = false; add(if (actions.collapsible) flow(chevron, pill) else flow(pill), BorderLayout.WEST); add(name, BorderLayout.CENTER)
+        }
         // The whole title (not just the chevron) toggles, like a tree node.
         val toggle = object : java.awt.event.MouseAdapter() {
             override fun mouseClicked(e: java.awt.event.MouseEvent) { if (e.button == java.awt.event.MouseEvent.BUTTON1) actions.toggleExpanded() }
         }
-        for (c in listOf(west, pill, name) + name.components) { c.addMouseListener(toggle); c.cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR) }
+        if (actions.collapsible) for (c in listOf(west, pill, name) + name.components) { c.addMouseListener(toggle); c.cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR) }
         val observed = when {
             loading -> JBLabel(AnimatedIcon.Default.INSTANCE).apply { toolTipText = "Reading from the cluster…" }
             s != null -> JBLabel(StatusUi.relative(s.observedAt, now)).apply {

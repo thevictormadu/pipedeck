@@ -1,5 +1,7 @@
 package dev.pipedeck
 
+import dev.pipedeck.ui.details.RuntimeNav
+
 import dev.pipedeck.application.workload.*
 import dev.pipedeck.infrastructure.cli.CommandResult
 import dev.pipedeck.infrastructure.cli.CommandRunner
@@ -156,5 +158,38 @@ class ReleaseTest {
         assertTrue(s.first { it.deployment == "leas-ed" }.release)
         assertFalse(s.first { it.deployment == "leas-ed-stub" }.release)
         assertEquals("Helm release leas-ed", s.first { it.deployment == "leas-ed" }.label)
+    }
+
+    /** Decision 95: the RUNTIME columns. */
+    @Test fun runtimeMembersFoldStubsAndListHelmTests() = runBlocking {
+        pods = listOf(pod("orchestrator-1", "orchestrator-rs"), testPod("leas-nft", "Failed", 1))
+        val r = monitor.fetchRelease(release, light = true)
+        val folded = RuntimeNav.members(release, r, null, stubsExpanded = false)
+        assertEquals(listOf("r1/orchestrator", "r1#stubs", "r1#tests"), folded.map { it.id })
+        assertEquals(1, (folded.last() as RuntimeNav.Tests).failed)
+        val open = RuntimeNav.members(release, r, null, stubsExpanded = true)
+        assertEquals(listOf("r1/orchestrator", "r1#stubs", "r1/kafka-mock", "r1/wiremock", "r1#tests"), open.map { it.id })
+        assertTrue(open.filterIsInstance<RuntimeNav.Deployment>().filter { it.stub }.size == 2)
+        assertTrue("nothing read yet: no members", RuntimeNav.members(release, null, null, false).isEmpty())
+    }
+
+    @Test fun runtimeSelectionFallsBackSensibly() {
+                val dep = release.copy(id = "d1", kind = WorkloadBinding.KIND_DEPLOYMENT, name = "web")
+        val single = RuntimeNav.members(dep, null, null, false)
+        assertEquals("a Deployment link selects itself", "d1", RuntimeNav.pick(dep, single, null)?.id)
+        val members = listOf(RuntimeNav.Deployment(release.copy(id = "r1/a"), null), RuntimeNav.Stubs("r1", 2, false))
+        assertEquals("r1/a", RuntimeNav.pick(release, members, "r1/a")?.id)
+        assertNull("a member that is gone is not replaced by another", RuntimeNav.pick(release, members, "r1/gone"))
+        assertNull("the folded group is never the selection", RuntimeNav.pick(release, members, "r1#stubs"))
+        assertEquals("d1", RuntimeNav.pickLink(listOf(dep, release), "gone")?.id)
+        assertEquals("r1", RuntimeNav.pickLink(listOf(dep, release), "r1")?.id)
+    }
+
+    @Test fun narrowPanesShowTheDeepestColumns() {
+                assertEquals(0..2, RuntimeNav.visible(1000, 0, 860, 540))
+        assertEquals(0..1, RuntimeNav.visible(600, 1, 860, 540))
+        assertEquals(1..2, RuntimeNav.visible(600, 2, 860, 540))
+        assertEquals(0..0, RuntimeNav.visible(300, 0, 860, 540))
+        assertEquals(2..2, RuntimeNav.visible(300, 2, 860, 540))
     }
 }
