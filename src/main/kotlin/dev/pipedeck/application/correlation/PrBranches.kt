@@ -1,0 +1,105 @@
+package dev.pipedeck.application.correlation
+
+import dev.pipedeck.domain.model.PipelineKey
+import dev.pipedeck.domain.model.CiResult
+import dev.pipedeck.domain.model.ResourceSnapshot
+import dev.pipedeck.domain.model.ResourceVersionInfo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * The branch a pull-request pipeline instance builds (decision 90). Concourse has no PR concept: teams set one
+ * instance per PR with their own variable names, and a PR resource records the head branch in its version metadata
+ * (`head_name` in telia-oss/github-pr-resource and compatible types, `source_branch` in GitLab merge-request ones).
+ */
+object PrBranches {
+    private val HEAD_KEYS = listOf("head_name", "head_branch", "head_ref", "source_branch")
+    private val TYPE_TOKENS = setOf("pr", "prs", "mr", "pull", "pulls", "pullrequest", "pullrequests", "merge")
+
+    /** Resource types that may describe a pull or merge request, e.g. `pull-request`, `github-pr`, `gitlab-mr`. */
+    fun isPrType(type: String): Boolean = type.lowercase().split(Regex("[^a-z0-9]+")).any { it in TYPE_TOKENS }
+
+    fun headBranch(metadata: Map<String, String>): String? =
+        HEAD_KEYS.firstNotNullOfOrNull { k -> metadata[k]?.trim()?.takeIf { it.isNotEmpty() } }
+}
+
+/**
+ * Resolves and caches [PrBranches] per pipeline instance, read-only: `resources` for the instance, then the newest
+ * version of each PR-like resource until one names a head branch. At most [CONCURRENCY] instances at a time.
+ */
+class PrBranchResolver(
+    private val scope: CoroutineScope,
+    private val resources: suspend (PipelineKey) -> CiResult<List<ResourceSnapshot>>,
+    private val versions: suspend (PipelineKey, String) -> CiResult<List<ResourceVersionInfo>>,
+    private val onChange: () -> Unit,
+    private val clock: () -> Instant = Instant::now,
+) {
+    private class Entry(val branch: String?, val at: Instant, val ttl: Duration)
+
+    private val cache = ConcurrentHashMap<String, Entry>()
+    private val running = ConcurrentHashMap<String, Job>()
+    private val gate = Semaphore(CONCURRENCY)
+
+    /** Head branches by [PipelineKey.stableId], for instances where one was found. */
+    fun branches(): Map<String, String> = cache.mapNotNull { (k, e) -> e.branch?.let { k to it } }.toMap()
+
+    /** True while some requested instance is still being resolved for the first time. */
+    val resolving: Boolean get() = running.keys.any { !cache.containsKey(it) }
+
+    fun clear() {
+        running.values.forEach { it.cancel() }
+        running.clear()
+        cache.clear()
+    }
+
+    /** Starts resolving the [keys] not cached or whose cache expired. */
+    fun request(keys: Collection<PipelineKey>) {
+        val now = clock()
+        keys.forEach { key ->
+            val id = key.stableId
+            val e = cache[id]
+            if (e != null && e.at.plus(e.ttl).isAfter(now)) return@forEach
+            if (running.containsKey(id)) return@forEach
+            running[id] = scope.launch {
+                try {
+                    val entry = gate.withPermit { resolve(key) }
+                    val old = cache.put(id, entry)
+                    if (old?.branch != entry.branch || old == null) onChange()
+                } finally {
+                    running.remove(id)
+                }
+            }
+        }
+    }
+
+    private suspend fun resolve(key: PipelineKey): Entry {
+        val list = when (val r = resources(key)) {
+            is CiResult.Success -> r.data
+            is CiResult.Partial -> r.data
+            is CiResult.Failure -> return Entry(cache[key.stableId]?.branch, clock(), FAILED_TTL)
+        }
+        val candidates = list.filter { PrBranches.isPrType(it.type) }.map { it.name }.sorted()
+        val found = coroutineScope {
+            candidates.map { name ->
+                async { (versions(key, name) as? CiResult.Success)?.data?.firstOrNull()?.let { PrBranches.headBranch(it.metadata) } }
+            }.awaitAll().firstNotNullOfOrNull { it }
+        }
+        return Entry(found, clock(), if (found != null) FOUND_TTL else NONE_TTL)
+    }
+
+    companion object {
+        const val CONCURRENCY = 2
+        val FOUND_TTL: Duration = Duration.ofHours(6)
+        val NONE_TTL: Duration = Duration.ofHours(1)
+        val FAILED_TTL: Duration = Duration.ofMinutes(15)
+    }
+}

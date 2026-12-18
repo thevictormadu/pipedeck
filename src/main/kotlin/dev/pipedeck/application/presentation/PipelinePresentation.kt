@@ -77,12 +77,15 @@ object PipelinePresentation {
     fun isBranchKey(key: String) = key.lowercase() in BRANCH_KEYS
 
     /**
-     * The branch a pipeline builds: a branch instance variable wins, otherwise the branch the user gave when linking
-     * the pipeline. Null when unknown, so "My branch" never guesses.
+     * The branch a pipeline builds: a branch instance variable wins, then the head branch of a pull-request instance
+     * ([prBranches], decision 90), otherwise the branch the user gave when linking the pipeline. A PR instance whose
+     * head branch is not known yet has none, because it does not build the linked branch. Null when unknown, so
+     * "My branch" never guesses.
      */
-    fun branchOf(v: PipelineView, links: Map<String, String>): String? =
+    fun branchOf(v: PipelineView, links: Map<String, String>, prBranches: Map<String, String> = emptyMap()): String? =
         v.key.instanceVars.entries.firstOrNull { isBranchKey(it.key) }?.value?.display
-            ?: links[pipelineGroupKey(v)]?.takeIf { it.isNotBlank() }
+            ?: prBranches[v.key.stableId]
+            ?: links[pipelineGroupKey(v)]?.takeIf { it.isNotBlank() && v.key.instanceVars.keys.none(::isPrKey) }
     private val PR_KEYS = setOf("pr", "pr_number", "pull_request", "pullrequest", "pull")
     private val ENV_KEYS = setOf("env", "environment", "target", "tier")
     private val PROD_VALUES = setOf("prod", "production", "prd", "live")

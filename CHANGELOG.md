@@ -4,6 +4,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 `<change-notes>` in `plugin.xml`.
 
 ## Unreleased
+- **My branch finds pull-request pipelines:** for instances of linked pipelines (e.g. one instance per PR), PipeDeck reads the head branch from the PR resource's latest version (`head_name`, as in github-pr-resource; `source_branch` for GitLab) once per instance in the background, so checking out a feature branch shows the PR pipeline building it. PR instances no longer count as building the linked branch (e.g. main).
 - **Coloured build logs:** build and pod logs keep the colours, bold and other styles the build prints (the same as the Concourse web UI), drawn with your theme's console colours.
 - **Show Timestamps** (build log toolbar): prefixes each line with the time Concourse received it, greyed out. Remembered across logs.
 - Changed: lines that look like errors are no longer turned red (that hid the build's own colours); they keep their gutter and scrollbar marks.

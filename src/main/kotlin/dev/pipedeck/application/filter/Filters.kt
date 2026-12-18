@@ -20,7 +20,13 @@ enum class TimeRange(val label: String, val window: Duration?) {
  * they linked to this project:
  * pipeline group key (all instances of a pipeline) to the branch it builds, blank when unknown.
  */
-data class Attention(val favourites: Set<String>, val subscribed: Set<String>, val links: Map<String, String> = emptyMap())
+/** [prBranches]: head branch of pull-request instances by [dev.pipedeck.domain.model.PipelineKey.stableId] (decision 90). */
+data class Attention(
+    val favourites: Set<String>,
+    val subscribed: Set<String>,
+    val links: Map<String, String> = emptyMap(),
+    val prBranches: Map<String, String> = emptyMap(),
+)
 
 enum class PipelineStatusChoice(val label: String) {
     RUNNING("Running"), SUCCEEDED("Succeeded"), FAILED("Failed"), ERRORED("Errored"),
@@ -89,7 +95,7 @@ data class PipelineFilter(
             } &&
             (range.window == null || (last != null && last.isAfter(now.minus(range.window)))) &&
             vars.all { (k, c) -> c.matches(view.key.instanceVars[k]) } &&
-            (branch == null || PipelinePresentation.branchOf(view, attention.links) == branch) &&
+            (branch == null || PipelinePresentation.branchOf(view, attention.links, attention.prBranches) == branch) &&
             (team == null || view.key.team == team)
     }
 }

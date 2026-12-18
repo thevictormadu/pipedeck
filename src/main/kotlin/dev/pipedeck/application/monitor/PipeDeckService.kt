@@ -321,6 +321,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         }
         discovery.reset()
         commits.reset()
+        prBranches.clear()
         restoreLastKnown()
         scope.launch { refreshOnce() }
     }
@@ -370,6 +371,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         )
         saveLastKnown(snaps, at)
         scanNamespaces()
+        resolvePrBranches(views)
         val related = notifyRelated()
         notifyChanges(update.changed.filter { it.build.key.stableId !in related })
         if (discovery.state.phase == dev.pipedeck.application.correlation.DiscoveryPhase.IDLE) {
@@ -439,13 +441,31 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
 
     // ---- attention: favourites, subscriptions, read state --------------------------------------------------
 
-    val attention: Attention get() = Attention(prefs.state.favourites.toSet(), prefs.state.subscribed.toSet(), prefs.state.linkedPipelines.toMap())
+    val attention: Attention get() = Attention(prefs.state.favourites.toSet(), prefs.state.subscribed.toSet(), prefs.state.linkedPipelines.toMap(), prBranches.branches())
+
+    /** Head branches of linked pull-request instances, for "My branch" (decision 90). */
+    val prBranches = dev.pipedeck.application.correlation.PrBranchResolver(
+        scope, { provider.resources(it) }, { p, r -> provider.versions(p, r, 1) }, { touch() },
+    )
+
+    /** Instances of linked pipelines without a branch variable: only these can be pull-request instances. */
+    private fun resolvePrBranches(views: List<PipelineView>) {
+        val linked = prefs.state.linkedPipelines.keys
+        if (linked.isEmpty()) return
+        prBranches.request(
+            views.map { it.key }.filter { k ->
+                k.instanceVars.isNotEmpty() && k.instanceVars.keys.none(PipelinePresentation::isBranchKey) &&
+                    PipelinePresentation.pipelineGroupKey(k) in linked
+            },
+        )
+    }
 
     fun isLinked(groupKey: String) = groupKey in prefs.state.linkedPipelines
 
     fun setLinked(groupKey: String, linked: Boolean) {
         if (linked) prefs.state.linkedPipelines.putIfAbsent(groupKey, "")
         else { prefs.state.linkedPipelines.remove(groupKey); prefs.state.linkedRoots.remove(groupKey); prefs.state.linkedResources.remove(groupKey) }
+        resolvePrBranches(state.pipelines)
         update { it }
     }
 
@@ -459,6 +479,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         prefs.state.linkedPipelines = bindings.mapValues { it.value.branch }.toMutableMap()
         prefs.state.linkedRoots = bindings.filterValues { it.rootPath.isNotBlank() }.mapValues { it.value.rootPath }.toMutableMap()
         prefs.state.linkedResources = bindings.filterValues { it.resource.isNotBlank() }.mapValues { it.value.resource }.toMutableMap()
+        resolvePrBranches(state.pipelines)
         update { it }
         persist()
     }

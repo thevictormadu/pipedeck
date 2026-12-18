@@ -296,3 +296,10 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 - `LogTest`: ANSI SGR codes become spans beside the plain text; colours carry across lines; truncation clamps spans; non-SGR sequences are stripped.
 - `FlyListingTest`: `fly watch -b ID --timestamps` argv.
 - Manual: open a build log; Concourse colours show; toggle Show Timestamps (greyed `HH:MM:SS` prefix, the log reloads).
+
+## My branch for pull-request instances (decision 90)
+- `PrBranchesTest`: PR-like resource types and head-branch metadata keys; the resolver reads only PR-like resources, once per instance (cached).
+- `InboxFilterTest.pullRequestInstancesMatchTheirHeadBranchNotTheLinkedOne`: PR instance matches its head branch; on main only non-PR instances.
+- Live data check: `leas-ed-orchestrator/phase:ci,pr:"670"` resource `pull-request-instances` has `head_name=fix/vulns-20261217-snyk`.
+- Manual: This project + My branch on a PR's branch shows that PR's instance after a few seconds.
+

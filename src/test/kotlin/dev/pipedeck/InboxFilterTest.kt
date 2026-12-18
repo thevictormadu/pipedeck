@@ -157,6 +157,21 @@ class InboxFilterTest {
         assertTrue(all.none { PipelineFilter(scope = PipelineScope.PROJECT).matches(it, Attention(emptySet(), emptySet()), false, T0) })
     }
 
+    @Test fun pullRequestInstancesMatchTheirHeadBranchNotTheLinkedOne() {
+        fun v(vars: Map<String, JsonScalar>) =
+            snapshot(pipeline("orch", id = vars.values.joinToString(), vars = vars)).let { PipelineView(it, PipelineSummary.of(it)) }
+        val ci = v(mapOf("phase" to JsonScalar.Str("ci")))
+        val pr670 = v(mapOf("phase" to JsonScalar.Str("ci"), "pr" to JsonScalar.Str("670")))
+        val pr671 = v(mapOf("phase" to JsonScalar.Str("ci"), "pr" to JsonScalar.Str("671")))
+        val group = dev.pipedeck.application.presentation.PipelinePresentation.pipelineGroupKey(ci)
+        val att = Attention(emptySet(), emptySet(), mapOf(group to "main"), mapOf(pr670.key.stableId to "fix/vulns"))
+        val all = listOf(ci, pr670, pr671)
+        fun f(branch: String) = all.filter { PipelineFilter(scope = PipelineScope.PROJECT, branch = branch).matches(it, att, false, T0) }
+        assertEquals(listOf(pr670), f("fix/vulns"))
+        // On main only the non-PR instances; a PR instance whose head is not known yet is not assumed to build main.
+        assertEquals(listOf(ci), f("main"))
+    }
+
     @Test fun favouritingAPipelineIncludesAllItsInstances() {
         fun v(name: String, branch: String) = snapshot(pipeline(name, id = name + branch, vars = mapOf("branch" to JsonScalar.Str(branch))))
             .let { PipelineView(it, PipelineSummary.of(it)) }
