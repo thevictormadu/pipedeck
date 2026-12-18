@@ -23,6 +23,19 @@
         requests to that target's own server. Not affiliated with or endorsed by the Concourse project.</p>
     ]]></description>
     <change-notes><![CDATA[
+        <p><b>1.2.0</b></p>
+        <ul>
+          <li>Runtime in columns: linked workloads, a Helm release's Deployments (scaled-to-0 stubs folded, Helm tests listed) and the selected Deployment's details, like a file browser.</li>
+          <li>Link a whole Helm release (now the default), choose which of its Deployments to show; suggestions and automatic links per release.</li>
+          <li>Pods tab: a sortable pods table per Deployment (or Helm tests) with logs, previous logs, events, shell and copy actions.</li>
+          <li>Environment locks: a Lease held by a pipeline while it tests is shown with the build and pull request holding it; leader pods are tagged.</li>
+          <li>Compare builds: two finished builds' logs side by side in the diff viewer, with times and durations masked.</li>
+          <li>Pull request links: PR pipelines show their PR title and open the PR; "My branch" finds PR pipelines.</li>
+          <li>Build logs: colours as in the Concourse web UI, Show Timestamps, Log Outline (steps, first errors), and the full log kept on disk beyond the line limit.</li>
+          <li>Fewer balloons: later results of a pipeline update its open balloon instead of adding new ones.</li>
+          <li>Consistent loading and error messages with Try Again; one build status everywhere; fresher job details while builds run.</li>
+          <li>Fixed: Follow Output switching itself off, mouse-wheel scrolling in logs, running builds shown as Pending, and a running pipeline row naming an earlier failure.</li>
+        </ul>
         <p><b>1.1.0</b></p>
         <ul>
           <li>Why is it stuck: pending or stuck builds explained (paused pipeline or job, failing or missing input checks, pinned inputs), with links to fix them.</li>
