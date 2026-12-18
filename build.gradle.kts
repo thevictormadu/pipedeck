@@ -26,12 +26,18 @@ java {
     targetCompatibility = JavaVersion.VERSION_21
 }
 
+// Local builds use an installed IDE (-Ppipedeck.ideDir, default Rider). Where none is installed (CI), IntelliJ IDEA
+// [ciIdeVersion] is downloaded instead, which also runs the platform smoke tests.
+val ideDir: String = providers.gradleProperty("pipedeck.ideDir").orElse("/Applications/Rider.app").get()
+val localIde = file(ideDir).exists()
+val ciIdeVersion: String = providers.gradleProperty("pipedeck.ciIdeVersion").orElse("2026.3.1").get()
+
 dependencies {
     testImplementation("junit:junit:4.13.2")
 
     intellijPlatform {
         // Compile and run against the locally installed Rider (see docs/compatibility.md).
-        local(providers.gradleProperty("pipedeck.ideDir").orElse("/Applications/Rider.app"))
+        if (localIde) local(ideDir) else create(IntelliJPlatformType.IntellijIdeaUltimate, ciIdeVersion)
         // Optional at runtime (see plugin.xml): current Git roots and branches for "My branch".
         bundledPlugin("Git4Idea")
         // Optional at runtime: kubectl commands typed into a Terminal tab (decision 75).
@@ -54,21 +60,26 @@ intellijPlatform {
     pluginVerification {
         ignoredProblemsFile = layout.projectDirectory.file("verifier-ignored-problems.txt")
         ides {
-            local("/Applications/Rider.app")
+            if (file("/Applications/Rider.app").exists()) local("/Applications/Rider.app")
             if (file("/Applications/IntelliJ IDEA.app").exists()) local("/Applications/IntelliJ IDEA.app")
+            else create(IntelliJPlatformType.IntellijIdeaUltimate, ciIdeVersion)
             // Oldest supported releases (downloaded once into the Gradle cache).
             create(IntelliJPlatformType.IntellijIdeaCommunity, "2025.1")
             create(IntelliJPlatformType.IntellijIdeaCommunity, "2025.2")
             create(IntelliJPlatformType.IntellijIdeaUltimate, "2025.3")
         }
     }
+    // Release workflow only (.github/workflows/release.yml): the Marketplace token comes from a repository secret.
+    publishing {
+        token = providers.environmentVariable("PUBLISH_TOKEN")
+        channels = listOf("default")
+    }
 }
 
 // Rider's backend cannot host platform light tests (it needs a Solution), so the platform smoke test runs
 // only when an IntelliJ IDEA installation is supplied: ./gradlew test -Ppipedeck.ideDir="/Applications/IntelliJ IDEA.app"
 tasks.test {
-    val ide = providers.gradleProperty("pipedeck.ideDir").orElse("/Applications/Rider.app").get()
-    if (ide.contains("Rider")) exclude("**/NavigationSmokeTest*")
+    if (localIde && ideDir.contains("Rider")) exclude("**/NavigationSmokeTest*")
     // -Ppipedeck.snapshotDir=/tmp/shots makes the smoke test save offscreen renders of the panels as PNGs.
     providers.gradleProperty("pipedeck.snapshotDir").orNull?.let { systemProperty("pipedeck.snapshotDir", it) }
     // -Ppipedeck.kubeScope=CONTEXT/NAMESPACE runs the read-only kubectl check against an owner-approved namespace.

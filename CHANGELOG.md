@@ -12,6 +12,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 - Paused pipelines stand out: a blue "paused" tag and a light blue row background in the pipeline list and jobs list, and a notice under the details header with Unpause… (when build actions are on).
 - The Pause Monitoring button turns into a play button (Resume Monitoring) while monitoring is paused.
 - Fixed: the Runtime section kept refreshing workloads after monitoring was paused; it now stops too (each card's Refresh still works).
+- Dev: GitHub Actions CI (test, build, verify on every push and PR) and a release workflow that publishes to the JetBrains Marketplace when a `vX.Y.Z` tag is pushed (decision 88).
 
 ## 1.1.0 (prepared 18 Dec 2026, not yet published)
 ### New

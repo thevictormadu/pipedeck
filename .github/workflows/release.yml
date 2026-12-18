@@ -1,0 +1,64 @@
+# Publishes to JetBrains Marketplace (default channel) when a tag vX.Y.Z is pushed, e.g.:
+#   git tag v1.1.0 && git push origin v1.1.0
+# Requires the repository secret PUBLISH_TOKEN (JetBrains Marketplace → My Tokens).
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: marketplace
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag must match the version in gradle.properties
+        run: |
+          version=$(grep '^version' gradle.properties | cut -d= -f2 | tr -d ' ')
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in gradle.properties"; exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: CHANGELOG must have a section for this version
+        run: |
+          grep -q "^## $VERSION\b" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## $VERSION' section"; exit 1; }
+          # The section's text becomes the GitHub release notes.
+          awk -v v="$VERSION" '$0 ~ "^## "v"( |$)" {on=1; next} on && /^## / {exit} on {print}' CHANGELOG.md > release-notes.md
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - name: Test, build and verify
+        run: ./gradlew test buildPlugin verifyPlugin --no-configuration-cache
+
+      - name: Publish to JetBrains Marketplace
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          if [ -z "$PUBLISH_TOKEN" ]; then echo "::error::Repository secret PUBLISH_TOKEN is not set"; exit 1; fi
+          ./gradlew publishPlugin --no-configuration-cache
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" build/distributions/pipedeck-$VERSION.zip --title "PipeDeck $VERSION" --notes-file release-notes.md

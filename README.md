@@ -36,7 +36,8 @@ WebStorm, PyCharm, GoLand, …).
 - **What changed:** [`CHANGELOG.md`](CHANGELOG.md) (updated with every change; Marketplace notes in `plugin.xml`)
 - **Install and use:** [`docs/install.md`](docs/install.md) (install, configuration, limitations, privacy, support)
 - **Getting started (Marketplace text):** [`docs/marketplace-getting-started.html`](docs/marketplace-getting-started.html)
-- **Develop:** `./gradlew runIde` (sandbox Rider with `sample-project`), `./gradlew test buildPlugin verifyPlugin`.
+- **Develop:** `./gradlew runIde` (sandbox Rider with `sample-project`), `./gradlew test buildPlugin verifyPlugin`. CI runs the same on every push and PR.
+- **Release:** bump `pluginVersion` in `gradle.properties`, rename CHANGELOG "Unreleased" to `## X.Y.Z` and copy it into `plugin.xml` `<change-notes>`, commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`. The release workflow publishes to the Marketplace (needs the `PUBLISH_TOKEN` repo secret).
   Requires JDK 25 and Rider at `/Applications/Rider.app` (or `-Ppipedeck.ideDir=`). The platform smoke tests need
   IntelliJ IDEA: see [`docs/testing.md`](docs/testing.md).
 - **Project docs:** `docs/progress.md`, `docs/decisions.md`, `docs/compatibility.md`, `docs/fly-capability.md`,
