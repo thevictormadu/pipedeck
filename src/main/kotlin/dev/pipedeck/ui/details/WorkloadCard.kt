@@ -20,6 +20,7 @@ import dev.pipedeck.ui.common.BadgeComponent
 import dev.pipedeck.ui.common.RowColors
 import dev.pipedeck.ui.common.StatusUi
 import dev.pipedeck.ui.common.WrappingText
+import dev.pipedeck.ui.common.MiddleText
 import dev.pipedeck.ui.common.smallFont
 import java.awt.BorderLayout
 import java.awt.Component
@@ -83,20 +84,16 @@ internal object WorkloadCard {
         val body = JPanel(VerticalLayout(0)).apply { isOpaque = false; alignmentX = 0f; border = JBUI.Borders.emptyLeft(CHEVRON_INDENT) }
         card.add(body)
         val d = snapshot?.deployment
-        body.add(muted(listOfNotNull(
-            snapshot?.let { WorkloadRules.summary(it) } ?: if (loading) "Reading status…" else "Not observed yet",
-            d?.revision?.let { "revision $it" },
-            actions.place,
-            binding.job?.let { "job $it" },
-        ).joinToString("  ·  ")))
-
-        if (snapshot != null) notices(snapshot, ci, actions, collapsed = !actions.expanded).forEach { body.add(it) }
-        if (!actions.expanded) return card
-        if (snapshot?.pods != null) pods(snapshot, podsExpanded, now, actions).forEach { body.add(it) }
-        if (d != null) {
-            extras(snapshot).forEach { body.add(it) }
-            sections(snapshot, now, actions).forEach { body.add(it) }
+        val status = snapshot?.let { WorkloadRules.summary(it) } ?: if (loading) "Reading status…" else "Not observed yet"
+        if (!actions.expanded) {
+            body.add(muted(listOfNotNull(status, d?.revision?.let { "revision $it" }, actions.place, binding.job?.let { "job $it" }).joinToString("  ·  ")))
+            if (snapshot != null) notices(snapshot, ci, actions, collapsed = true).forEach { body.add(it) }
+            return card
         }
+        body.add(facts(binding, snapshot, status, actions))
+        if (snapshot != null) notices(snapshot, ci, actions, collapsed = false).forEach { body.add(it) }
+        if (snapshot?.pods != null) pods(snapshot, now, actions).forEach { body.add(it) }
+        if (d != null) sections(snapshot, now, actions).forEach { body.add(it) }
         return card
     }
 
@@ -144,7 +141,7 @@ internal object WorkloadCard {
             icon(AllIcons.Actions.Refresh, "Refresh now (read-only)") { actions.refresh() },
             icon(AllIcons.Actions.More, "More actions") { actions.more(it) },
         ).toTypedArray())
-        return JPanel(BorderLayout()).apply {
+        return JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
             isOpaque = false; alignmentX = 0f
             add(west, BorderLayout.CENTER)
             add(east, BorderLayout.EAST)
@@ -153,6 +150,36 @@ internal object WorkloadCard {
                 (b.verifiedAt?.let { "<br>Linked and verified ${StatusUi.absolute(it)}" } ?: "") + "</html>"
         }
     }
+
+    /** Label/value pairs under the header: status, revision, images, where it runs, the deploy job. */
+    private fun facts(b: WorkloadBinding, s: WorkloadSnapshot?, status: String, actions: Actions): JComponent {
+        val rows = mutableListOf<Pair<String, JComponent>>()
+        val d = s?.deployment
+        val ready = s?.health == WorkloadHealth.READY
+        rows += "Status" to value(status, color = if (s?.health == WorkloadHealth.DEGRADED) RowColors.failure else null,
+            tooltip = if (ready) "Observed ready; not verified to be running a particular build (no digest or revision evidence from CI)." else null)
+        d?.revision?.let { rows += "Revision" to value(it) }
+        if (s != null) {
+            val digests = WorkloadRules.digests(s)
+            d?.images?.forEach { (container, image) ->
+                val ds = digests[container].orEmpty()
+                val text = image.substringAfterLast('/') + when (ds.size) { 0, 1 -> ""; else -> "  ·  ${ds.size} different digests running" }
+                val label = if ((d.images.size) > 1) "Image ($container)" else "Image"
+                rows += label to value(text, tooltip = "<html>${esc(image)}${ds.joinToString("") { "<br>" + esc(it) }}</html>")
+            }
+        }
+        rows += "Namespace" to value(actions.place ?: b.namespace)
+        b.job?.let { rows += "Deploy job" to value(it) }
+        val grid = JPanel(dev.pipedeck.ui.common.ColumnsLayout(2, flexible = 1, hgap = 12, vgap = 1)).apply { isOpaque = false; alignmentX = 0f; border = JBUI.Borders.empty(4, 0, 2, 0) }
+        rows.forEach { (k, v) ->
+            grid.add(JBLabel(k).apply { font = smallFont(); foreground = UIUtil.getContextHelpForeground() })
+            grid.add(v)
+        }
+        return grid
+    }
+
+    private fun value(text: String, color: java.awt.Color? = null, tooltip: String? = null) =
+        MiddleText(text, font = smallFont(), color = color ?: UIUtil.getLabelForeground()).apply { tooltip?.let { toolTipText = it } }
 
     private fun notices(s: WorkloadSnapshot, ci: BuildStatus?, actions: Actions, collapsed: Boolean): List<JComponent> {
         val out = mutableListOf<JComponent>()
@@ -168,7 +195,6 @@ internal object WorkloadCard {
             ci != null && ci in setOf(BuildStatus.FAILED, BuildStatus.ERRORED) && health == WorkloadHealth.READY ->
                 out += notice(AllIcons.General.Information, "Ready, but the latest ${if (s.binding.job != null) "deploy job" else "CI"} build did not succeed.")
         }
-        if (health == WorkloadHealth.READY && !collapsed) out += muted("Observed ready; not verified to be running a particular build (no digest or revision evidence from CI).")
         if (d.paused) out += notice(AllIcons.General.Information, "Rollouts are paused for this Deployment.")
         d.conditions.filter { c -> (c.type == "ReplicaFailure" && c.status == "True") || (c.type != "ReplicaFailure" && c.status != "True") }.forEach { c ->
             out += notice(AllIcons.General.Warning, "${c.type}: ${c.status}" + (c.reason?.let { " · $it" } ?: "") + (c.message?.let { " — $it" } ?: ""))
@@ -181,73 +207,58 @@ internal object WorkloadCard {
         return out
     }
 
-    private fun pods(s: WorkloadSnapshot, expanded: Boolean, now: Instant, actions: Actions): List<JComponent> {
+    /** PODS: an aligned grid (name shortened in the middle, ready, status, restarts, age, actions). */
+    private fun pods(s: WorkloadSnapshot, now: Instant, actions: Actions): List<JComponent> {
         val pods = s.pods.orEmpty()
         val current = pods.count { it.current }
         val old = pods.size - current
-        val title = "Pods ($current current" + (if (old > 0) ", $old old" else "") + ")"
-        val toggle = ActionLink(title) { actions.togglePods() }.apply {
-            setIcon(if (expanded) AllIcons.General.ArrowDown else AllIcons.General.ArrowRight, false)
-            font = smallFont()
-        }
         val events = ActionLink("Events") { actions.events() }.apply {
             font = smallFont(); toolTipText = "Recent events for the Deployment, its ReplicaSets and pods (opens in the editor)"
         }
-        val out = mutableListOf<JComponent>(flow(toggle, javax.swing.Box.createHorizontalStrut(JBUI.scale(12)) as JComponent, events).apply { border = JBUI.Borders.emptyTop(2) })
-        if (!expanded) return out
-        if (pods.isEmpty()) out += muted("No pods.")
-        pods.forEach { out += podRow(it, now, actions) }
-        return out
-    }
-
-    private fun podRow(p: PodInfo, now: Instant, actions: Actions): JComponent {
-        val total = p.app.size
-        val icon = when {
-            p.deleting -> StatusUi.icon(BuildStatus.ABORTED)
-            p.problem -> AllIcons.General.Error
-            total > 0 && p.readyCount == total && p.phase == "Running" -> StatusUi.icon(BuildStatus.SUCCEEDED)
-            p.phase == "Succeeded" -> StatusUi.icon(BuildStatus.SUCCEEDED)
-            else -> StatusUi.icon(BuildStatus.RUNNING)
+        val title = JPanel(BorderLayout()).apply {
+            isOpaque = false; alignmentX = 0f
+            add(sectionTitle("PODS  ·  $current current" + (if (old > 0) ", $old old" else ""), "Pods of this Deployment; click a name for logs and events"), BorderLayout.WEST)
+            add(JPanel(BorderLayout()).apply { isOpaque = false; border = JBUI.Borders.emptyTop(8); add(events, BorderLayout.EAST) }, BorderLayout.EAST)
         }
-        val hint = UIUtil.colorToHex(UIUtil.getContextHelpForeground())
-        val reason = p.reason ?: p.phase
-        val text = "<html>${esc(p.name)}" +
-            (if (!p.current) " <font color='$hint'>[old revision]</font>" else "") +
-            "&nbsp;&nbsp;${p.readyCount}/$total&nbsp;&nbsp;" +
-            (if (p.problem) "<font color='${UIUtil.colorToHex(RowColors.failure)}'>${esc(reason)}</font>" else "<font color='$hint'>${esc(reason)}</font>") +
-            (if (p.restarts > 0) "&nbsp;&nbsp;<font color='$hint'>${p.restarts} restart${if (p.restarts == 1) "" else "s"}</font>" else "") +
-            "&nbsp;&nbsp;<font color='$hint'>${WorkloadRules.age(p.created, now)}</font></html>"
+        if (pods.isEmpty()) return listOf(title, muted("No pods."))
+        val grid = JPanel(dev.pipedeck.ui.common.ColumnsLayout(6, flexible = 0, right = setOf(1, 3))).apply { isOpaque = false; alignmentX = 0f; border = JBUI.Borders.emptyTop(2) }
+        val hint = UIUtil.getContextHelpForeground()
         val hand = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
-        val label = JBLabel(text, icon, JBLabel.LEFT).apply { toolTipText = podTooltip(p, now); cursor = hand }
-        lateinit var more: ActionLink
-        more = ActionLink("Logs") { actions.pod(p, more) }.apply {
-            font = smallFont(); setDropDownLinkIcon()
-            toolTipText = "Logs, previous logs and events for ${p.name}"
-            accessibleContext.accessibleName = "Logs and events for pod ${p.name}"
-        }
-        val row = JPanel(com.intellij.ui.components.panels.HorizontalLayout(JBUI.scale(10))).apply {
-            alignmentX = 0f
-            isOpaque = false
-            border = JBUI.Borders.empty(1, 14, 1, 4)
-            cursor = hand
-            add(label); add(more)
-            actions.podTerminal?.let { t -> add(icon(TERMINAL_ICON, "Open a Terminal tab with a shell command for ${p.name} typed in (kubectl exec; you press Enter)") { t(p) }) }
-        }
-        val hover = JBUI.CurrentTheme.List.Hover.background(true)
-        val mouse = object : java.awt.event.MouseAdapter() {
-            override fun mouseClicked(e: java.awt.event.MouseEvent) { actions.pod(p, more) }
-            override fun mouseEntered(e: java.awt.event.MouseEvent) { row.isOpaque = true; row.background = hover; row.repaint() }
-            override fun mouseExited(e: java.awt.event.MouseEvent) {
-                val pt = javax.swing.SwingUtilities.convertPoint(e.component, e.point, row)
-                if (!row.contains(pt)) { row.isOpaque = false; row.repaint() }
+        fun small(t: String, color: java.awt.Color = hint) = JBLabel(t).apply { font = smallFont(); foreground = color }
+        listOf("Pod", "Ready", "Status", "Restarts", "Age", "").forEach { h -> grid.add(small(h).apply { font = font.deriveFont(java.awt.Font.BOLD) }) }
+        pods.forEach { p ->
+            val total = p.app.size
+            val icon = when {
+                p.deleting -> StatusUi.icon(BuildStatus.ABORTED)
+                p.problem -> AllIcons.General.Error
+                total > 0 && p.readyCount == total && p.phase == "Running" -> StatusUi.icon(BuildStatus.SUCCEEDED)
+                p.phase == "Succeeded" -> StatusUi.icon(BuildStatus.SUCCEEDED)
+                else -> StatusUi.icon(BuildStatus.RUNNING)
             }
+            lateinit var logs: ActionLink
+            val name = MiddleText(p.name, icon, color = if (p.current) UIUtil.getLabelForeground() else hint).apply {
+                toolTipText = podTooltip(p, now); cursor = hand
+                accessibleContext.accessibleName = "Pod ${p.name}"
+                addMouseListener(object : java.awt.event.MouseAdapter() {
+                    override fun mouseClicked(e: java.awt.event.MouseEvent) { actions.pod(p, logs) }
+                })
+            }
+            logs = ActionLink("Logs") { actions.pod(p, logs) }.apply {
+                font = smallFont(); setDropDownLinkIcon()
+                toolTipText = "Logs, previous logs and events for ${p.name}"
+                accessibleContext.accessibleName = "Logs and events for pod ${p.name}"
+            }
+            val reason = (p.reason ?: p.phase) + if (!p.current) " · old" else ""
+            grid.add(name)
+            grid.add(small("${p.readyCount}/$total", UIUtil.getLabelForeground()))
+            grid.add(small(reason, if (p.problem) RowColors.failure else hint))
+            grid.add(small(if (p.restarts > 0) "${p.restarts}" else "–", if (p.restarts > 0) UIUtil.getLabelForeground() else hint))
+            grid.add(small(WorkloadRules.age(p.created, now)))
+            grid.add(flow(*listOfNotNull<JComponent>(logs, actions.podTerminal?.let { t ->
+                icon(TERMINAL_ICON, "Open a Terminal tab with a shell command for ${p.name} typed in (kubectl exec; you press Enter)") { t(p) }
+            }).toTypedArray()))
         }
-        row.addMouseListener(mouse); label.addMouseListener(mouse)
-        more.addMouseListener(object : java.awt.event.MouseAdapter() {
-            override fun mouseEntered(e: java.awt.event.MouseEvent) = mouse.mouseEntered(e)
-            override fun mouseExited(e: java.awt.event.MouseEvent) = mouse.mouseExited(e)
-        })
-        return row
+        return listOf(title, grid)
     }
 
     private fun podTooltip(p: PodInfo, now: Instant): String = buildString {
@@ -269,17 +280,6 @@ internal object WorkloadCard {
             c.message?.takeIf { it.isNotBlank() }?.let { append("<br>").append(esc(StringUtil.shortenTextWithEllipsis(it, 160, 0))) }
         }
         append("<br><br><i>Click for logs and events</i></html>")
-    }
-
-    private fun extras(s: WorkloadSnapshot): List<JComponent> {
-        val out = mutableListOf<JComponent>()
-        val digests = WorkloadRules.digests(s)
-        s.deployment?.images?.forEach { (container, image) ->
-            val ds = digests[container].orEmpty()
-            val digest = when (ds.size) { 0 -> ""; 1 -> " @ ${ds.single().take(19)}…"; else -> " · ${ds.size} different digests running" }
-            out += muted("$container: ${image.substringAfterLast('/')}$digest", tooltip = esc(image) + ds.joinToString("") { "<br>" + esc(it) })
-        }
-        return out
     }
 
     /** Shown in their own sections instead of the generic "not shown" notices. */

@@ -383,8 +383,6 @@ internal class RuntimeColumns(private val host: Host) {
                 layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.X_AXIS); isOpaque = false
                 add(line(b.environment, fg, bold = true).apply { minimumSize = Dimension(minOf(preferredSize.width, JBUI.scale(120)), preferredSize.height) })
                 if (host.sharedName == null) { add(javax.swing.Box.createHorizontalStrut(JBUI.scale(6))); add(line(b.name, fg)) }
-                val tag = listOfNotNull("Helm release".takeIf { b.isRelease }, "auto".takeIf { b.provenance == WorkloadBinding.PROVENANCE_AUTO }).joinToString(" · ")
-                if (tag.isNotEmpty()) { add(javax.swing.Box.createHorizontalStrut(JBUI.scale(6))); add(line(tag, muted(selected, focus), small = true)) }
             }
             val summary = when {
                 release != null -> ReleaseRules.summary(release)
@@ -397,7 +395,8 @@ internal class RuntimeColumns(private val host: Host) {
                 isOpaque = false
                 add(title)
                 add(line(summary, if (health == WorkloadHealth.DEGRADED && !selected) JBColor.namedColor("Label.errorForeground", RowColors.failure) else muted(selected, focus), small = true))
-                add(line(listOfNotNull(place, b.job?.let { "job $it" }).joinToString("  ·  "), muted(selected, focus), small = true))
+                val tag = listOfNotNull("Helm release".takeIf { b.isRelease }, "auto".takeIf { b.provenance == WorkloadBinding.PROVENANCE_AUTO }).joinToString(" · ")
+                add(line(listOfNotNull(tag.ifEmpty { null }, place, b.job?.let { "job $it" }).joinToString("  ·  "), muted(selected, focus), small = true))
             }
             val east = JPanel(VerticalLayout(JBUI.scale(2))).apply {
                 isOpaque = false
