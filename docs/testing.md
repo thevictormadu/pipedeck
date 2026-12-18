@@ -353,3 +353,8 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 - `WorkloadStatusTest`: a pod-held Lease is leader election, not a lock.
 - `NavigationSmokeTest.testRuntimeColumns…`: the workload row shows the lock line; `env-lock` PNG shows an unnamed, overdue lock with the build-commits link.
 - Manual: with build commits on, run a pipeline that takes the environment lock: the workload row and members show "Locked by PR #… · job #n", Open Build opens it; the job row shows "holds lock", the log header the lock line; another PR's test job shows "locked by PR #…". Release the lock: "Environment lock free" within ~30 s. A leader-election workload shows "leader" on one pod in PODS and the Pods table.
+
+## Notification batching (decision 103)
+- `NotificationCoalescerTest.laterChangesUpdateTheOpenBalloonNewestPerJob`: a later change replaces the open balloon, newest build per job, separate subjects, closed balloon or a quiet window starts over, 20-item cap.
+- `NotificationCoalescerTest.titlesCountByStatusFailuresFirst`: single, all-same and mixed titles; listing cap.
+- Manual: subscribe to a pipeline with notifications on, trigger two jobs that finish a minute apart: one balloon, updated to "N jobs succeeded"; close it, trigger again: a new balloon. Watch a release and scale two Deployments to 0: one runtime balloon listing both.
