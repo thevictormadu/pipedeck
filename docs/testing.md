@@ -340,3 +340,4 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 
 ## Details column (decision 100)
 - `NavigationSmokeTest.testWorkloadCardsRender`: action bar order (All Logs, Pods Table, Events); 10 pods with one crashing: the crashing pod first, `MAX_PODS` shown, "Open Pods Table" link; PNGs `workloads-320/900`, `workload-many-pods-600` (at 320 px the pod names stay readable and a long status ends in "…"). Manual: in a narrow details column hover a truncated status for the full text; click Open Pods Table. 270 tests.
+- Row lead: `DomainTest.runningRowLeadsWithTheRunningBuildAndMentionsTheFailureAfter`. Manual: while a job runs in a pipeline with a failed job, the Pipelines row reads "Running · build #N · running … · other_job #M failed". 271 tests.

@@ -552,15 +552,15 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val now = Instant.now()
         val jobs = PipelinePresentation.jobStates(p)
 
-        val lead: String? = when {
-            s.primary.isProblem || s.failureWhileRunning -> PipelinePresentation.latestFailure(p)?.let { b ->
-                b.key.title + when (val h = service.stepHint(b)) {
-                    is StepHint.Failed -> " · step: ${h.stepName}"
-                    else -> ""
-                }
+        // The badge shows the pipeline status, so the lead names the build that has it: the failure for a failed
+        // pipeline, the running build for a running one (an earlier failure follows as "… failed").
+        val lead: String? = PipelinePresentation.leadFailure(s, p)?.let { b ->
+            b.key.title + when (val h = service.stepHint(b)) {
+                is StepHint.Failed -> " · step: ${h.stepName}"
+                else -> ""
             }
-            else -> null
         }
+        val earlier = PipelinePresentation.earlierFailure(s, p)
         val running = PipelinePresentation.runningBuild(p)?.let { b ->
             val more = PipelinePresentation.runningCount(p) - 1
             val verb = if (b.status == BuildStatus.PENDING) "pending" else "running ${StatusUi.duration(b.duration(now))}"
@@ -568,7 +568,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
         }
         val extras = buildList {
             if (lead != null && running != null) add(running)
-            if (s.failureWhileRunning && lead == null) add("previous failure")
+            earlier?.let { add("${it.key.title} failed") }
+            if (s.failureWhileRunning && lead == null && earlier == null) add("previous failure")
             if (jobs.isEmpty()) add("no jobs")
             if (s.partial) add("partial data")
             else if (s.primary == BuildStatus.UNKNOWN) s.reason?.let { add(it) }

@@ -41,6 +41,15 @@ object PipelinePresentation {
 
     fun runningCount(p: PipelineSnapshot): Int = p.jobs.count { it.latest?.status?.isActive == true }
 
+    /**
+     * The build a row leads with, next to its status badge: the latest failure when the pipeline status is a problem,
+     * otherwise null (the running build leads). [earlierFailure] is the failure mentioned after a running build.
+     */
+    fun leadFailure(s: PipelineSummary, p: PipelineSnapshot): BuildSummary? = if (s.primary.isProblem) latestFailure(p) else null
+
+    fun earlierFailure(s: PipelineSummary, p: PipelineSnapshot): BuildSummary? =
+        if (!s.primary.isProblem && s.failureWhileRunning) latestFailure(p) else null
+
     /** Most recent completed build that failed or errored. */
     fun latestFailure(p: PipelineSnapshot): BuildSummary? =
         p.jobs.mapNotNull { j -> j.lastCompleted?.takeIf { it.status.isProblem } }.maxByOrNull { it.changedAt }

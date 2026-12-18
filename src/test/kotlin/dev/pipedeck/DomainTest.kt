@@ -51,6 +51,19 @@ class DomainTest {
         assertTrue(s.failureWhileRunning)
     }
 
+    @Test fun runningRowLeadsWithTheRunningBuildAndMentionsTheFailureAfter() {
+        val p = pipeline()
+        val running = snapshot(p, job(p, "build", 3 to BuildStatus.RUNNING), job(p, "nft", 2 to BuildStatus.FAILED))
+        val s = PipelineSummary.of(running)
+        assertEquals(BuildStatus.RUNNING, s.primary)
+        assertNull(dev.pipedeck.application.presentation.PipelinePresentation.leadFailure(s, running))
+        assertEquals("nft", dev.pipedeck.application.presentation.PipelinePresentation.earlierFailure(s, running)?.key?.job?.name)
+        val failed = snapshot(p, job(p, "build", 3 to BuildStatus.SUCCEEDED), job(p, "nft", 2 to BuildStatus.FAILED))
+        val f = PipelineSummary.of(failed)
+        assertEquals("nft", dev.pipedeck.application.presentation.PipelinePresentation.leadFailure(f, failed)?.key?.job?.name)
+        assertNull(dev.pipedeck.application.presentation.PipelinePresentation.earlierFailure(f, failed))
+    }
+
     @Test fun failedBeatsSucceeded() {
         val p = pipeline()
         val s = PipelineSummary.of(snapshot(p, job(p, "a", 1 to BuildStatus.SUCCEEDED), job(p, "b", 1 to BuildStatus.FAILED)))
