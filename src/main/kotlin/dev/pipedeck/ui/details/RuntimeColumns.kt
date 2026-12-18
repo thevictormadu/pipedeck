@@ -127,15 +127,29 @@ internal class RuntimeColumns(private val host: Host) {
                 val onMore = e.id == MouseEvent.MOUSE_PRESSED && e.x >= linkList.width - JBUI.scale(MORE_WIDTH)
                 if (e.isPopupTrigger || onMore) { linkList.selectedIndex = i; host.linkMenu(links.getElementAt(i), linkList, e.x, e.y); e.consume() }
             }
+            override fun mouseClicked(e: MouseEvent) {
+                if (e.button != MouseEvent.BUTTON1 || e.x >= linkList.width - JBUI.scale(MORE_WIDTH)) return
+                val i = linkList.locationToIndex(e.point).takeIf { it >= 0 && linkList.getCellBounds(it, it)?.contains(e.point) == true } ?: return
+                if (links.getElementAt(i).id == linkId) selectLink(linkId!!, open = true)
+            }
         })
         // The folded "scaled to 0" row opens and closes on click or Enter; arrow keys only move past it.
         memberList.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
-                val m = memberList.selectedValue as? RuntimeNav.Stubs ?: return
-                if (memberList.getCellBounds(memberList.selectedIndex, memberList.selectedIndex)?.contains(e.point) == true) toggleStubs(m)
+                if (memberList.getCellBounds(memberList.selectedIndex, memberList.selectedIndex)?.contains(e.point) != true) return
+                when (val m = memberList.selectedValue) {
+                    is RuntimeNav.Stubs -> toggleStubs(m)
+                    null -> {}
+                    else -> if (depth < 2) selectMember(m)
+                }
             }
         })
-        keys(linkList, next = { memberList.takeIf { members.size > 0 }?.let { focus(it, 1) } }, prev = null)
+        keys(linkList, next = {
+            when {
+                link()?.isRelease == false -> { depth = 2; relayout() }
+                members.size > 0 -> focus(memberList, 1)
+            }
+        }, prev = null)
         keys(memberList, next = {
             when (val m = memberList.selectedValue) {
                 is RuntimeNav.Stubs -> toggleStubs(m)
@@ -146,6 +160,10 @@ internal class RuntimeColumns(private val host: Host) {
         com.intellij.ui.ListSpeedSearch.installOn(linkList) { b: WorkloadBinding -> "${b.environment} ${b.name}" }
         com.intellij.ui.ListSpeedSearch.installOn(memberList) { m: RuntimeNav.Member -> memberText(m) }
         breadcrumb.isVisible = false
+        // Resizing changes how many columns fit, and so whether the breadcrumb is needed.
+        grid.addComponentListener(object : java.awt.event.ComponentAdapter() {
+            override fun componentResized(e: java.awt.event.ComponentEvent) = updateBreadcrumb()
+        })
     }
 
     /** Updates the columns for [bindings] (already in display order). */
@@ -227,33 +245,48 @@ internal class RuntimeColumns(private val host: Host) {
     }
 
     private fun goBack() {
-        val range = visibleRange()
-        depth = (range.first - 1).coerceAtLeast(0)
+        val first = visibleRange().first
+        if (first == 0) return
+        depth = shown()[first - 1]
         relayout()
-        focus(if (depth == 0) linkList else memberList, depth)
+        val target = if (depth == 0) linkList else memberList
+        target.requestFocusInWindow()
     }
 
+    /** Moves focus to [list] and opens its column, without jumping past it (so Back really goes back). */
     private fun focus(list: JList<*>, level: Int) {
-        if (list.selectedIndex < 0 && list.model.size > 0) list.selectedIndex = 0
-        depth = maxOf(level, if (list === memberList && memberList.selectedValue != null && memberList.selectedValue !is RuntimeNav.Stubs) 2 else level)
+        depth = level
+        if (list.selectedIndex < 0 && list.model.size > 0) { updating = true; try { list.selectedIndex = 0 } finally { updating = false } }
         relayout()
         list.requestFocusInWindow()
     }
 
-    private fun visibleRange() = RuntimeNav.visible(grid.width, depth, JBUI.scale(WIDE), JBUI.scale(MEDIUM))
+    /** Column indices on show: a Deployment link has no members column (it is its only member). */
+    private fun shown(): List<Int> = if (link()?.isRelease == false) listOf(0, 2) else listOf(0, 1, 2)
+
+    /** Visible positions in [shown]. */
+    private fun visibleRange(): IntRange {
+        val cols = shown()
+        val pos = cols.indexOfLast { it <= depth }.coerceAtLeast(0)
+        return RuntimeNav.visible(grid.width, pos, JBUI.scale(WIDE), JBUI.scale(MEDIUM), cols.size)
+    }
 
     private fun relayout() {
+        updateBreadcrumb()
+        grid.revalidate(); grid.repaint()
+    }
+
+    private fun updateBreadcrumb() {
         val range = visibleRange()
-        breadcrumb.isVisible = range.first > 0
-        if (breadcrumb.isVisible) {
+        val hidden = range.first > 0
+        if (hidden) {
             val l = link()
-            val m = members.items.firstOrNull { it.id == memberId }
-            crumb.text = listOfNotNull("Workloads", l?.let { "${it.environment} ${it.name}" }, m?.takeIf { range.first > 1 }?.let { memberText(it) })
+            val m = members.items.firstOrNull { it.id == memberId }?.takeIf { l?.isRelease == true }
+            crumb.text = listOfNotNull("Workloads", l?.let { "${it.environment} ${it.name}" }, m?.let { memberText(it) })
                 .take(range.first + 1).joinToString("  ›  ")
-            back.text = ""
             back.toolTipText = "Back"
         }
-        grid.revalidate(); grid.repaint()
+        if (breadcrumb.isVisible != hidden) { breadcrumb.isVisible = hidden; component.revalidate(); component.repaint() }
     }
 
     private fun memberText(m: RuntimeNav.Member) = when (m) {
@@ -279,18 +312,20 @@ internal class RuntimeColumns(private val host: Host) {
         override fun minimumLayoutSize(parent: Container) = Dimension(0, 0)
         override fun layoutContainer(parent: Container) {
             val range = visibleRange()
+            val cols = shown()
             val w = parent.width
             val h = parent.height
             val n = range.last - range.first + 1
             val widths = when (n) {
                 3 -> { val a = minOf(JBUI.scale(320), w / 4).coerceAtLeast(JBUI.scale(220)); val b = minOf(JBUI.scale(340), w / 4).coerceAtLeast(JBUI.scale(240)); listOf(a, b, w - a - b) }
-                2 -> { val a = minOf(JBUI.scale(340), w * 2 / 5); listOf(a, w - a) }
+                2 -> { val a = if (range.first == 0) minOf(JBUI.scale(320), w * 2 / 5) else minOf(JBUI.scale(340), w * 2 / 5); listOf(a, w - a) }
                 else -> listOf(w)
             }
             var x = 0
             columns.forEachIndexed { i, c ->
-                c.isVisible = i in range
-                if (i in range) { val cw = widths[i - range.first]; c.setBounds(x, 0, cw, h); x += cw }
+                val pos = cols.indexOf(i)
+                c.isVisible = pos in range
+                if (pos in range) { val cw = widths[pos - range.first]; c.setBounds(x, 0, cw, h); x += cw }
             }
         }
     }
@@ -331,18 +366,9 @@ internal class RuntimeColumns(private val host: Host) {
         minimumSize = Dimension(0, preferredSize.height)
     }
 
-    /** Pills share the widest pill's width so the names line up. */
-    private val pillWidth by lazy {
-        WorkloadHealth.entries.maxOf { BadgeComponent().apply { update(WorkloadCard.badge(it), false, compact = false) }.preferredSize.width }
-    }
-
-    private fun pill(h: WorkloadHealth?, selected: Boolean): JComponent {
-        val badge = BadgeComponent().apply { update(WorkloadCard.badge(h ?: WorkloadHealth.UNKNOWN), selected, compact = false) }
-        return JPanel(BorderLayout()).apply {
-            isOpaque = false
-            add(badge, BorderLayout.WEST)
-            preferredSize = Dimension(pillWidth, badge.preferredSize.height)
-        }
+    /** Icon-only pill: the columns are narrow, and the summary line already says "3/3 ready" or "Scaled to 0". */
+    private fun pill(h: WorkloadHealth?, selected: Boolean) = BadgeComponent().apply {
+        update(WorkloadCard.badge(h ?: WorkloadHealth.UNKNOWN), selected, compact = true)
     }
 
     private inner class LinkRenderer : ListCellRenderer<WorkloadBinding> {
@@ -355,7 +381,7 @@ internal class RuntimeColumns(private val host: Host) {
             val observed = release?.observedAt ?: snap?.observedAt
             val title = JPanel().apply {
                 layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.X_AXIS); isOpaque = false
-                add(line(b.environment, fg, bold = true))
+                add(line(b.environment, fg, bold = true).apply { minimumSize = Dimension(minOf(preferredSize.width, JBUI.scale(120)), preferredSize.height) })
                 if (host.sharedName == null) { add(javax.swing.Box.createHorizontalStrut(JBUI.scale(6))); add(line(b.name, fg)) }
                 val tag = listOfNotNull("Helm release".takeIf { b.isRelease }, "auto".takeIf { b.provenance == WorkloadBinding.PROVENANCE_AUTO }).joinToString(" · ")
                 if (tag.isNotEmpty()) { add(javax.swing.Box.createHorizontalStrut(JBUI.scale(6))); add(line(tag, muted(selected, focus), small = true)) }

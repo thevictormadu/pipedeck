@@ -54,12 +54,14 @@ internal object RuntimeNav {
         links.firstOrNull { it.id == wanted } ?: links.firstOrNull()
 
     /**
-     * Columns that fit [width] (3, 2 or 1) and which ones to show for the deepest opened column [depth] (0..2):
-     * always ending at the deepest one, so narrow panes drill down one column at a time.
+     * Positions of [count] columns (3, or 2 for a Deployment link, which has no members column) that fit [width] and
+     * which ones to show for the deepest opened position [depth]: always ending at the deepest one, so narrow panes
+     * drill down one column at a time.
      */
-    fun visible(width: Int, depth: Int, wide: Int, medium: Int): IntRange {
-        val n = when { width >= wide -> 3; width >= medium -> 2; else -> 1 }
-        val end = maxOf(depth.coerceIn(0, 2), n - 1).coerceAtMost(2)
+    fun visible(width: Int, depth: Int, wide: Int, medium: Int, count: Int = 3): IntRange {
+        val last = count - 1
+        val n = minOf(count, when { width >= wide -> 3; width >= medium -> 2; else -> 1 })
+        val end = maxOf(depth.coerceIn(0, last), n - 1).coerceAtMost(last)
         return (end - n + 1).coerceAtLeast(0)..end
     }
 

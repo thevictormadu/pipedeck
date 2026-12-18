@@ -191,5 +191,8 @@ class ReleaseTest {
         assertEquals(1..2, RuntimeNav.visible(600, 2, 860, 540))
         assertEquals(0..0, RuntimeNav.visible(300, 0, 860, 540))
         assertEquals(2..2, RuntimeNav.visible(300, 2, 860, 540))
+        // A Deployment link has two columns (workloads, details): a wide pane shows both, a narrow one drills down.
+        assertEquals(0..1, RuntimeNav.visible(1000, 1, 860, 540, count = 2))
+        assertEquals(1..1, RuntimeNav.visible(300, 1, 860, 540, count = 2))
     }
 }

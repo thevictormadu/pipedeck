@@ -264,10 +264,20 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         assertEquals("r1/scheduler", details.last())
         cols.update(listOf(rel, single), now.plusSeconds(5), false)
         assertEquals("a poll keeps the selection", "r1/scheduler", (memberList.selectedValue as dev.pipedeck.ui.details.RuntimeNav.Member).id)
-        for (width in listOf(420, 700, 1000)) paint(cols.component, width, "runtime-columns", 320)
+        for (width in listOf(1000, 700, 420)) paint(cols.component, width, "runtime-columns", 320)
+        fun shows(c: java.awt.Component) = generateSequence(c) { it.parent }.takeWhile { it !== cols.component }.all { it.isVisible }
+        val back = com.intellij.util.ui.UIUtil.uiTraverser(cols.component).filter(com.intellij.ui.components.ActionLink::class.java).first { it.toolTipText == "Back" }
+        assertTrue("narrow: only the details, with Back", shows(back) && !shows(memberList))
+        back.doClick(); paint(cols.component, 420, "runtime-back", 320)
+        assertTrue("Back shows the members and stays there", shows(memberList) && !shows(linkList))
+        back.doClick(); paint(cols.component, 420, "runtime-back", 320)
+        assertTrue("Back again shows the workloads, without Back", shows(linkList) && !shows(back))
+        paint(cols.component, 1000, "runtime-columns", 320)
         linkList.selectedIndex = (0 until linkList.model.size).first { (linkList.model.getElementAt(it) as dev.pipedeck.application.workload.WorkloadBinding).id == "d1" }
         com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
         assertEquals("a Deployment link shows its details directly", "d1", details.last())
+        paint(cols.component, 1000, "runtime-deployment", 320)
+        assertTrue("a Deployment link has no members column", !shows(memberList) && shows(linkList))
     }
 
     fun testAiSummaryTabStreamsRenderedMarkdown() {
