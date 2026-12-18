@@ -55,6 +55,10 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
     /** Cards the user expanded in this tab; every card starts collapsed (owner). */
     private val expandedCards = HashSet<String>()
 
+    /** The kubectl context, shown once here when every link uses the same one. */
+    private val contextLabel = JBLabel().apply { font = smallFont(); foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.emptyLeft(8) }
+    private var sharedContext: String? = null
+
     val component = JPanel(BorderLayout()).apply {
         border = JBUI.Borders.empty(6, 12, 8, 8)
         val head = JPanel(BorderLayout()).apply {
@@ -62,6 +66,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
             add(JBLabel("RUNTIME").apply { font = smallFont().deriveFont(java.awt.Font.BOLD); foreground = UIUtil.getContextHelpForeground() }, BorderLayout.WEST)
             add(ActionLink("Link Workload…") { openDialog(null) }.apply { toolTipText = "Link the Helm release or Deployment that this pipeline deploys (read-only)" }, BorderLayout.EAST)
         }
+        head.add(contextLabel, BorderLayout.CENTER)
         add(head, BorderLayout.NORTH)
         add(rows, BorderLayout.CENTER)
     }
@@ -91,18 +96,27 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         if (bindings.isEmpty()) {
             rows.add(JBLabel("No workloads linked. Link a Helm release or a Deployment to see its runtime status, pod logs and events here.").apply { foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.emptyTop(4) })
         }
+        sharedContext = bindings.map { it.context }.distinct().singleOrNull()
+        contextLabel.text = sharedContext?.let { "·  $it" } ?: ""
+        contextLabel.toolTipText = sharedContext?.let { "Kubernetes context of every linked workload" }
         suggestions?.let { addSuggestions(it, bindings.isEmpty()) }
+        // Collapsed cards share rows (up to three columns as width allows); an expanded card takes a whole row.
+        val grid = CardGrid()
         for (b in bindings) {
-            // A thin line separates workloads (and the suggestions above them) so each card reads as one unit.
+            val wide = b.id in expandedCards
+            if (b.isRelease) { grid.add(releaseCard(b, now), wide); continue }
+            val snap = service.workloads.snapshot(b.id)?.takeIf { it.binding == b }
+            if (snap == null && component.isShowing) service.requestWorkload(b)
+            grid.add(deploymentCard(b, b, snap, now), wide)
+        }
+        if (bindings.isNotEmpty()) {
+            // A thin line separates the suggestions from the cards.
             if (rows.componentCount > 0) rows.add(JPanel().apply {
                 isOpaque = false
                 border = JBUI.Borders.compound(JBUI.Borders.emptyTop(6), JBUI.Borders.customLineTop(com.intellij.ui.JBColor.border()))
                 preferredSize = JBUI.size(0, 7)
             })
-            if (b.isRelease) { rows.add(releaseCard(b, now)); continue }
-            val snap = service.workloads.snapshot(b.id)?.takeIf { it.binding == b }
-            if (snap == null && component.isShowing) service.requestWorkload(b)
-            rows.add(deploymentCard(b, b, snap, now))
+            rows.add(grid)
         }
         rows.revalidate(); rows.repaint()
     }
@@ -123,6 +137,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
             deployment = { s -> deploymentCard(s.binding, b, s, now).apply { border = JBUI.Borders.emptyTop(2) } },
             testLogs = { p -> KubeEditorOpener.openLogs(project, b, key, p, mainContainer(b, p), previous = false) },
             testEvents = { p -> KubeEditorOpener.openEvents(project, EventScope.Pod(b, p.name, p.uid), key) },
+            place = place(b),
         ))
     }
 
@@ -144,8 +159,12 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
             allLogs = { allLogs(b) },
             terminal = if (KubeTerminal.available()) ({ deploymentTerminal(b) }) else null,
             podTerminal = if (KubeTerminal.available()) ({ p -> podTerminal(b, p, mainContainer(b, p)) }) else null,
+            place = if (link.isRelease) null else place(b),
         ))
     }
+
+    /** Namespace, plus the context unless the section header already shows it. */
+    private fun place(b: WorkloadBinding) = if (sharedContext == b.context) b.namespace else "${b.namespace} · ${b.context}"
 
     private fun addSuggestions(s: PipeDeckService.WorkloadSuggestions, nothingLinked: Boolean) {
         val labelFont = UIUtil.getLabelFont()

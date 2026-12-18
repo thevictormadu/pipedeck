@@ -38,6 +38,7 @@ internal object ReleaseCard {
         val deployment: (WorkloadSnapshot) -> JComponent,
         val testLogs: (PodInfo) -> Unit,
         val testEvents: (PodInfo) -> Unit,
+        val place: String? = null,
     )
 
     fun build(b: WorkloadBinding, s: ReleaseSnapshot?, loading: Boolean, now: Instant, actions: Actions): JComponent {
@@ -47,7 +48,7 @@ internal object ReleaseCard {
         card.add(body)
         body.add(WorkloadCard.muted(listOfNotNull(
             s?.let { ReleaseRules.summary(it) } ?: if (loading) "Reading release…" else "Not observed yet",
-            "${b.namespace} · ${b.context}",
+            actions.place,
             b.job?.let { "job $it" },
             b.excluded.size.takeIf { it > 0 }?.let { "$it hidden" },
         ).joinToString("  ·  ")))

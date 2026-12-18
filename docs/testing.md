@@ -311,3 +311,6 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 ## Release-first linking (decision 92)
 - `ReleaseTest`: excluded Deployments are dropped from the snapshot and the store round-trips `excluded`; `WorkloadNames` groups by release and keeps unlabelled Deployments single; suggestions mark releases and label them.
 - Manual: Link Workload… › List Workloads shows releases and unlabelled Deployments › choose a release › Verify shows a checklist › untick a stub › Save; the card shows "1 hidden". Edit an old Deployment link › Verify switches to its release with only that Deployment ticked. A Deployment without a release label shows the container row and saves as before.
+
+## Runtime cards in a grid (decision 93)
+- Manual: link 4+ workloads; a wide detail tab shows 2–3 columns, narrowing it drops to 1; expanding a card moves it to its own full-width row; the shared context shows once beside RUNTIME; links in two contexts show the context on each card.

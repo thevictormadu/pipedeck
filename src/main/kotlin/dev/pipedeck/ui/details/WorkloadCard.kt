@@ -54,6 +54,8 @@ internal object WorkloadCard {
         /** Terminal tab with a kubectl command typed in (decision 75); null when the Terminal plugin is unavailable. */
         val terminal: (() -> Unit)? = null,
         val podTerminal: ((PodInfo) -> Unit)? = null,
+        /** Where it runs, as shown under the title; null when the section already says it (e.g. inside a release). */
+        val place: String? = null,
     )
 
     val TERMINAL_ICON: Icon get() = AllIcons.Nodes.Console
@@ -80,7 +82,7 @@ internal object WorkloadCard {
         body.add(muted(listOfNotNull(
             snapshot?.let { WorkloadRules.summary(it) } ?: if (loading) "Reading status…" else "Not observed yet",
             d?.revision?.let { "revision $it" },
-            "${binding.namespace} · ${binding.context}",
+            actions.place,
             binding.job?.let { "job $it" },
         ).joinToString("  ·  ")))
 
@@ -159,7 +161,7 @@ internal object WorkloadCard {
             ci == BuildStatus.SUCCEEDED && health == WorkloadHealth.DEGRADED ->
                 out += notice(AllIcons.General.Warning, "CI succeeded, but the workload is degraded right now.")
             ci != null && ci in setOf(BuildStatus.FAILED, BuildStatus.ERRORED) && health == WorkloadHealth.READY ->
-                out += notice(AllIcons.General.Information, "The workload is ready, but the latest ${if (s.binding.job != null) "deploy job" else "CI"} build did not succeed.")
+                out += notice(AllIcons.General.Information, "Ready, but the latest ${if (s.binding.job != null) "deploy job" else "CI"} build did not succeed.")
         }
         if (health == WorkloadHealth.READY && !collapsed) out += muted("Observed ready; not verified to be running a particular build (no digest or revision evidence from CI).")
         if (d.paused) out += notice(AllIcons.General.Information, "Rollouts are paused for this Deployment.")
