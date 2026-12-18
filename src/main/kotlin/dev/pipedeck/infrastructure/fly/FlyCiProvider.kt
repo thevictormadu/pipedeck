@@ -266,7 +266,13 @@ class FlyCiProvider(
         val timeout = if (command is PipelineCommand.CheckResource) java.time.Duration.ofSeconds(120) else java.time.Duration.ofSeconds(60)
         return when (val r = cli.write(args, t, timeout)) {
             is FlyCall.Failed -> r.failure.toResult()
-            is FlyCall.Ok -> CiResult.Success(outcome(command, r.value), clock())
+            is FlyCall.Ok -> {
+                // pipeline(key) rebuilds from the cached listing, so record the new state instead of waiting for the next poll.
+                if (command is PipelineCommand.SetPipelinePaused) lock.withLock {
+                    pipelines = pipelines.map { if (it.id.toString() == command.pipeline.pipelineId) it.copy(paused = command.paused) else it }
+                }
+                CiResult.Success(outcome(command, r.value), clock())
+            }
         }
     }
 

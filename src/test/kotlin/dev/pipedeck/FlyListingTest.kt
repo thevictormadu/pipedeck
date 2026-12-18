@@ -317,6 +317,7 @@ class FlyListingTest {
         val ref = """checkout-api/phase:"ci""""
         assertEquals("Pipeline paused", (p.run(PipelineCommand.SetPipelinePaused(key, true)) as CiResult.Success).data)
         assertEquals(listOf("-t", "ci-main", "pause-pipeline", "-p", ref), r.sub("pause-pipeline").single())
+        assertTrue("paused shows before the next poll", (p.pipeline(key) as CiResult.Success).data.paused)
         p.run(PipelineCommand.SetJobPaused(JobKey(key, "tests"), false))
         assertEquals(listOf("-t", "ci-main", "unpause-job", "-j", "$ref/tests"), r.sub("unpause-job").single())
         assertEquals("Check of app-source succeeded", (p.run(PipelineCommand.CheckResource(key, "app-source")) as CiResult.Success).data)

@@ -6,6 +6,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 ## Unreleased
 - Build rows: the "Summarise with AI" button (failed builds only) now comes first, so Rerun, Logs, Copy and Browser stay in the same place on every row.
 - Fixed: build row icons no longer shift sideways on hover, and the Browser icon no longer blinks on rows with the AI button (rows with different numbers of buttons reused each other's layout).
+- Fixed: after Pause/Unpause Pipeline, the header button and "paused" tag update straight away instead of at the next refresh.
 
 ## 1.1.0 (prepared 18 Dec 2026, not yet published)
 ### New
