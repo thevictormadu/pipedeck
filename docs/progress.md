@@ -16,6 +16,7 @@ Scope: Phase 0 and Phase 1A done (gate confirmed 2026-12-17). Phase 1B: PD-020 s
 | PD-016 accessibility/themes/layout | Done for 1A: accessible names, text+icon status, narrow layouts; owner checklist passed | |
 | PD-017 tests | Done: 46 unit + 3 platform smoke (IDEA only, incl. offscreen detail/list/log render) | testing.md |
 | Release 1.0.1 (Marketplace verifier fix) | Done | decision 81; verifier Compatible on 251/252/253/262/263 with no terminal ignore |
+| Release 1.1.0 (decisions 82–87) | Prepared, not published | 241 tests green (2 live skipped); verifier Compatible on 251/252/253/262/263; `build/distributions/pipedeck-1.1.0.zip` |
 
 | Namespace discovery via HNC, background scan, cache, auto-links (decision 87) | Done | NamespaceDiscoveryTest, KubeSafetyAuditTest; live HNC tree checked on sky-cks-cti-dev-eu-west-1-eks |
 

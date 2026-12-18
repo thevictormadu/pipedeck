@@ -1,14 +1,27 @@
 # Changelog
 
+Every user-visible change goes under "Unreleased" as it lands; a release renames that section and copies it into the
+`<change-notes>` in `plugin.xml`.
+
 ## Unreleased
-- Kubernetes namespace discovery (decision 87): on clusters with the Hierarchical Namespace Controller, PipeDeck finds the namespaces next to yours (same parent) and lists their Deployments in the background after pipelines load, cached across restarts (24 h / 12 h; "Rediscover now" in Settings › Kubernetes). Deployments there are suggested too; a Deployment with exactly the pipeline's name in one of your namespaces is linked automatically (tagged "auto", removable for good).
-- Fixed: the Recent builds list flickered and jumped while a job had a pending build (Fly's job view lags the history, so every refresh reloaded it), and the "why is it stuck" notice relaid itself out on resize, getting worse each time. History now reloads only when a build is new or changes status, rows update in place without moving the scroll, and the notice uses the shared wrapping text.
-- Build commits (opt-in, Settings › Concourse): build rows show the commit each build used (short SHA, author, message), with Copy Commit SHA and Open Commit in Browser; read-only Concourse API requests using your existing `fly login` token for that target only (decision 86).
-- Navigate › Concourse Pipeline or Job...: type to jump to any known pipeline or job (decision 85).
-- Pipeline details: Resources tab (type, last check with status and log, pinned version) and a "why is this job stuck" notice above the builds (paused pipeline/job, failing or missing input checks, pinned inputs, pending causes) (decision 84).
-- Build actions (opt-in) now include Pause/Unpause Pipeline, Pause/Unpause Job, Check Resource Now, Pin Version and Unpin, each confirmed (decision 83).
+- Nothing yet.
+
+## 1.1.0 (prepared 18 Dec 2026, not yet published)
+### New
+- **Why is it stuck:** a notice above a job's builds explains a pending or stuck build: paused pipeline or job, an input whose check failed or never ran, pinned inputs, or the possible pending causes, with View check log, Show resource, Check now… and Unpause… links (decision 84).
+- **Resources tab** in pipeline details: each resource's type, last check (status, time, log) and pinned version.
+- **More build actions** (opt-in, each confirmed): Pause/Unpause Pipeline, Pause/Unpause Job, Check Resource Now, Pin Version and Unpin (decision 83).
+- **Navigate › Concourse Pipeline or Job...:** type to jump to any known pipeline or job (decision 85).
+- **Build commits** (opt-in, Settings › Concourse): build rows show the commit each build used (short SHA, author, message), with Copy Commit SHA and Open Commit in Browser. Read-only Concourse API requests with your existing `fly login` token for that target only (decision 86).
+- **Kubernetes namespace discovery** (decision 87): on clusters with the Hierarchical Namespace Controller (HNC), PipeDeck finds the namespaces next to yours (same parent, several parents supported) and lists their Deployments in the background, cached across restarts (24 h / 12 h). Deployments there are suggested too, and linking one adds its namespace to your list. Settings › Kubernetes shows what was found, with "Rediscover now". Clusters without HNC keep using your list. Nothing runs while Kubernetes is off.
+- **Automatic links:** a Deployment with exactly the pipeline's name in one of your namespaces is linked automatically after a read-only check, tagged "auto"; removing it is permanent.
+
+### Improved
 - Settings text always wraps to the window width; each settings tab scrolls on its own (decision 82).
-- Kubernetes context pickers (Settings › Kubernetes and the Link Workload dialog) and the Link Workload namespace picker open the native list with type-to-filter; typing a value in the field still works.
+- Kubernetes context and namespace pickers open the native list with type-to-filter; typing a value still works.
+
+### Fixed
+- The Recent builds list no longer flickers or jumps while a job has a pending build, and the stuck notice no longer degrades on resize.
 
 ## 1.0.1
 - Marketplace compatibility fix for 2025.1–2025.2: the reworked Terminal API (2025.3+) is now called through reflection, so the plugin no longer references `com.intellij.terminal.frontend.*` packages that older IDEs lack (decision 81). No functional changes.
