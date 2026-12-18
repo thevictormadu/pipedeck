@@ -49,6 +49,7 @@ internal object ReleaseCard {
             s?.let { ReleaseRules.summary(it) } ?: if (loading) "Reading release…" else "Not observed yet",
             "${b.namespace} · ${b.context}",
             b.job?.let { "job $it" },
+            b.excluded.size.takeIf { it > 0 }?.let { "$it hidden" },
         ).joinToString("  ·  ")))
         if (s == null) return card
         s.failure?.let { body.add(WorkloadCard.notice(AllIcons.General.Error, "${it.kind.title}: ${it.message}")) }

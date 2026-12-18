@@ -48,6 +48,8 @@ class ProjectSettings : PersistentStateComponent<ProjectSettings.State> {
         var uid: String = ""
         var verifiedAtMillis: Long = 0
         var provenance: String = "manual"
+        /** Release links: unticked Deployments. */
+        var excluded: MutableList<String> = mutableListOf()
     }
 
     private var state = State()

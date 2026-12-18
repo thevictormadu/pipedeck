@@ -23,6 +23,8 @@ data class WorkloadBinding(
     val verifiedAt: Instant?,
     val kind: String = KIND_DEPLOYMENT,
     val provenance: String = PROVENANCE_MANUAL,
+    /** Release links: Deployments of the release the user unticked; Deployments the chart adds later are shown. */
+    val excluded: List<String> = emptyList(),
 ) {
     val scope: KubeScope get() = KubeScope(context, namespace)
 
@@ -35,6 +37,7 @@ data class WorkloadBinding(
     fun child(deployment: String, uid: String?, containers: Collection<String>): WorkloadBinding = copy(
         id = "$id/$deployment", kind = KIND_DEPLOYMENT, name = deployment, uid = uid,
         container = containers.firstOrNull { it == deployment } ?: containers.singleOrNull(), provenance = PROVENANCE_MANUAL,
+        excluded = emptyList(),
     )
 
     /** The saved link this binding belongs to (itself, or the release of a [child]). */
@@ -63,6 +66,8 @@ data class DeploymentFacts(
     val containers: List<String>,
     val hasSelector: Boolean,
     val revision: String?,
+    /** The Helm release (`app.kubernetes.io/instance` label) this Deployment belongs to, if any. */
+    val release: String? = null,
 ) {
     companion object {
         fun parse(o: JsonObject): DeploymentFacts? = runCatching {
@@ -78,8 +83,28 @@ data class DeploymentFacts(
                 containers = spec.getAsJsonObject("template").getAsJsonObject("spec").getAsJsonArray("containers").map { it.asJsonObject.get("name").asString },
                 hasSelector = selector != null && (selector.getAsJsonObject("matchLabels")?.size() ?: 0) + (selector.getAsJsonArray("matchExpressions")?.size() ?: 0) > 0,
                 revision = meta.getAsJsonObject("annotations")?.get("deployment.kubernetes.io/revision")?.asString,
+                release = meta.getAsJsonObject("labels")?.get(WorkloadBinding.RELEASE_LABEL)?.asString?.takeIf { it.isNotBlank() },
             )
         }.getOrNull()
+    }
+}
+
+/** Linkable names in a namespace: [releases] maps each release to its Deployments; [single] are unlabelled Deployments. */
+data class WorkloadNames(val releases: Map<String, List<String>>, val single: List<String>) {
+    /** Releases and single Deployments together, sorted; a name that is both is offered once, as the release. */
+    val names: List<String> get() = (releases.keys + single).distinct().sorted()
+
+    companion object {
+        fun of(list: JsonObject): WorkloadNames {
+            val items = list.getAsJsonArray("items")?.mapNotNull { runCatching {
+                val meta = it.asJsonObject.getAsJsonObject("metadata")
+                meta.get("name").asString to meta.getAsJsonObject("labels")?.get(WorkloadBinding.RELEASE_LABEL)?.asString?.takeIf { r -> r.isNotBlank() }
+            }.getOrNull() }.orEmpty()
+            return WorkloadNames(
+                items.filter { it.second != null }.groupBy({ it.second!! }, { it.first }).mapValues { it.value.sorted() }.toSortedMap(),
+                items.filter { it.second == null }.map { it.first }.sorted(),
+            )
+        }
     }
 }
 
@@ -111,7 +136,16 @@ object WorkloadVerifier {
         return Verification.Verified(facts, optional)
     }
 
-    /** Deployment names in a namespace, for the picker. */
+    /**
+     * What can be linked in a namespace (decision 92): each Helm release (`app.kubernetes.io/instance`), and each
+     * Deployment without that label under its own name.
+     */
+    suspend fun workloads(cli: KubectlCli, scope: KubeScope): KubeCall<WorkloadNames> = when (val r = cli.get(scope, KubeResource.DEPLOYMENTS)) {
+        is KubeCall.Failed -> r
+        is KubeCall.Ok -> KubeCall.Ok(WorkloadNames.of(r.value))
+    }
+
+    /** Deployment names in a namespace. */
     suspend fun deployments(cli: KubectlCli, scope: KubeScope): KubeCall<List<String>> = when (val r = cli.get(scope, KubeResource.DEPLOYMENTS)) {
         is KubeCall.Failed -> r
         is KubeCall.Ok -> KubeCall.Ok(

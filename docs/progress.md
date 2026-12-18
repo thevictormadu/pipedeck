@@ -22,6 +22,7 @@ Scope: Phase 0 and Phase 1A done (gate confirmed 2026-12-17). Phase 1B: PD-020 s
 | Log colours and timestamps (decision 89) | Done | LogTest, FlyListingTest; 244 tests; verifier Compatible on 251/252/253/262/263 |
 | My branch for PR instances (decision 90) | Done | PrBranchesTest, InboxFilterTest; 247 tests |
 | Helm release links (decision 91) | Done | ReleaseTest; 252 tests |
+| Release-first linking (decision 92) | Done | ReleaseTest; 255 tests |
 | Namespace discovery via HNC, background scan, cache, auto-links (decision 87) | Done | NamespaceDiscoveryTest, KubeSafetyAuditTest; live HNC tree checked on sky-cks-cti-dev-eu-west-1-eks |
 
 ## Phase 1A gate

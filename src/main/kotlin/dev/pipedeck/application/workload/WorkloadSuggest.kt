@@ -10,7 +10,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 
-/** A Deployment that may be what a pipeline deploys. Only a suggestion: linking still needs Verify and Save. */
+/** A Helm release, or a Deployment without one, that may be what a pipeline deploys. Only a suggestion: linking still needs Verify and Save. */
 data class WorkloadSuggestion(
     val context: String,
     val namespace: String,
@@ -23,7 +23,10 @@ data class WorkloadSuggestion(
     val exact: Boolean = false,
     /** Found in a namespace discovered through HNC, not one the user listed; linking it adds the namespace. */
     val discovered: Boolean = false,
+    /** [deployment] names a Helm release, not a Deployment. */
+    val release: Boolean = false,
 ) {
+    val label: String get() = if (release) "Helm release $deployment" else "Deployment $deployment"
     val id: String get() = "$context|$namespace|$deployment"
 }
 
@@ -61,6 +64,8 @@ object WorkloadSuggest {
         instanceVars: Map<String, String>,
         context: String,
         deployments: Map<String, List<String>>,
+        /** Per namespace, which of the names are Helm releases. */
+        releases: Map<String, Set<String>> = emptyMap(),
     ): List<WorkloadSuggestion> {
         val p = norm(pipelineName)
         if (p.isEmpty()) return emptyList()
@@ -83,7 +88,8 @@ object WorkloadSuggest {
                     else -> 20 to "name starts with \"$start\""
                 }
                 val reasons = listOfNotNull(why, env?.let { "namespace ends with $it" })
-                out += WorkloadSuggestion(context, ns, name, env, reasons, nameScore + (if (env != null) 30 else 0), exact = nameScore >= EXACT)
+                out += WorkloadSuggestion(context, ns, name, env, reasons, nameScore + (if (env != null) 30 else 0), exact = nameScore >= EXACT,
+                    release = releases[ns]?.contains(name) == true)
             }
         }
         return out.sortedWith(compareByDescending<WorkloadSuggestion> { it.score }.thenBy { it.namespace }.thenBy { it.deployment })
@@ -101,7 +107,8 @@ class WorkloadFinder(
     private val now: () -> Instant = Instant::now,
     private val listings: Cache = MemoryCache(),
 ) {
-    data class Listing(val at: Instant, val names: List<String>?, val failure: KubeFailure?)
+    /** [names]: releases and unlabelled Deployments; [releases]: which names are releases (null: listed before decision 92). */
+    data class Listing(val at: Instant, val names: List<String>?, val failure: KubeFailure?, val releases: Set<String>? = emptySet())
 
     /** Where listings are kept; the IDE keeps them across restarts (see KubeDiscoveryService). */
     interface Cache {
@@ -123,11 +130,11 @@ class WorkloadFinder(
     fun listings(context: String, namespaces: List<String>): Map<String, Listing?> = namespaces.associateWith { ns ->
         val s = KubeScope.of(context, ns) ?: return@associateWith null
         val l = listings[s]
-        if ((l == null || Duration.between(l.at, now()) > TTL) && loading.add(s)) {
+        if ((l == null || l.releases == null || Duration.between(l.at, now()) > TTL) && loading.add(s)) {
             scope.launch {
                 try {
-                    listings[s] = when (val r = WorkloadVerifier.deployments(kube(), s)) {
-                        is KubeCall.Ok -> Listing(now(), r.value, null)
+                    listings[s] = when (val r = WorkloadVerifier.workloads(kube(), s)) {
+                        is KubeCall.Ok -> Listing(now(), r.value.names, null, r.value.releases.keys)
                         is KubeCall.Failed -> Listing(now(), null, r.failure)
                     }
                 } finally {

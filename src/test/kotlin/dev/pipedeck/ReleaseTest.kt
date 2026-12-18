@@ -131,4 +131,30 @@ class ReleaseTest {
             .map { WorkloadBindingStore.write(it) }
         assertEquals(listOf("r1"), WorkloadBindingStore.read(rows).map { it.id })
     }
+
+    /** Decision 92: release-first linking. */
+    @Test fun excludedDeploymentsAreHiddenAndPersisted() = runBlocking {
+        val b = release.copy(excluded = listOf("wiremock"))
+        val r = monitor.fetchRelease(b, light = true)
+        assertEquals(listOf("kafka-mock"), r.scaledDown.map { it.binding.name })
+        assertEquals(listOf("orchestrator"), r.active.map { it.binding.name })
+        assertEquals(b, WorkloadBindingStore.read(listOf(WorkloadBindingStore.write(b))).single())
+    }
+
+    @Test fun workloadNamesGroupByReleaseAndKeepUnlabelledDeploymentsSingle() {
+        val json = com.google.gson.JsonParser.parseString(list(listOf(deployment("orchestrator", 1), deployment("wiremock", 0),
+            """{"metadata":{"name":"stubbed-nft"}}"""))).asJsonObject
+        val n = WorkloadNames.of(json)
+        assertEquals(mapOf("leas-ed" to listOf("orchestrator", "wiremock")), n.releases)
+        assertEquals(listOf("stubbed-nft"), n.single)
+        assertEquals(listOf("leas-ed", "stubbed-nft"), n.names)
+    }
+
+    @Test fun suggestionsKnowWhichNamesAreReleases() {
+        val s = WorkloadSuggest.rank("leas-ed", emptyMap(), "dev-eks", mapOf("team-a" to listOf("leas-ed", "leas-ed-stub")),
+            mapOf("team-a" to setOf("leas-ed")))
+        assertTrue(s.first { it.deployment == "leas-ed" }.release)
+        assertFalse(s.first { it.deployment == "leas-ed-stub" }.release)
+        assertEquals("Helm release leas-ed", s.first { it.deployment == "leas-ed" }.label)
+    }
 }

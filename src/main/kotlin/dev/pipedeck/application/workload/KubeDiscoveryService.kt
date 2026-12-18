@@ -51,6 +51,9 @@ class KubeDiscoveryService(private val cs: CoroutineScope) : PersistentStateComp
         var namespace: String = ""
         var atMillis: Long = 0
         var names: MutableList<String> = mutableListOf()
+        /** Which [names] are Helm releases; [releasesRead] false for listings stored before decision 92. */
+        var releases: MutableList<String> = mutableListOf()
+        var releasesRead: Boolean = false
         /** Blank when the listing succeeded. */
         var failureKind: String = ""
         var failureMessage: String = ""
@@ -98,6 +101,7 @@ class KubeDiscoveryService(private val cs: CoroutineScope) : PersistentStateComp
                 Instant.ofEpochMilli(l.atMillis),
                 l.names.toList().takeIf { l.failureKind.isEmpty() },
                 l.failureKind.takeIf { it.isNotEmpty() }?.let { KubeFailure(kind(it), l.failureMessage) },
+                l.releases.toSet().takeIf { l.releasesRead },
             )
         }
 
@@ -107,6 +111,7 @@ class KubeDiscoveryService(private val cs: CoroutineScope) : PersistentStateComp
         state.listings += ListingState().apply {
             context = scope.context; namespace = scope.namespace; atMillis = listing.at.toEpochMilli()
             names = listing.names.orEmpty().take(MAX_NAMES).toMutableList()
+            releases = listing.releases.orEmpty().filter { it in names }.toMutableList(); releasesRead = listing.releases != null
             failureKind = listing.failure?.kind?.name.orEmpty(); failureMessage = listing.failure?.message.orEmpty()
         }
     }
@@ -164,9 +169,9 @@ class KubeDiscoveryService(private val cs: CoroutineScope) : PersistentStateComp
                 for ((i, s) in todo.withIndex()) {
                     // Kubernetes turned off (or the context changed) mid-scan: stop at once.
                     if (!active()) { finished = false; break }
-                    val r = WorkloadVerifier.deployments(cli, s)
+                    val r = WorkloadVerifier.workloads(cli, s)
                     set(s, when (r) {
-                        is KubeCall.Ok -> WorkloadFinder.Listing(Instant.now(), r.value, null)
+                        is KubeCall.Ok -> WorkloadFinder.Listing(Instant.now(), r.value.names, null, r.value.releases.keys)
                         is KubeCall.Failed -> WorkloadFinder.Listing(Instant.now(), null, r.failure)
                     })
                     progress = Progress(i + 1, todo.size)
@@ -212,7 +217,7 @@ class KubeDiscoveryService(private val cs: CoroutineScope) : PersistentStateComp
                 (t.failure != null && Duration.between(t.at, now) > FAILED_LISTING_TTL)
 
         fun listingStale(l: WorkloadFinder.Listing?, now: Instant): Boolean =
-            l == null || Duration.between(l.at, now) > (if (l.failure != null) FAILED_LISTING_TTL else LISTING_TTL)
+            l == null || (l.failure == null && l.releases == null) || Duration.between(l.at, now) > (if (l.failure != null) FAILED_LISTING_TTL else LISTING_TTL)
         private val STOP = setOf(KubeFailureKind.KUBECTL_MISSING, KubeFailureKind.CONTEXT_MISSING, KubeFailureKind.AUTH, KubeFailureKind.UNREACHABLE)
 
         fun getInstance(): KubeDiscoveryService = ApplicationManager.getApplication().getService(KubeDiscoveryService::class.java)

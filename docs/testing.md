@@ -306,5 +306,8 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 ## Helm release links (decision 91)
 - `ReleaseTest`: grouping by release label, stubs scaled to 0 folded and not unhealthy, Helm test pod parsing (exit code, finish time), deleted tests remembered and replaced by a re-run, children stored under the release id and forgotten with it, nothing labelled is a failure, store validation.
 - Live data check: `cp-olympus-leasedo-nft` has Deployments `leas-*` (stubs 0/0) and Helm test pod `leas-nft`, all labelled `app.kubernetes.io/instance=leas-ed-orchestrator`.
-- Manual: Link Workload… › Link: Helm release › List Releases › `leas-ed-orchestrator` › Verify › Save; the card shows running Deployments, "N scaled to 0" and Helm tests.
+- Manual (superseded by decision 92): Link Workload… › List Workloads › `leas-ed-orchestrator` › Verify › Save; the card shows running Deployments, "N scaled to 0" and Helm tests.
 
+## Release-first linking (decision 92)
+- `ReleaseTest`: excluded Deployments are dropped from the snapshot and the store round-trips `excluded`; `WorkloadNames` groups by release and keeps unlabelled Deployments single; suggestions mark releases and label them.
+- Manual: Link Workload… › List Workloads shows releases and unlabelled Deployments › choose a release › Verify shows a checklist › untick a stub › Save; the card shows "1 hidden". Edit an old Deployment link › Verify switches to its release with only that Deployment ticked. A Deployment without a release label shows the container row and saves as before.

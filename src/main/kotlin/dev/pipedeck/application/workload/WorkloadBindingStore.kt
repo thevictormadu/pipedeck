@@ -10,7 +10,7 @@ object WorkloadBindingStore {
             id = s.id, pipelineGroup = s.pipelineGroup, job = s.job.ifBlank { null }, environment = s.environment,
             context = s.context, namespace = s.namespace, name = s.name, container = s.container.ifBlank { null },
             uid = s.uid.ifBlank { null }, verifiedAt = s.verifiedAtMillis.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it) },
-            kind = s.kind, provenance = s.provenance,
+            kind = s.kind, provenance = s.provenance, excluded = s.excluded.filter { it.isNotBlank() },
         ).takeIf { valid(it) }
     }
 
@@ -18,6 +18,7 @@ object WorkloadBindingStore {
         id = b.id; pipelineGroup = b.pipelineGroup; job = b.job.orEmpty(); environment = b.environment
         context = b.context; namespace = b.namespace; kind = b.kind; name = b.name; container = b.container.orEmpty()
         uid = b.uid.orEmpty(); verifiedAtMillis = b.verifiedAt?.toEpochMilli() ?: 0; provenance = b.provenance
+        excluded = b.excluded.toMutableList()
     }
 
     fun valid(b: WorkloadBinding) = b.id.isNotBlank() && b.pipelineGroup.isNotBlank() && b.environment.isNotBlank() &&

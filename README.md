@@ -18,9 +18,9 @@ WebStorm, PyCharm, GoLand, …).
 - **Build commits** (optional): the commit each build used (SHA, author, message), with Copy SHA and Open Commit in Browser.
 - **Navigate › Concourse Pipeline or Job…:** jump to any pipeline or job by typing.
 - **Kubernetes runtime** (optional, read-only `kubectl`): Deployments, pods, logs, events, ConfigMaps and Secrets for
-  the services a pipeline deploys. Deployments are suggested and linked by name; namespaces next to yours are found
-  through HNC when the cluster has it. A whole Helm release can be linked too: its Deployments (stubs scaled to 0
-  folded away) and its Helm test pods.
+  the services a pipeline deploys. Workloads are suggested and linked by Helm release (choose which of its
+  Deployments to show; stubs scaled to 0 are folded away; Helm test pods included), or as a single Deployment when it
+  belongs to no release. Namespaces next to yours are found through HNC when the cluster has it.
 - **Summarise with AI** (optional) for failed builds, pod logs and events, using your own AI command-line tool
   (Copilot CLI, Claude Code, Gemini CLI, Codex CLI or custom) on a masked log excerpt.
 

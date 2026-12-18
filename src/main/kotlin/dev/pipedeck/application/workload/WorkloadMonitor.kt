@@ -90,7 +90,7 @@ class WorkloadMonitor(
         val setsCall = async { kube.get(s, KubeResource.REPLICASETS, selector = selector) }
         val deployments = when (val r = kube.get(s, KubeResource.DEPLOYMENTS, selector = selector)) {
             is KubeCall.Failed -> { podsCall.cancel(); setsCall.cancel(); return@coroutineScope ReleaseSnapshot(b, now, failure = r.failure) }
-            is KubeCall.Ok -> KubeParse.deployments(r.value).sortedBy { it.name }
+            is KubeCall.Ok -> KubeParse.deployments(r.value).filter { it.name !in b.excluded }.sortedBy { it.name }
         }
         val unavailable = mutableMapOf<KubeResource, KubeFailure>()
         val sets = when (val r = setsCall.await()) {

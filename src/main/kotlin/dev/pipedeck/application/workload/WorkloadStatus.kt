@@ -42,6 +42,8 @@ data class DeploymentStatus(
     val configMaps: List<ConfigMapRef> = emptyList(),
     /** Secrets the pod template references the same way (not imagePullSecrets). */
     val secrets: List<ConfigMapRef> = emptyList(),
+    /** `app.kubernetes.io/instance` label: the Helm release it belongs to. */
+    val release: String? = null,
 ) {
     fun condition(type: String) = conditions.firstOrNull { it.type == type }
 }
@@ -203,6 +205,7 @@ object KubeParse {
             },
             configMaps = configMapRefs(template?.obj("spec")),
             secrets = configMapRefs(template?.obj("spec"), secret = true),
+            release = meta.obj("labels")?.str(WorkloadBinding.RELEASE_LABEL)?.takeIf { it.isNotBlank() },
         )
     }.getOrNull()
 

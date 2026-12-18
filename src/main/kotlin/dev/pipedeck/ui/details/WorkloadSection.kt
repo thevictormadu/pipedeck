@@ -152,7 +152,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         val hint = UIUtil.getContextHelpForeground()
         s.suggestions.take(if (allSuggestions) Int.MAX_VALUE else MAX_SUGGESTIONS).forEach { sg ->
             val text = WrappingText.row(AllIcons.Actions.IntentionBulb,
-                "Suggested: ${sg.deployment} in ${sg.namespace} (${(sg.reasons + listOfNotNull("namespace found under the same parent; linking adds it to your list".takeIf { sg.discovered })).joinToString("; ")})",
+                "Suggested: ${sg.label} in ${sg.namespace} (${(sg.reasons + listOfNotNull("namespace found under the same parent; linking adds it to your list".takeIf { sg.discovered })).joinToString("; ")})",
                 labelFont, UIUtil.getLabelForeground())
             val links = JPanel(com.intellij.ui.components.panels.HorizontalLayout(JBUI.scale(12))).apply {
                 isOpaque = false; border = JBUI.Borders.emptyLeft(JBUI.scale(20))

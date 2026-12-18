@@ -630,12 +630,14 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         val listings = workloadFinder.listings(s.kubeContext, namespaces)
         // Discovered namespaces come from the background scan's cache only; opening a tab never lists them.
         val extra = kubeDiscovery.extraNamespaces(s.kubeContext, namespaces)
-        val extraFound = extra.mapNotNull { ns -> dev.pipedeck.infrastructure.kube.KubeScope.of(s.kubeContext, ns)?.let { kubeDiscovery[it] }?.names?.let { ns to it } }.toMap()
+        val extraListings = extra.mapNotNull { ns -> dev.pipedeck.infrastructure.kube.KubeScope.of(s.kubeContext, ns)?.let { kubeDiscovery[it] }?.let { ns to it } }.toMap()
+        val extraFound = extraListings.mapNotNull { (ns, l) -> l.names?.let { ns to it } }.toMap()
         val group = PipelinePresentation.pipelineGroupKey(key)
         val linked = linkedTargets(workloadBindings(group))
         val dismissed = prefs.state.dismissedWorkloadSuggestions.filter { it.startsWith("$group|") }.map { it.removePrefix("$group|") }.toSet()
         val found = listings.mapNotNull { (ns, l) -> l?.names?.let { ns to it } }.toMap()
-        val list = dev.pipedeck.application.workload.WorkloadSuggest.rank(key.name, stringVars(key), s.kubeContext, found + extraFound)
+        val releases = (listings.mapNotNull { (ns, l) -> l?.releases?.let { ns to it } } + extraListings.mapNotNull { (ns, l) -> l.releases?.let { ns to it } }).toMap()
+        val list = dev.pipedeck.application.workload.WorkloadSuggest.rank(key.name, stringVars(key), s.kubeContext, found + extraFound, releases)
             .map { if (it.namespace in found) it else it.copy(discovered = true) }
             .filter { it.id !in linked && it.id !in dismissed }
             // Same score: the user's own namespaces first.
@@ -649,7 +651,9 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     /** "context|namespace|deployment" of every Deployment already linked, including those seen in linked releases. */
     private fun linkedTargets(bindings: List<dev.pipedeck.application.workload.WorkloadBinding>): Set<String> = bindings.flatMap { b ->
         listOf("${b.context}|${b.namespace}|${b.name}") +
-            (if (b.isRelease) workloads.release(b.id)?.deployments.orEmpty().map { "${b.context}|${b.namespace}|${it.binding.name}" } else emptyList())
+            (if (b.isRelease) workloads.release(b.id)?.deployments.orEmpty().map { "${b.context}|${b.namespace}|${it.binding.name}" }
+                // A Deployment link already covers that Deployment's release (it becomes a release link when edited).
+                else listOfNotNull(workloads.snapshot(b.id)?.deployment?.release?.let { "${b.context}|${b.namespace}|$it" }))
     }.toSet()
 
     private fun stringVars(key: PipelineKey) = key.instanceVars.mapValues { (_, v) -> (v as? dev.pipedeck.domain.model.JsonScalar.Str)?.value ?: v.json }
@@ -674,7 +678,9 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         val s = AppSettings.getInstance().state
         if (!kubernetesEnabled || s.kubeContext.isBlank() || state.pipelines.isEmpty()) return
         val own = dev.pipedeck.application.workload.KubeNamespaces.parse(s.kubeNamespace)
-        val found = own.mapNotNull { ns -> dev.pipedeck.infrastructure.kube.KubeScope.of(s.kubeContext, ns)?.let { kubeDiscovery[it] }?.names?.let { ns to it } }.toMap()
+        val ownListings = own.mapNotNull { ns -> dev.pipedeck.infrastructure.kube.KubeScope.of(s.kubeContext, ns)?.let { kubeDiscovery[it] }?.takeIf { it.names != null }?.let { ns to it } }.toMap()
+        val found = ownListings.mapValues { it.value.names!! }
+        val releases = ownListings.mapNotNull { (ns, l) -> l.releases?.let { ns to it } }.toMap()
         if (found.isEmpty()) return
         val done = prefs.state.autoLinkedWorkloads.toSet()
         val todo = state.pipelines.groupBy { PipelinePresentation.pipelineGroupKey(it) }.flatMap { (group, views) ->
@@ -683,7 +689,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
             val linked = linkedTargets(bindings)
             val dismissed = prefs.state.dismissedWorkloadSuggestions.filter { it.startsWith("$group|") }.map { it.removePrefix("$group|") }.toSet()
             val key = views.first().key
-            dev.pipedeck.application.workload.WorkloadSuggest.rank(key.name, stringVars(key), s.kubeContext, found)
+            dev.pipedeck.application.workload.WorkloadSuggest.rank(key.name, stringVars(key), s.kubeContext, found, releases)
                 .filter { it.exact && it.id !in linked && it.id !in dismissed && "$group|${it.id}" !in done }
                 .take(MAX_AUTO_LINKS_PER_PIPELINE).map { group to it }
         }
@@ -693,16 +699,27 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
             try {
                 for ((group, sg) in todo) {
                     val scope = dev.pipedeck.infrastructure.kube.KubeScope.of(sg.context, sg.namespace) ?: continue
+                    val b = if (sg.release) {
+                        val v = dev.pipedeck.application.workload.ReleaseVerifier.verify(kubeDiscovery.backgroundKubectl(), scope, sg.deployment)
+                        if (v !is dev.pipedeck.application.workload.Verification.ReleaseVerified) continue
+                        dev.pipedeck.application.workload.WorkloadBinding(
+                            id = java.util.UUID.randomUUID().toString(), pipelineGroup = group, job = null,
+                            environment = sg.environment ?: sg.namespace, context = sg.context, namespace = sg.namespace, name = v.facts.name,
+                            container = null, uid = null, verifiedAt = Instant.now(), kind = dev.pipedeck.application.workload.WorkloadBinding.KIND_RELEASE,
+                            provenance = dev.pipedeck.application.workload.WorkloadBinding.PROVENANCE_AUTO,
+                        )
+                    } else {
                     val v = dev.pipedeck.application.workload.WorkloadVerifier.verify(kubeDiscovery.backgroundKubectl(), scope, sg.deployment)
                     val facts = (v as? dev.pipedeck.application.workload.Verification.Verified)?.facts ?: continue
-                    val b = dev.pipedeck.application.workload.WorkloadBinding(
+                    dev.pipedeck.application.workload.WorkloadBinding(
                         id = java.util.UUID.randomUUID().toString(), pipelineGroup = group, job = null,
                         environment = sg.environment ?: sg.namespace, context = sg.context, namespace = sg.namespace, name = facts.name,
                         container = facts.containers.singleOrNull(), uid = facts.uid, verifiedAt = Instant.now(),
                         provenance = dev.pipedeck.application.workload.WorkloadBinding.PROVENANCE_AUTO,
                     )
+                    }
                     ApplicationManager.getApplication().invokeAndWait({
-                        if (saveWorkloadBinding(b) == null) { prefs.state.autoLinkedWorkloads += "$group|${sg.id}"; made += "${sg.deployment} (${sg.namespace})" }
+                        if (saveWorkloadBinding(b) == null) { prefs.state.autoLinkedWorkloads += "$group|${sg.id}"; made += "${sg.label} (${sg.namespace})" }
                     }, com.intellij.openapi.application.ModalityState.any())
                 }
             } finally {

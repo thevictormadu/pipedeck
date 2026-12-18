@@ -26,9 +26,9 @@ import javax.swing.JComponent
 import javax.swing.event.DocumentEvent
 
 /**
- * Links a pipeline (optionally one deploy job) to a Deployment, or to a whole Helm release (decision 91), in an
- * explicit context and namespace. Saving needs a
- * successful read-only preview of exactly the chosen workload. A name-based suggestion only prefills the fields.
+ * Links a pipeline (optionally one deploy job) to a workload in an explicit context and namespace (decision 92): a Helm
+ * release, with the Deployments to show ticked, or a Deployment without a release label. Saving needs a successful
+ * read-only preview of exactly the chosen workload. A name-based suggestion only prefills the fields.
  */
 class WorkloadLinkDialog(
     private val project: Project,
@@ -56,13 +56,11 @@ class WorkloadLinkDialog(
     private val deploymentBox = ComboBox(deploymentModel).apply { isEditable = true; selectedItem = existing?.name ?: suggestion?.deployment }
     private val containerModel = CollectionComboBoxModel(listOf<String?>(null) + listOfNotNull(existing?.container), existing?.container)
     private val containerBox = ComboBox(containerModel)
-    /** New links default to a Helm release; a suggestion names a Deployment, so it keeps Deployment. */
-    private val kindBox = ComboBox(CollectionComboBoxModel(listOf(WorkloadBinding.KIND_RELEASE, WorkloadBinding.KIND_DEPLOYMENT),
-        existing?.kind ?: if (suggestion != null) WorkloadBinding.KIND_DEPLOYMENT else WorkloadBinding.KIND_RELEASE))
-    private val nameLabel = javax.swing.JLabel()
-    private var listLink: com.intellij.ui.components.ActionLink? = null
     private var containerRow: Row? = null
-    private val release get() = kindBox.selectedItem == WorkloadBinding.KIND_RELEASE
+    private var checksRow: Row? = null
+    /** One check box per Deployment of the verified release; unticked ones are saved as excluded. */
+    private val checks = LinkedHashMap<String, com.intellij.ui.components.JBCheckBox>()
+    private val checksPanel = javax.swing.JPanel(com.intellij.ui.components.panels.VerticalLayout(0)).apply { isOpaque = false }
     private lateinit var preview: javax.swing.JEditorPane
     private lateinit var deploymentsInfo: javax.swing.JEditorPane
     private var verifyButton: JComponent? = null
@@ -76,7 +74,6 @@ class WorkloadLinkDialog(
         setOKButtonText("Save")
         jobBox.renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer<String?> { it ?: "Whole pipeline" }
         containerBox.renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer<String?> { it ?: "All containers" }
-        kindBox.renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer<String?> { if (it == WorkloadBinding.KIND_RELEASE) "Helm release (all its Deployments and test pods)" else "Deployment" }
         contextBox.renderer = com.intellij.ui.dsl.listCellRenderer.textListCellRenderer<String?> { it ?: "Choose a context" }
         init()
         for (f in listOf(editor(namespaceBox), editor(contextBox), editor(deploymentBox))) f.document.addDocumentListener(object : DocumentAdapter() {
@@ -86,8 +83,7 @@ class WorkloadLinkDialog(
         contextBox.addActionListener { invalidate() }
         namespaceBox.addActionListener { invalidate() }
         deploymentBox.addActionListener { invalidate() }
-        kindBox.addActionListener { kindChanged() }
-        kindChanged()
+        showKind(null)
         loadContexts()
         if (existing != null || suggestion != null) verify()
     }
@@ -98,14 +94,13 @@ class WorkloadLinkDialog(
 
     private fun scope() = KubeScope.of(text(contextBox), text(namespaceBox))
 
-    private fun target() = "${kindBox.selectedItem}|${text(contextBox)}|${text(namespaceBox)}|${text(deploymentBox)}"
+    private fun target() = "${text(contextBox)}|${text(namespaceBox)}|${text(deploymentBox)}"
 
-    private fun kindChanged() {
-        nameLabel.text = if (release) "Release:" else "Deployment:"
-        listLink?.text = if (release) "List Releases" else "List Deployments"
-        containerRow?.visible(!release)
-        deploymentsInfo.text = if (release) "Everything labelled ${WorkloadBinding.RELEASE_LABEL}=<release>: Deployments, including stubs scaled to 0, and Helm test pods." else ""
-        invalidate()
+    /** Release: the Deployment checklist; Deployment: the container choice; null: neither until verified. */
+    private fun showKind(v: Verification?) {
+        checksRow?.visible(v is Verification.ReleaseVerified)
+        containerRow?.visible(v is Verification.Verified)
+        pack()
     }
 
     /** The user's namespaces, then the ones discovered under the same HNC parents (linking one adds it to the list). */
@@ -138,12 +133,12 @@ class WorkloadLinkDialog(
             cell(namespaceBox).columns(COLUMNS_MEDIUM)
             link("Add in Settings…") { openNamespaceSettings() }
         }
-        row("Link:") { cell(kindBox) }
-        row(nameLabel) {
+        row("Workload:") {
             cell(deploymentBox).columns(COLUMNS_MEDIUM)
-            listLink = link("List Deployments") { if (release) loadReleases() else loadDeployments() }.component
+            link("List Workloads") { loadWorkloads() }
         }
-        row("") { deploymentsInfo = comment("").component }
+        row("") { deploymentsInfo = comment("A Helm release (all Deployments and test pods labelled ${WorkloadBinding.RELEASE_LABEL}), or a Deployment without that label.").component }
+        checksRow = row("Show:") { cell(checksPanel).comment("Untick Deployments you don't want on the card. Deployments the chart adds later are shown.") }
         containerRow = row("Container:") { cell(containerBox).comment("Optional: the container whose logs open by default.") }
         row { verifyButton = button("Verify") { verify() }.component }
         row { preview = text("Verify the workload to see what PipeDeck will show.", MAX_LINE_LENGTH_WORD_WRAP).align(AlignX.FILL).component }
@@ -173,40 +168,23 @@ class WorkloadLinkDialog(
         }
     }
 
-    private fun loadDeployments() {
+    private fun loadWorkloads() {
         val scope = scope() ?: run { deploymentsInfo.text = "Choose a context and enter a valid namespace first."; return }
-        deploymentsInfo.text = "Listing Deployments in ${esc(scope.namespace)}…"
+        deploymentsInfo.text = "Listing workloads in ${esc(scope.namespace)}…"
         background {
-            val r = WorkloadVerifier.deployments(service.kubectl, scope)
+            val r = WorkloadVerifier.workloads(service.kubectl, scope)
             ui {
                 when (r) {
                     is KubeCall.Ok -> {
                         val current = text(deploymentBox)
-                        deploymentModel.replaceAll(r.value)
-                        deploymentBox.selectedItem = current.ifEmpty { r.value.singleOrNull() }
-                        deploymentsInfo.text = if (r.value.isEmpty()) "No Deployments in this namespace." else "${r.value.size} Deployment${if (r.value.size == 1) "" else "s"}"
-                        if (deploymentBox.isShowing && r.value.size > 1 && current.isEmpty()) deploymentBox.showPopup()
-                    }
-                    is KubeCall.Failed -> deploymentsInfo.text = failure(r.failure)
-                }
-            }
-        }
-    }
-
-    private fun loadReleases() {
-        val scope = scope() ?: run { deploymentsInfo.text = "Choose a context and enter a valid namespace first."; return }
-        deploymentsInfo.text = "Listing Helm releases in ${esc(scope.namespace)}…"
-        background {
-            val r = dev.pipedeck.application.workload.ReleaseVerifier.releases(service.kubectl, scope)
-            ui {
-                when (r) {
-                    is KubeCall.Ok -> {
-                        val current = text(deploymentBox)
-                        deploymentModel.replaceAll(r.value.keys.toList())
-                        deploymentBox.selectedItem = current.ifEmpty { r.value.keys.singleOrNull() }
-                        deploymentsInfo.text = if (r.value.isEmpty()) "No Deployments labelled ${WorkloadBinding.RELEASE_LABEL} in this namespace."
-                            else r.value.entries.joinToString(" · ") { (n, c) -> "${esc(n)} ($c)" }
-                        if (deploymentBox.isShowing && r.value.size > 1 && current.isEmpty()) deploymentBox.showPopup()
+                        val names = r.value.names
+                        deploymentModel.replaceAll(names)
+                        deploymentBox.selectedItem = current.ifEmpty { names.singleOrNull() }
+                        val rel = r.value.releases.size
+                        val single = r.value.single.size
+                        deploymentsInfo.text = if (names.isEmpty()) "No Deployments in this namespace."
+                            else "$rel Helm release${if (rel == 1) "" else "s"}" + (if (single > 0) ", $single Deployment${if (single == 1) "" else "s"} without a release" else "")
+                        if (deploymentBox.isShowing && names.size > 1 && current.isEmpty()) deploymentBox.showPopup()
                     }
                     is KubeCall.Failed -> deploymentsInfo.text = failure(r.failure)
                 }
@@ -217,29 +195,31 @@ class WorkloadLinkDialog(
     private fun verify() {
         val scope = scope() ?: run { preview.text = "Choose a context and enter a valid namespace (lowercase letters, digits and '-')."; return }
         val name = text(deploymentBox)
-        if (name.isEmpty()) { preview.text = if (release) "Choose a release." else "Choose a Deployment."; return }
-        val wanted = target()
-        val isRelease = release
+        if (name.isEmpty()) { preview.text = "Choose a workload."; return }
         val my = ++token
-        preview.text = "Reading ${if (isRelease) "Helm release" else "Deployment"} ${esc(name)} in ${esc(scope.toString())}…"
+        preview.text = "Reading ${esc(name)} in ${esc(scope.toString())}…"
         background {
-            val r = if (isRelease) dev.pipedeck.application.workload.ReleaseVerifier.verify(service.kubectl, scope, name)
-                else WorkloadVerifier.verify(service.kubectl, scope, name)
+            val (v, only) = resolve(scope, name)
             ui {
                 if (my != token) return@ui
-                when (r) {
-                    is Verification.Problem -> { verified = null; preview.text = failure(r.failure) }
+                when (v) {
+                    is Verification.Problem -> { verified = null; showKind(null); preview.text = failure(v.failure) }
                     is Verification.ReleaseVerified -> {
-                        verified = wanted to r
-                        preview.text = describeRelease(scope, r.facts)
+                        // A Deployment name of a release (e.g. an older Deployment link) becomes that release.
+                        if (v.facts.name != name) deploymentBox.selectedItem = v.facts.name
+                        verified = target() to v
+                        fillChecks(v.facts, only)
+                        preview.text = describeRelease(scope, v.facts, only)
+                        showKind(v)
                         enableSaveWhenValid()
                     }
                     is Verification.Verified -> {
-                        verified = wanted to r
+                        verified = target() to v
                         val keep = containerBox.selectedItem as? String
-                        containerModel.replaceAll(listOf<String?>(null) + r.facts.containers)
-                        containerBox.selectedItem = keep?.takeIf { it in r.facts.containers } ?: r.facts.containers.singleOrNull()
-                        preview.text = describe(scope, r)
+                        containerModel.replaceAll(listOf<String?>(null) + v.facts.containers)
+                        containerBox.selectedItem = keep?.takeIf { it in v.facts.containers } ?: v.facts.containers.singleOrNull()
+                        preview.text = describe(scope, v)
+                        showKind(v)
                         enableSaveWhenValid()
                     }
                 }
@@ -247,12 +227,41 @@ class WorkloadLinkDialog(
         }
     }
 
-    private fun describeRelease(scope: KubeScope, f: dev.pipedeck.application.workload.ReleaseFacts): String {
-        val (zero, running) = f.deployments.partition { it.desired == 0 }
-        fun names(l: List<dev.pipedeck.application.workload.DeploymentStatus>) = l.joinToString { "${esc(it.name)} ${it.ready}/${it.desired}" }
+    /**
+     * The release named [name]; else the Deployment [name], or its release when it has one (with only it ticked).
+     * Returns the verification and, for a release reached through one Deployment, that Deployment.
+     */
+    private suspend fun resolve(scope: KubeScope, name: String): Pair<Verification, String?> {
+        val release = dev.pipedeck.application.workload.ReleaseVerifier.verify(service.kubectl, scope, name)
+        if (release !is Verification.Problem || release.failure.kind !in setOf(KubeFailureKind.NOT_FOUND, KubeFailureKind.REJECTED)) return release to null
+        val d = WorkloadVerifier.verify(service.kubectl, scope, name)
+        val owner = (d as? Verification.Verified)?.facts?.release ?: return d to null
+        val r = dev.pipedeck.application.workload.ReleaseVerifier.verify(service.kubectl, scope, owner)
+        return if (r is Verification.ReleaseVerified) r to name else d to null
+    }
+
+    private fun fillChecks(f: dev.pipedeck.application.workload.ReleaseFacts, only: String?) {
+        val previous = existing?.takeIf { it.isRelease && it.name == f.name && it.context == text(contextBox) && it.namespace == text(namespaceBox) }
+        checks.clear(); checksPanel.removeAll()
+        for (d in f.deployments) {
+            val ticked = when {
+                only != null -> d.name == only
+                previous != null -> d.name !in previous.excluded
+                else -> true
+            }
+            val box = com.intellij.ui.components.JBCheckBox("${d.name}  ${d.ready}/${d.desired}" + if (d.desired == 0) " (scaled to 0)" else "", ticked)
+            box.addActionListener { enableSaveWhenValid() }
+            checks[d.name] = box
+            checksPanel.add(box)
+        }
+        checksPanel.revalidate()
+    }
+
+    private fun describeRelease(scope: KubeScope, f: dev.pipedeck.application.workload.ReleaseFacts, only: String?): String {
+        val zero = f.deployments.count { it.desired == 0 }
         return "<b>✓ Helm release ${esc(f.name)}</b> in ${esc(scope.toString())}<br>" +
-            (if (running.isNotEmpty()) "Running: ${names(running)}<br>" else "") +
-            (if (zero.isNotEmpty()) "Scaled to 0 (shown folded): ${zero.joinToString { esc(it.name) }}<br>" else "") +
+            (if (only != null) "Deployment ${esc(only)} belongs to this release; tick its other Deployments to show them too.<br>" else "") +
+            "${f.deployments.size} Deployment${if (f.deployments.size == 1) "" else "s"}" + (if (zero > 0) ", $zero scaled to 0 (shown folded)" else "") + "<br>" +
             if (f.tests.isEmpty()) "No Helm test pods right now (Helm deletes tests that pass)." else "Helm test pods: ${f.tests.joinToString { "${esc(it.name)} (${esc(it.phase)})" }}"
     }
 
@@ -262,6 +271,7 @@ class WorkloadLinkDialog(
             existing.name == f.name && existing.uid != f.uid
         val optional = v.optional.entries.joinToString(" · ") { (r, fail) -> if (fail == null) "${r.label} ✓" else "${r.label}: ${esc(fail.kind.title.lowercase())}" }
         return "<b>✓ Deployment ${esc(f.name)}</b> in ${esc(scope.toString())}<br>" +
+            (if (f.release == null) "No Helm release label, so it is linked on its own.<br>" else "") +
             "${f.ready}/${f.desired} ready · revision ${esc(f.revision ?: "unknown")} · containers ${esc(f.containers.joinToString())}<br>" +
             optional + (if (recreated) "<br><b>This Deployment was recreated since it was linked</b> (new UID); saving links the new one." else "")
     }
@@ -274,6 +284,8 @@ class WorkloadLinkDialog(
     override fun doValidate(): ValidationInfo? = when {
         envField.text.isBlank() -> ValidationInfo("Enter an environment label", envField)
         verified == null || verified!!.first != target() -> ValidationInfo("Verify the workload before saving", verifyButton)
+        verified!!.second is Verification.ReleaseVerified && checks.values.none { it.isSelected } &&
+            (verified!!.second as Verification.ReleaseVerified).facts.tests.isEmpty() -> ValidationInfo("Tick at least one Deployment", checksPanel)
         else -> null
     }
 
@@ -285,6 +297,7 @@ class WorkloadLinkDialog(
                 id = existing?.id ?: UUID.randomUUID().toString(), pipelineGroup = pipelineGroup, job = jobBox.selectedItem as? String,
                 environment = envField.text.trim(), context = scope.context, namespace = scope.namespace, name = verification.facts.name,
                 container = null, uid = null, verifiedAt = Instant.now(), kind = WorkloadBinding.KIND_RELEASE,
+                excluded = checks.filterValues { !it.isSelected }.keys.toList(),
             )
             service.saveWorkloadBinding(b)?.let { setErrorText(it); return }
             settings.kubeContext = scope.context
