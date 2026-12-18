@@ -4,17 +4,8 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 `<change-notes>` in `plugin.xml`.
 
 ## Unreleased
-- Build rows: the "Summarise with AI" button (failed builds only) now comes first, so Rerun, Logs, Copy and Browser stay in the same place on every row.
-- Fixed: build row icons no longer shift sideways on hover, and the Browser icon no longer blinks on rows with the AI button (rows with different numbers of buttons reused each other's layout).
-- Fixed: after Pause/Unpause Pipeline, the header button and "paused" tag update straight away instead of at the next refresh.
-- Fixed: the Pause/Unpause Pipeline button switches as soon as the pipeline's state changes, without clicking in the IDE first.
-- Docs: README and install guide describe the current features (build actions, commits, Kubernetes, AI, navigation), safety rules and Marketplace install; the Diagnostics capability text lists pause, check and pin.
-- Paused pipelines stand out: a blue "paused" tag and a light blue row background in the pipeline list and jobs list, and a notice under the details header with Unpause… (when build actions are on).
-- The Pause Monitoring button turns into a play button (Resume Monitoring) while monitoring is paused.
-- Fixed: the Runtime section kept refreshing workloads after monitoring was paused; it now stops too (each card's Refresh still works).
-- Dev: GitHub Actions CI (test, build, verify on every push and PR) and a release workflow that publishes to the JetBrains Marketplace when a `vX.Y.Z` tag is pushed (decision 88).
 
-## 1.1.0 (prepared 18 Dec 2026, not yet published)
+## 1.1.0 (18 Dec 2026)
 ### New
 - **Why is it stuck:** a notice above a job's builds explains a pending or stuck build: paused pipeline or job, an input whose check failed or never ran, pinned inputs, or the possible pending causes, with View check log, Show resource, Check now… and Unpause… links (decision 84).
 - **Resources tab** in pipeline details: each resource's type, last check (status, time, log) and pinned version.
@@ -23,13 +14,23 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 - **Build commits** (opt-in, Settings › Concourse): build rows show the commit each build used (short SHA, author, message), with Copy Commit SHA and Open Commit in Browser. Read-only Concourse API requests with your existing `fly login` token for that target only (decision 86).
 - **Kubernetes namespace discovery** (decision 87): on clusters with the Hierarchical Namespace Controller (HNC), PipeDeck finds the namespaces next to yours (same parent, several parents supported) and lists their Deployments in the background, cached across restarts (24 h / 12 h). Deployments there are suggested too, and linking one adds its namespace to your list. Settings › Kubernetes shows what was found, with "Rediscover now". Clusters without HNC keep using your list. Nothing runs while Kubernetes is off.
 - **Automatic links:** a Deployment with exactly the pipeline's name in one of your namespaces is linked automatically after a read-only check, tagged "auto"; removing it is permanent.
+- **Paused pipelines stand out:** a blue "paused" tag and a light blue row background in the pipeline and jobs lists, and a notice under the details header with Unpause… (when build actions are on).
 
 ### Improved
 - Settings text always wraps to the window width; each settings tab scrolls on its own (decision 82).
 - Kubernetes context and namespace pickers open the native list with type-to-filter; typing a value still works.
+- Build rows: "Summarise with AI" (failed builds only) comes first, so Rerun, Logs, Copy and Browser stay in the same place on every row.
+- The Pause Monitoring button turns into a play button (Resume Monitoring) while monitoring is paused.
+- README and install guide describe the current features, safety rules and Marketplace install.
 
 ### Fixed
 - The Recent builds list no longer flickers or jumps while a job has a pending build, and the stuck notice no longer degrades on resize.
+- Build row icons no longer shift sideways on hover, and the Browser icon no longer blinks on rows with the AI button.
+- After Pause/Unpause Pipeline, the header button and "paused" tag update straight away, without waiting for a refresh or clicking in the IDE.
+- The Runtime section no longer refreshes workloads while monitoring is paused (each card's Refresh still works).
+
+### Development
+- GitHub Actions CI (test, build, verify on every push and PR) and a release workflow that publishes to the JetBrains Marketplace when a `vX.Y.Z` tag is pushed (decision 88).
 
 ## 1.0.1
 - Marketplace compatibility fix for 2025.1–2025.2: the reworked Terminal API (2025.3+) is now called through reflection, so the plugin no longer references `com.intellij.terminal.frontend.*` packages that older IDEs lack (decision 81). No functional changes.

@@ -31,8 +31,10 @@
           <li>Navigate › Concourse Pipeline or Job: jump to any pipeline or job by typing.</li>
           <li>Optional build commits: the commit each build used, read from the Concourse API with your existing <code>fly login</code>.</li>
           <li>Kubernetes: namespaces next to yours are discovered through HNC and searched for matching Deployments in the background; exact name matches in your namespaces are linked automatically (tagged "auto").</li>
-          <li>Searchable context and namespace pickers; settings text wraps to the window.</li>
-          <li>Fixed flicker in the Recent builds list while a build is pending.</li>
+          <li>Paused pipelines stand out: a "paused" tag, a light blue row and an Unpause link in details.</li>
+          <li>Searchable context and namespace pickers; settings text wraps to the window; Pause/Resume Monitoring button shows its state.</li>
+          <li>Fixed flicker in the Recent builds list while a build is pending, shifting row icons on hover, and the Pause/Unpause button updating late.</li>
+          <li>The Runtime section no longer refreshes while monitoring is paused.</li>
         </ul>
         <p><b>1.0.1</b>: fixes the Marketplace compatibility report for IntelliJ-based IDEs 2025.1–2025.2 (Terminal API). No functional changes.</p>
         <p><b>1.0.0</b>: first public release.</p>
