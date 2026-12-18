@@ -118,5 +118,6 @@ interface CiProvider {
         CiResult.Failure(FailureReason.UNKNOWN, "$displayName cannot change pipelines.")
 
     suspend fun steps(build: BuildKey): StepsResult
-    fun logs(build: BuildKey): LogStreamInfo
+    /** [timestamps]: prefix each line with its local time (`HH:MM:SS`), when the provider supports it. */
+    fun logs(build: BuildKey, timestamps: Boolean = false): LogStreamInfo
 }

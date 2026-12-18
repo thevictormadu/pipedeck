@@ -428,6 +428,8 @@ class FlyListingTest {
         assertEquals(listOf("-t", "ci-main", "watch", "-b", "70002"), r.calls.last())
 
         assertEquals(LogMode.LIVE, p.logs(tests.latest!!.key).mode)
+        p.logs(tests.lastCompleted!!.key, timestamps = true)
+        assertEquals(listOf("-t", "ci-main", "watch", "-b", "70002", "--timestamps"), r.calls.last())
         assertTrue("never aborts or hijacks", r.calls.flatten().none { it in setOf("abort-build", "hijack", "intercept", "execute") })
     }
 }

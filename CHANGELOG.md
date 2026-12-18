@@ -4,6 +4,9 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 `<change-notes>` in `plugin.xml`.
 
 ## Unreleased
+- **Coloured build logs:** build and pod logs keep the colours, bold and other styles the build prints (the same as the Concourse web UI), drawn with your theme's console colours.
+- **Show Timestamps** (build log toolbar): prefixes each line with the time Concourse received it, greyed out. Remembered across logs.
+- Changed: lines that look like errors are no longer turned red (that hid the build's own colours); they keep their gutter and scrollbar marks.
 - Fixed: Follow Output in build and pod logs switched itself off when the view changed size (a header row or the find bar appearing, resizing, long lines wrapping, old lines dropped), so the log stopped at an older line. Now only scrolling up stops following, and the Follow button always shows the current state.
 
 ## 1.1.0 (18 Dec 2026)

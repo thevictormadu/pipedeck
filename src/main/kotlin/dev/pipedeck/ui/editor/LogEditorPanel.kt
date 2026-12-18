@@ -1,7 +1,6 @@
 package dev.pipedeck.ui.editor
 
 import com.intellij.execution.impl.ConsoleViewUtil
-import com.intellij.execution.ui.ConsoleViewContentType
 import com.intellij.find.EditorSearchSession
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
@@ -76,6 +75,7 @@ class LogEditorPanel(
     private val build = file.key.build
 
     private var disposed = false
+    private val styles = LogStyles(editor)
     private val tail = TailFollow(editor) { on ->
         if (on) clearNewLines() else onFollowStopped()
         if (::toolbar.isInitialized) toolbar.updateActionsAsync()
@@ -167,6 +167,10 @@ class LogEditorPanel(
                 .also { it.templatePresentation.icon = AllIcons.RunConfigurations.Scroll_down })
             add(toggle("Soft-wrap", "Wrap long lines", { editor.settings.isUseSoftWraps }) { editor.settings.isUseSoftWraps = it }
                 .also { it.templatePresentation.icon = AllIcons.Actions.ToggleSoftWrap })
+            add(toggle("Show Timestamps", "Show the time of each line (reloads open build logs)", { AppSettings.getInstance().state.logTimestamps }) { on ->
+                AppSettings.getInstance().state.logTimestamps = on
+                dev.pipedeck.application.logs.LogSessionManager.getInstance(project).reconnectBuildLogs()
+            }.also { it.templatePresentation.icon = AllIcons.Vcs.History })
             addSeparator()
             add(action("Stop Stream", "Stops observing this log locally. The build itself keeps running.", AllIcons.Actions.Suspend,
                 enabled = { session.state.active }) { session.stop() })
@@ -339,7 +343,7 @@ class LogEditorPanel(
         if (d.epoch != epoch) {
             epoch = d.epoch
             runWrite { document.setText("") }
-            errorHighlighters.clear(); sourceLinks.clear(); clearNewLines()
+            styles.clear(); errorHighlighters.clear(); sourceLinks.clear(); clearNewLines()
         }
         if (d.added.isEmpty() && d.droppedFromHead == 0) return
         val startOffset = document.textLength
@@ -347,7 +351,10 @@ class LogEditorPanel(
             if (d.added.isNotEmpty()) {
                 document.insertString(document.textLength, d.added.joinToString("\n", postfix = "\n"))
                 var off = startOffset
-                for (line in d.added) {
+                val timestamps = AppSettings.getInstance().state.logTimestamps
+                for ((i, line) in d.added.withIndex()) {
+                    if (timestamps) styles.timestamp(off, line)
+                    styles.add(off, d.stylesOf(i))
                     if (LogSearch.ERROR_LINE.containsMatchIn(line) && errorHighlighters.size < MAX_ERROR_MARKS) {
                         errorHighlighters += editor.markupModel.addRangeHighlighter(
                             off, off + line.length, HighlighterLayer.SYNTAX + 1,
@@ -365,6 +372,7 @@ class LogEditorPanel(
             if (d.droppedFromHead > 0) {
                 val n = minOf(d.droppedFromHead, document.lineCount)
                 document.deleteString(0, if (n >= document.lineCount) document.textLength else document.getLineStartOffset(n))
+                styles.afterHeadDropped()
             }
         }
         errorHighlighters.removeAll { !it.isValid }
@@ -400,8 +408,8 @@ class LogEditorPanel(
     private fun runWrite(block: () -> Unit) = com.intellij.openapi.command.CommandProcessor.getInstance()
         .runUndoTransparentAction { ApplicationManager.getApplication().runWriteAction(block) }
 
-    /** Console error colours plus a scrollbar mark. */
-    private fun errorAttributes() = ConsoleViewContentType.ERROR_OUTPUT.attributes.clone().apply { errorStripeColor = RowColors.failure }
+    /** Scrollbar mark only; the text keeps the log's own colours (a text match is only a guess). */
+    private fun errorAttributes() = com.intellij.openapi.editor.markup.TextAttributes().apply { errorStripeColor = RowColors.failure }
 
     // ---- error navigation ------------------------------------------------------------------------------
 

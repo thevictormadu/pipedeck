@@ -359,7 +359,7 @@ class FakeCiProvider(
 
     private val droppedOnce = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-    override fun logs(build: BuildKey): LogStreamInfo {
+    override fun logs(build: BuildKey, timestamps: Boolean): LogStreamInfo {
         val found = find(build)
         if (found == null) return LogStreamInfo(LogMode.HISTORICAL, flow { emit(LogEvent.Unavailable("Build not found")) })
         val (job, b) = found

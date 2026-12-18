@@ -30,6 +30,8 @@ class AppSettings : PersistentStateComponent<AppSettings.State> {
         var compactList: Boolean = false
         /** Link source locations in build logs to local project files (only exact, unambiguous matches). */
         var linkSourceLocations: Boolean = true
+        /** Show each build log line's time (`fly watch --timestamps`). */
+        var logTimestamps: Boolean = false
 
         /** Kubernetes runtime status (read-only kubectl); off until the user turns it on. */
         var kubernetesEnabled: Boolean = false

@@ -280,16 +280,17 @@ class FlyCiProvider(
         StepsResult.Unsupported("Fly does not report structured steps")
 
     /**
-     * The whole log of a build via `fly watch -b ID` (replayed from the start, then followed while it runs). Mode is
+     * The whole log of a build via `fly watch -b ID [--timestamps]` (replayed from the start, then followed while it runs). Mode is
      * Live unless the build is known to be finished; the build's status always comes from the API, not the stream.
      */
-    override fun logs(build: BuildKey): LogStreamInfo {
+    override fun logs(build: BuildKey, timestamps: Boolean): LogStreamInfo {
         val sc = scope ?: return LogStreamInfo(LogMode.HISTORICAL, flowOf(LogEvent.Unavailable("Not connected yet. Refresh the pipeline list first.")))
         val id = build.id.toLongOrNull()
             ?: return LogStreamInfo(LogMode.HISTORICAL, flowOf(LogEvent.Unavailable("Unknown build id.")))
         val known = feed[id] ?: checkBuilds[id] ?: jobsCache.values.asSequence().flatMap { it.jobs }.flatMap { listOfNotNull(it.next, it.finished) }.firstOrNull { it.id == id }
         val finished = known?.let { StatusNormalizer.build(it.status).isCompleted } == true
-        val args = listOf("-t", sc.target.name, "watch", "-b", id.toString()) + sc.teamFlag(build.job.pipeline.team)
+        val args = listOf("-t", sc.target.name, "watch", "-b", id.toString()) + (if (timestamps) listOf("--timestamps") else emptyList()) +
+            sc.teamFlag(build.job.pipeline.team)
         return LogStreamInfo(if (finished) LogMode.HISTORICAL else LogMode.LIVE, FlyLogs.events(cli.stream(args), sc.target.name))
     }
 

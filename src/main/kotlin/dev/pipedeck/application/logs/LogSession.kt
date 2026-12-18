@@ -208,7 +208,7 @@ class LogSessionManager(private val project: Project) : Disposable {
     fun getOrCreate(key: LogStreamKey, title: String): LogSession? {
         val svc = PipeDeckService.getInstance(project)
         return getOrCreate(key) { lines ->
-            LogSession(key, title, { svc.provider.logs(key.build) }, svc.scope, lines, onLiveEnded = { svc.refreshPipeline(key.build.job.pipeline) })
+            LogSession(key, title, { svc.provider.logs(key.build, AppSettings.getInstance().state.logTimestamps) }, svc.scope, lines, onLiveEnded = { svc.refreshPipeline(key.build.job.pipeline) })
         }
     }
 
@@ -246,6 +246,10 @@ class LogSessionManager(private val project: Project) : Disposable {
 
     @Synchronized
     fun session(key: Any): LogSession? = sessions[key]
+
+    /** Reloads every open build log, e.g. after the timestamp setting changed. */
+    @Synchronized
+    fun reconnectBuildLogs() = sessions.filterKeys { it is LogStreamKey }.values.forEach { it.reconnect() }
 
     @Synchronized
     fun activeCount(): Int = sessions.values.count { it.state.active }

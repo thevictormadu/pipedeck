@@ -141,4 +141,33 @@ class LogTest {
         assertEquals(dev.pipedeck.ui.editor.TailFollow.Step.NONE, decide(false, r(1500), r(1500, 450), content = 1950))
         assertEquals(dev.pipedeck.ui.editor.TailFollow.Step.NONE, decide(false, r(1500), r(1000)))
     }
+
+    @Test fun keepsAnsiColoursAsSpansBesideThePlainText() {
+        val p = Ansi.parse("10:34:50  \u001B[1mselected worker:\u001B[0m aws \u001B[1;36mINFO\u001B[0m \u001B[38;5;208mx\u001B[38;2;1;2;3my")
+        assertEquals("10:34:50  selected worker: aws INFO xy", p.text)
+        assertEquals(listOf(
+            StyleSpan(10, 26, AnsiStyle(bold = true)),
+            StyleSpan(31, 35, AnsiStyle(fg = 6, bold = true)),
+            StyleSpan(36, 37, AnsiStyle(fg = 208)),
+            StyleSpan(37, 38, AnsiStyle(fg = AnsiStyle.rgb(1, 2, 3))),
+        ), p.spans)
+        // Other sequences and controls are still removed, never interpreted; bad SGR parameters change nothing.
+        val q = Ansi.parse("\u001B]0;title\u0007a\u001B[2Kb\u001B[?25lc\u0000\u001B[31;<md\u001B[91;42me")
+        assertEquals("abcde", q.text)
+        assertEquals(listOf(StyleSpan(4, 5, AnsiStyle(fg = 9, bg = 2))), q.spans)
+        assertEquals(0x080808, AnsiStyle.xtermRgb(232)); assertEquals(0xFF0000, AnsiStyle.xtermRgb(196))
+    }
+
+    @Test fun bufferCarriesColourAcrossLinesAndClampsCutLines() {
+        val b = LogBuffer(maxLineLength = 5)
+        b.append("\u001B[32mgreen\nstill green\u001B[0m plain\nplain\n")
+        val d = b.drain()
+        assertEquals(listOf("green", "still" + LogBuffer.TRUNCATION_MARK, "plain"), d.added)
+        assertEquals(listOf(StyleSpan(0, 5, AnsiStyle(fg = 2))), d.stylesOf(0))
+        assertEquals(listOf(StyleSpan(0, 5, AnsiStyle(fg = 2))), d.stylesOf(1))
+        assertTrue(d.stylesOf(2).isEmpty())
+        assertEquals(d.styles, b.resync().styles)
+        b.clear(); b.append("after clear\n")
+        assertTrue("clear resets the colour", b.drain().stylesOf(0).isEmpty())
+    }
 }

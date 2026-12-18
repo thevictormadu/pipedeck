@@ -6,18 +6,25 @@ import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 
 /**
- * Bounded, thread-safe log store. Text is untrusted: ANSI/OSC escape sequences and control characters are stripped
- * (never interpreted), over-long lines are cut and the oldest lines are evicted when a cap is reached.
+ * Bounded, thread-safe log store. Text is untrusted: escape sequences and control characters are stripped (never
+ * interpreted); ANSI colour codes are kept only as display [StyleSpan]s beside the plain text. Over-long lines are cut
+ * and the oldest lines are evicted when a cap is reached.
  */
 class LogBuffer(
     private val maxLines: Int = DEFAULT_MAX_LINES,
     private val maxBytes: Long = DEFAULT_MAX_BYTES,
     private val maxLineLength: Int = MAX_LINE_LENGTH,
 ) {
-    data class Drain(val added: List<String>, val droppedFromHead: Int, val epoch: Int)
+    /** [styles] has one entry per [added] line (empty when the line is plain). */
+    data class Drain(val added: List<String>, val droppedFromHead: Int, val epoch: Int, val styles: List<List<StyleSpan>> = emptyList()) {
+        fun stylesOf(index: Int): List<StyleSpan> = styles.getOrNull(index).orEmpty()
+    }
 
     private val lock = Any()
     private val lines = ArrayDeque<String>()
+    private val lineStyles = ArrayDeque<List<StyleSpan>>()
+    private var style = AnsiStyle.PLAIN
+    private var pendingStyles = ArrayList<List<StyleSpan>>()
     private var pending = StringBuilder()
     private var bytes = 0L
     private var pendingAdded = ArrayList<String>()
@@ -62,36 +69,44 @@ class LogBuffer(
 
     fun clear() {
         synchronized(lock) {
-            lines.clear(); pending = StringBuilder(); bytes = 0; pendingAdded = ArrayList(); pendingDropped = 0; epoch++
+            lines.clear(); lineStyles.clear(); style = AnsiStyle.PLAIN
+            pending = StringBuilder(); bytes = 0; pendingAdded = ArrayList(); pendingStyles = ArrayList(); pendingDropped = 0; epoch++
         }
     }
 
     /** Returns changes since the previous drain; [Drain.epoch] changes when the buffer was cleared. */
     fun drain(): Drain = synchronized(lock) {
-        val d = Drain(pendingAdded, pendingDropped, epoch)
-        pendingAdded = ArrayList(); pendingDropped = 0
+        val d = Drain(pendingAdded, pendingDropped, epoch, pendingStyles)
+        pendingAdded = ArrayList(); pendingStyles = ArrayList(); pendingDropped = 0
         d
     }
 
     /** All retained lines as one drain, discarding pending changes; lets a new viewer start from the full buffer. */
     fun resync(): Drain = synchronized(lock) {
-        pendingAdded = ArrayList(); pendingDropped = 0
-        Drain(lines.toList(), 0, epoch)
+        pendingAdded = ArrayList(); pendingStyles = ArrayList(); pendingDropped = 0
+        Drain(lines.toList(), 0, epoch, lineStyles.toList())
     }
 
     fun snapshot(): List<String> = synchronized(lock) { lines.toList() }
 
     private fun addLine(raw: String) {
-        var line = sanitize(raw)
+        val parsed = Ansi.parse(raw, style)
+        style = parsed.endStyle
+        var line = parsed.text
+        var spans = parsed.spans
         if (line.length > maxLineLength) {
             line = line.substring(0, maxLineLength) + TRUNCATION_MARK
+            spans = spans.filter { it.start < maxLineLength }.map { if (it.end > maxLineLength) it.copy(end = maxLineLength) else it }
             anyLineCut = true
         }
         lines.addLast(line)
+        lineStyles.addLast(spans)
         pendingAdded.add(line)
+        pendingStyles.add(spans)
         bytes += utf8Length(line) + 1
         while (lines.size > maxLines || (bytes > maxBytes && lines.size > 1)) {
             val removed = lines.removeFirst()
+            lineStyles.removeFirst()
             bytes -= utf8Length(removed) + 1
             totalDropped++
             pendingDropped++
@@ -104,15 +119,7 @@ class LogBuffer(
         const val MAX_LINE_LENGTH = 8_192
         const val TRUNCATION_MARK = " … [line truncated]"
 
-        private val CSI = Regex("\u001B\\[[0-?]*[ -/]*[@-~]")
-        private val OSC = Regex("\u001B\\][^\u0007\u001B]*(\u0007|\u001B\\\\)?")
-        private val OTHER_ESC = Regex("\u001B[@-Z\\\\-_]")
-        private val CONTROL = Regex("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]")
-
-        fun sanitize(s: String): String {
-            if (s.none { it.code < 0x20 || it.code == 0x7F }) return s
-            return s.replace(OSC, "").replace(CSI, "").replace(OTHER_ESC, "").replace(CONTROL, "")
-        }
+        fun sanitize(s: String): String = Ansi.parse(s).text
 
         private fun utf8Length(s: String): Int {
             var n = 0

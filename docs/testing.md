@@ -291,3 +291,8 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 - Manual: Settings › PipeDeck › AI Summary: enable, Test, "Select…" models. A failed build row's AI icon opens the log, then consent, then the AI tab. Stop, Regenerate, Show Sent Text.
 
 202 unit tests.
+
+## Log colours and timestamps (decision 89)
+- `LogTest`: ANSI SGR codes become spans beside the plain text; colours carry across lines; truncation clamps spans; non-SGR sequences are stripped.
+- `FlyListingTest`: `fly watch -b ID --timestamps` argv.
+- Manual: open a build log; Concourse colours show; toggle Show Timestamps (greyed `HH:MM:SS` prefix, the log reloads).

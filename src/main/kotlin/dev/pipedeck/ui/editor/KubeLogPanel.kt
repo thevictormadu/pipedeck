@@ -1,7 +1,6 @@
 package dev.pipedeck.ui.editor
 
 import com.intellij.execution.impl.ConsoleViewUtil
-import com.intellij.execution.ui.ConsoleViewContentType
 import com.intellij.find.EditorSearchSession
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
@@ -62,6 +61,7 @@ class KubeLogPanel(
     private val key = file.key
 
     private var disposed = false
+    private val styles = LogStyles(editor)
     private val tail = TailFollow(editor) { on ->
         if (on) clearNewLines() else onFollowStopped()
         if (::toolbar.isInitialized) toolbar.updateActionsAsync()
@@ -320,7 +320,7 @@ class KubeLogPanel(
             epoch = d.epoch
             runWrite { document.setText("") }
             jsonHighlighters.forEach { if (it.isValid) editor.markupModel.removeHighlighter(it) }
-            errorHighlighters.clear(); jsonHighlighters.clear(); shownLines.clear(); clearNewLines()
+            styles.clear(); errorHighlighters.clear(); jsonHighlighters.clear(); shownLines.clear(); clearNewLines()
         }
         if (!jsonDetected && d.added.isNotEmpty() && dev.pipedeck.application.logs.LogFormat.detect(d.added) == dev.pipedeck.application.logs.LogFormat.Kind.JSON) {
             jsonDetected = true
@@ -335,11 +335,11 @@ class KubeLogPanel(
                 for ((i, line) in d.added.withIndex()) {
                     val text = shown[i]
                     shownLines.addLast(if (text === line) 1 else text.count { it == '\n' } + 1)
-                    if (text !== line && text != line) colourJson(off, text)
+                    if (text !== line && text != line) colourJson(off, text) else styles.add(off, d.stylesOf(i))
                     if (LogSearch.ERROR_LINE.containsMatchIn(line) && errorHighlighters.size < LogEditorPanel.MAX_ERROR_MARKS) {
                         errorHighlighters += editor.markupModel.addRangeHighlighter(
                             off, off + text.length, HighlighterLayer.SYNTAX + 1,
-                            ConsoleViewContentType.ERROR_OUTPUT.attributes.clone().apply { errorStripeColor = RowColors.failure },
+                            com.intellij.openapi.editor.markup.TextAttributes().apply { errorStripeColor = RowColors.failure },
                             HighlighterTargetArea.EXACT_RANGE,
                         ).apply { errorStripeTooltip = "Looks like an error (text match only)"; isThinErrorStripeMark = true }
                     }
@@ -351,6 +351,7 @@ class KubeLogPanel(
                 repeat(minOf(d.droppedFromHead, shownLines.size)) { docLines += shownLines.removeFirst() }
                 val n = minOf(docLines, document.lineCount)
                 document.deleteString(0, if (n >= document.lineCount) document.textLength else document.getLineStartOffset(n))
+                styles.afterHeadDropped()
                 jsonHighlighters.removeAll { h ->
                     val gone = !h.isValid || h.startOffset == h.endOffset
                     if (gone && h.isValid) editor.markupModel.removeHighlighter(h)
