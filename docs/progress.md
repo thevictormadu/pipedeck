@@ -110,3 +110,4 @@ Environment locks, leader tag and CI lock hints (decision 102). 283 tests, verif
 Notification batching over time (decision 103). 285 tests, verifyPlugin compatible on all 5 IDEs.
 Compare builds (decision 104). 290 tests, verifyPlugin compatible on all 5 IDEs.
 Consistent empty, loading and error states (decision 105). 292 tests, verifyPlugin compatible on all 5 IDEs.
+Pull request links (decision 106). 297 tests, verifyPlugin compatible on all 5 IDEs.

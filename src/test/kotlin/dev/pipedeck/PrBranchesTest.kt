@@ -47,6 +47,8 @@ class PrBranchesTest {
         assertTrue(changed.await(5, java.util.concurrent.TimeUnit.SECONDS))
         Thread.sleep(50)
         assertEquals(mapOf(pr.stableId to "fix/vulns"), r.branches())
+        assertEquals(PullRequest(null, head = "fix/vulns"), r.pullRequest(pr))
+        assertNull(r.pullRequest(plain))
         assertEquals(listOf("pr", "pr"), versionCalls) // only the PR-like resource is read
         r.request(listOf(pr, plain)) // cached
         Thread.sleep(50)

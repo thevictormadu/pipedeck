@@ -200,8 +200,10 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         } ?: return emptyList()
         else service.workloads.snapshot(link.id)?.takeIf { it.binding == link }?.let { s -> s.locks to s.deployment?.images?.values.orEmpty() } ?: return emptyList()
         return locks.orEmpty().map { l ->
-            EnvLockUi.Resolved(l, l.holder?.let { service.lockHolder(l, link.pipelineGroup) },
-                dev.pipedeck.application.workload.EnvLocks.deployedHere(l, images), commitsOff = !service.buildCommitsEnabled)
+            val holder = l.holder?.let { service.lockHolder(l, link.pipelineGroup) }
+            val holderPipeline = holder?.key?.job?.pipeline
+            EnvLockUi.Resolved(l, holder, dev.pipedeck.application.workload.EnvLocks.deployedHere(l, images), commitsOff = !service.buildCommitsEnabled,
+                pr = holderPipeline?.let { service.pullRequest(it) }, elsewhere = holderPipeline != null && holderPipeline.stableId != key.stableId)
         }
     }
 

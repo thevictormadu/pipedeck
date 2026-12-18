@@ -66,6 +66,9 @@ class PipelineDetailPanel(
     // header
     private val title = JBLabel().apply { font = JBFont.label().biggerOn(2f).asBold() }
     private val tagStrip = TagStrip()
+    private val prLink = com.intellij.ui.components.ActionLink("") { service.pullRequest(key)?.url?.let { com.intellij.ide.BrowserUtil.browse(it) } }.apply {
+        font = smallFont(); setExternalLinkIcon(); isVisible = false
+    }
     private val subtitle = JBLabel().apply { font = smallFont(); foreground = UIUtil.getContextHelpForeground() }
     private val statusBadge = BadgeComponent()
     private val statusText = JBLabel()
@@ -198,6 +201,7 @@ class PipelineDetailPanel(
                 service.refreshNow(); reloadHistory(keepSelection = true); resources.load(force = true)
             })
             add(browserAction("Open Pipeline in Browser") { service.webUrl(key) })
+            add(browserAction("Open Pull Request", "Open the pull request this pipeline builds") { service.pullRequest(key)?.url })
             add(action("Copy Pipeline Name", null, AllIcons.Actions.Copy) { CopyPasteManager.getInstance().setContents(StringSelection(key.displayName)) })
         }
         toolbar = ActionManager.getInstance().createActionToolbar("PipeDeckDetail", group, true).apply {
@@ -217,7 +221,7 @@ class PipelineDetailPanel(
         val header = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             border = JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(8, 12, 10, 6))
-            for (c in listOf<JComponent>(titleRow, tagStrip, gap(4), subtitle, gap(8), statusRow, pausedGap, pausedNotice)) { c.alignmentX = 0f; add(c) }
+            for (c in listOf<JComponent>(titleRow, tagStrip, prLink, gap(4), subtitle, gap(8), statusRow, pausedGap, pausedNotice)) { c.alignmentX = 0f; add(c) }
         }
         component.add(header, BorderLayout.NORTH)
     }
@@ -281,6 +285,7 @@ class PipelineDetailPanel(
             state.stale -> "STALE: last successful refresh ${StatusUi.clock(state.lastSuccess)}"
             else -> "refreshed ${StatusUi.clock(state.lastSuccess)}"
         }
+        updatePrLink()
         subtitle.text = "${key.team}  ·  $fresh"
         subtitle.icon = if (state.stale) AllIcons.General.Warning else null
         subtitle.toolTipText = "Team ${key.team}" + (state.lastSuccess?.let { ". Last successful refresh ${StatusUi.absolute(it)}" } ?: "")
@@ -301,6 +306,20 @@ class PipelineDetailPanel(
         jobsList.repaint()
         updateStuck()
         if (component.isShowing) resources.load()
+    }
+
+    /** The PR title as a link under the tags (decision 106); hidden when the PR has neither a title nor an address. */
+    private fun updatePrLink() {
+        val pr = service.pullRequest(key)
+        prLink.isVisible = pr != null && (pr.title != null || pr.url != null)
+        if (pr == null || !prLink.isVisible) return
+        prLink.text = pr.title?.let { StringUtil.shortenTextWithEllipsis(it, 90, 0) } ?: "Open ${pr.label}"
+        prLink.isEnabled = pr.url != null
+        prLink.toolTipText = "<html>" + StringUtil.escapeXmlEntities(listOfNotNull(
+            pr.label + (pr.title?.let { ": $it" } ?: ""),
+            pr.head?.let { "Branch $it" }, pr.author?.let { "By $it" }, pr.url,
+            "Address guessed from the pr variable and the linked Git remote".takeIf { pr.guessed },
+        ).joinToString("\n")).replace("\n", "<br>") + "</html>"
     }
 
     private fun summaryText(view: PipelineView): String {
@@ -740,6 +759,7 @@ class PipelineDetailPanel(
                 val suffix = if (list.size > 1) " (${c.resource})" else ""
                 add(action("Copy Commit SHA$suffix", c.sha, AllIcons.Actions.Copy) { CopyPasteManager.getInstance().setContents(StringSelection(c.sha)) })
                 c.url?.let { u -> add(browserAction("Open Commit in Browser$suffix", "Open ${c.short} on the Git host") { u }) }
+                c.prUrl?.let { u -> add(browserAction("Open Pull Request$suffix", "Open the pull request this build used") { u }) }
             }
         }
     }

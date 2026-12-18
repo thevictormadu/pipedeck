@@ -341,7 +341,7 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         val block = dev.pipedeck.ui.details.EnvLockUi.block(dev.pipedeck.ui.details.EnvLockUi.Resolved(lock, null, deployedHere = true, commitsOff = true), now, {}, {})
         paint(block, 420, "env-lock", 140)
         val texts = com.intellij.util.ui.UIUtil.uiTraverser(block).map { (it as? dev.pipedeck.ui.common.WrappingText)?.text ?: (it as? javax.swing.AbstractButton)?.text ?: "" }.toList().joinToString("\n")
-        assertTrue(texts, texts.contains("Locked by 0.325.0-SNAPSHOT-314422fb") && texts.contains("the version deployed here") &&
+        assertTrue(texts, texts.contains("Locked by 0.325.0-SNAPSHOT-314422fb") && texts.contains("this environment runs the holder's version") &&
             texts.contains("Not renewed") && texts.contains("Turn on build commits"))
     }
 

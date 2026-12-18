@@ -4,6 +4,8 @@ import dev.pipedeck.domain.model.PipelineKey
 import dev.pipedeck.domain.model.CiResult
 import dev.pipedeck.domain.model.ResourceSnapshot
 import dev.pipedeck.domain.model.ResourceVersionInfo
+import dev.pipedeck.domain.model.PullRequest
+import dev.pipedeck.domain.model.PullRequests
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -43,7 +45,9 @@ class PrBranchResolver(
     private val onChange: () -> Unit,
     private val clock: () -> Instant = Instant::now,
 ) {
-    private class Entry(val branch: String?, val at: Instant, val ttl: Duration)
+    private class Entry(val pr: PullRequest?, val at: Instant, val ttl: Duration) {
+        val branch: String? get() = pr?.head
+    }
 
     private val cache = ConcurrentHashMap<String, Entry>()
     private val running = ConcurrentHashMap<String, Job>()
@@ -51,6 +55,9 @@ class PrBranchResolver(
 
     /** Head branches by [PipelineKey.stableId], for instances where one was found. */
     fun branches(): Map<String, String> = cache.mapNotNull { (k, e) -> e.branch?.let { k to it } }.toMap()
+
+    /** The pull request of an instance as its PR resource reports it (decision 106), when resolved. */
+    fun pullRequest(key: PipelineKey): PullRequest? = cache[key.stableId]?.pr
 
     /** True while some requested instance is still being resolved for the first time. */
     val resolving: Boolean get() = running.keys.any { !cache.containsKey(it) }
@@ -73,7 +80,7 @@ class PrBranchResolver(
                 try {
                     val entry = gate.withPermit { resolve(key) }
                     val old = cache.put(id, entry)
-                    if (old?.branch != entry.branch || old == null) onChange()
+                    if (old?.pr != entry.pr || old == null) onChange()
                 } finally {
                     running.remove(id)
                 }
@@ -85,13 +92,13 @@ class PrBranchResolver(
         val list = when (val r = resources(key)) {
             is CiResult.Success -> r.data
             is CiResult.Partial -> r.data
-            is CiResult.Failure -> return Entry(cache[key.stableId]?.branch, clock(), FAILED_TTL)
+            is CiResult.Failure -> return Entry(cache[key.stableId]?.pr, clock(), FAILED_TTL)
         }
         val candidates = list.filter { PrBranches.isPrType(it.type) }.map { it.name }.sorted()
         val found = coroutineScope {
             candidates.map { name ->
-                async { (versions(key, name) as? CiResult.Success)?.data?.firstOrNull()?.let { PrBranches.headBranch(it.metadata) } }
-            }.awaitAll().firstNotNullOfOrNull { it }
+                async { (versions(key, name) as? CiResult.Success)?.data?.firstOrNull()?.let { PullRequests.fromVersion(it.version, it.metadata) } }
+            }.awaitAll().filterNotNull().sortedBy { it.head == null }.firstOrNull()
         }
         return Entry(found, clock(), if (found != null) FOUND_TTL else NONE_TTL)
     }

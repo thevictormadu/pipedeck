@@ -366,3 +366,9 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 ## Consistent states (decision 105)
 - `ListStatesTest`: loading/failure wording and the failure message; a source scan rejects ad-hoc "Loading" empty texts, "could not be loaded", "… unavailable" and "see the message above" messages.
 - Manual: disconnect the network and select a job: the builds list shows "Builds could not be read", the reason above it and Try Again, which reloads after reconnecting; the same on the Resources tab, the Pipelines list (first load), a pods tab and an events tab. An events tab opened without auto-load shows Read Events.
+
+## Pull request links (decision 106)
+- `PullRequestsTest`: github-pr-resource versions (number, title, PR address, head, author); number from a GitLab MR address; non-PR addresses dropped; bad numbers ignored; number from instance variables; guessed addresses for GitHub (incl. Enterprise), GitLab and Bitbucket; a PR input's commit and PR addresses kept apart.
+- `PrBranchesTest`: the resolver keeps the pull request (head branch only when that is all the version reports).
+- `NavigationSmokeTest.testRuntimeColumns…`: the lock block wording "this environment runs the holder's version".
+- Manual: open a PR instance tab: the PR title appears under the tags and opens the PR; Open Pull Request in the toolbar and the row menu; with build commits on, a build's menu has Open Commit in Browser (commit page) and Open Pull Request. Remove the PR resource's metadata (or use a pipeline without one): the address is guessed from the Git remote and the tooltip says so. An environment lock held by another PR's build shows "(another pipeline)" and an Open PR #N link. Sandbox: checkout-api PR #40/#77/#79 have demo PR titles.

@@ -524,6 +524,30 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         scope, { provider.resources(it) }, { p, r -> provider.versions(p, r, 1) }, { touch() },
     )
 
+    /**
+     * The pull request [key] builds (decision 106): as its PR resource reports it, else guessed from the `pr`
+     * instance variable and the pipeline's linked Git root (its `upstream` remote, else `origin`, else the only root).
+     */
+    fun pullRequest(key: PipelineKey): dev.pipedeck.domain.model.PullRequest? {
+        val number = dev.pipedeck.domain.model.PullRequests.numberOf(key.instanceVars)
+        prBranches.pullRequest(key)?.let { pr ->
+            return if (pr.url != null || number == null) pr.copy(number = pr.number ?: number)
+            else pr.copy(number = pr.number ?: number, url = guessedPrUrl(key, number), guessed = true)
+        }
+        number ?: return null
+        val url = guessedPrUrl(key, number)
+        return dev.pipedeck.domain.model.PullRequest(number, url = url, guessed = url != null)
+    }
+
+    private fun guessedPrUrl(key: PipelineKey, number: String): String? {
+        val roots = repoStates.orEmpty()
+        val linked = prefs.state.linkedRoots[PipelinePresentation.pipelineGroupKey(key)]
+        val root = roots.firstOrNull { it.rootPath == linked } ?: roots.singleOrNull() ?: return null
+        val repo = listOf("upstream", "origin").firstNotNullOfOrNull { n -> root.remotes.firstOrNull { it.name == n }?.id }
+            ?: root.upstreamRepo ?: root.repoIds.firstOrNull() ?: return null
+        return dev.pipedeck.domain.model.PullRequests.guessUrl(repo, number)
+    }
+
     /** Instances of linked pipelines without a branch variable: only these can be pull-request instances. */
     private fun resolvePrBranches(views: List<PipelineView>) {
         val linked = prefs.state.linkedPipelines.keys

@@ -21,7 +21,11 @@ internal object EnvLockUi {
     val ICON: javax.swing.Icon = AllIcons.Diff.Lock
 
     /** What the lock needs to be named: the build holding it, or why that is unknown. */
-    data class Resolved(val lock: EnvLock, val holder: BuildSummary?, val deployedHere: Boolean, val commitsOff: Boolean)
+    data class Resolved(
+        val lock: EnvLock, val holder: BuildSummary?, val deployedHere: Boolean, val commitsOff: Boolean,
+        /** The holder's pull request (decision 106) and whether the holder is a different pipeline from the one shown. */
+        val pr: dev.pipedeck.domain.model.PullRequest? = null, val elsewhere: Boolean = false,
+    )
 
     /** One short line for the workload row, or null when nothing holds a lock. */
     fun rowLine(locks: List<Resolved>, now: Instant): Pair<String, Boolean>? {
@@ -42,18 +46,28 @@ internal object EnvLockUi {
             add(WorkloadCard.muted(listOfNotNull("Lease ${l.name}", l.renewed?.let { "last renewed ${WorkloadRules.age(it, now)} ago" }).joinToString(" · ")))
             return@apply
         }
-        val title = "Locked by " + (r.holder?.let { EnvLocks.holderLabel(it) } ?: l.version)
+        val title = "Locked by " + (r.holder?.let { EnvLocks.holderLabel(it) } ?: l.version) + if (r.elsewhere) " (another pipeline)" else ""
         add(WorkloadCard.notice(ICON, title))
         r.holder?.let { b ->
-            add(ActionLink("Open Build") { open(b) }.apply {
-                font = JBUI.Fonts.smallFont(); border = JBUI.Borders.emptyLeft(20)
-                toolTipText = "Open ${b.key.title} in its pipeline tab"
-            })
+            val links = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, JBUI.scale(10), 0)).apply {
+                isOpaque = false; border = JBUI.Borders.emptyLeft(20 - 10)
+                add(ActionLink("Open Build") { open(b) }.apply {
+                    font = JBUI.Fonts.smallFont(); toolTipText = "Open ${b.key.title} in its pipeline tab"
+                })
+                r.pr?.url?.let { url ->
+                    add(ActionLink("Open ${r.pr.label}") { com.intellij.ide.BrowserUtil.browse(url) }.apply {
+                        font = JBUI.Fonts.smallFont(); setExternalLinkIcon()
+                        toolTipText = WorkloadCard.esc(listOfNotNull(r.pr.title, url).joinToString(" · "))
+                    })
+                }
+            }
+            links.alignmentX = 0f
+            add(links)
         }
         val facts = listOfNotNull(
             "Lease ${l.name}",
             "holder ${l.holder}".takeIf { r.holder != null },
-            "the version deployed here".takeIf { r.deployedHere },
+            "this environment runs the holder's version".takeIf { r.deployedHere },
             l.acquired?.let { "held ${WorkloadRules.age(it, now)}" },
             l.renewed?.let { "renewed ${WorkloadRules.age(it, now)} ago" },
         )

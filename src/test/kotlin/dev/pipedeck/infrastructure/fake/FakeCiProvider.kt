@@ -123,7 +123,9 @@ class FakeCiProvider(
                 job(k, "build", null, build(12, BuildStatus.SUCCEEDED, ago + 5), build(11, BuildStatus.SUCCEEDED, ago + 900)),
                 job(k, "tests", null, build(12, st, ago, 140), build(11, BuildStatus.FAILED, ago + 900, 120), build(10, BuildStatus.SUCCEEDED, ago + 1800)),
             )
-            pipelines += FakePipeline(k, false, jobs)
+            pipelines += FakePipeline(k, false, jobs).also { fp ->
+                if (vars.containsKey("pr")) fp.resources["pull-request"] = Triple("pull-request", BuildStatus.SUCCEEDED, null)
+            }
         }
         val legacy = key("legacy-batch")
         pipelines += FakePipeline(legacy, true, listOf(job(legacy, "nightly", null, build(900, BuildStatus.SUCCEEDED, 1500))))
@@ -258,6 +260,12 @@ class FakeCiProvider(
 
     override suspend fun versions(pipeline: PipelineKey, resource: String, limit: Int): CiResult<List<ResourceVersionInfo>> {
         gate()?.let { return it }
+        if (resource == "pull-request") {
+            val n = pipeline.instanceVars["pr"]?.display ?: "1"
+            val title = mapOf("40" to "Retry payment capture on timeout", "77" to "Bump checkout SDK to 4.2", "79" to "Add basket expiry banner")[n] ?: "Demo change"
+            return CiResult.Success(listOf(ResourceVersionInfo("1", mapOf("pr" to n, "commit" to "%040x".format(n.toLong() * 0x2222222L)),
+                mapOf("title" to title, "url" to "https://git.example.invalid/demo/checkout-api/pull/$n", "head_name" to "feature/pr-$n", "author" to "Demo Author"), true)), clock())
+        }
         return CiResult.Success((1..minOf(limit, 5)).map { n ->
             val sha = "%040x".format(n * 0x1111111L)
             ResourceVersionInfo("$n", mapOf("ref" to sha), mapOf("message" to "Demo commit $n", "author" to "Demo Author"), true)

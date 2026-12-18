@@ -589,7 +589,9 @@ class PipelinesPanel(private val project: Project) : Disposable {
             .entries.joinToString(", ") { "${it.value} ${it.key.lowercase()}" }
         fun esc(x: String) = StringUtil.escapeXmlEntities(x)
         val tooltip = buildString {
-            append("<html><b>").append(esc(v.key.displayName)).append("</b><br>Team: ").append(esc(v.key.team))
+            append("<html><b>").append(esc(v.key.displayName)).append("</b>")
+            service.pullRequest(v.key)?.let { pr -> append("<br>").append(esc(pr.label + (pr.title?.let { " · $it" } ?: ""))) }
+            append("<br>Team: ").append(esc(v.key.team))
             s.lastActivityAt?.let { append("<br>Last activity: ").append(StatusUi.absolute(it)) }
             append("<br>Observed: ").append(StatusUi.absolute(s.observedAt))
             s.reason?.let { append("<br>").append(esc(it)) }
@@ -702,6 +704,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         add(action(if (service.isSubscribed(v.key)) "Unsubscribe" else "Subscribe") { service.toggleSubscribed(v.key) })
         add(linkAction(PipelinePresentation.pipelineGroupKey(v)))
         add(browserAction("Open in Browser") { service.webUrl(v.key) })
+        add(browserAction("Open Pull Request", "Open the pull request this pipeline builds") { service.pullRequest(v.key)?.url })
         add(action("Copy Pipeline Name") { CopyPasteManager.getInstance().setContents(StringSelection(v.key.displayName)) })
     }
 

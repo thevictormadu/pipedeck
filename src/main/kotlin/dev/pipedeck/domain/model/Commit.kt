@@ -16,6 +16,8 @@ data class BuildCommit(
     val date: Instant? = null,
     val message: String? = null,
     val url: String? = null,
+    /** The pull request page when the input is a PR resource (its `url` metadata is the PR, not the commit). */
+    val prUrl: String? = null,
 ) {
     val short: String get() = sha.take(8)
     val subject: String? get() = message?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
@@ -54,16 +56,22 @@ object BuildCommits {
     }
 
     /** A commit from a version and its Concourse metadata (`author`, `author_date`, `message`, `url`). */
-    fun commit(input: BuildInput, resource: String, metadata: Map<String, String>?): BuildCommit = BuildCommit(
+    fun commit(input: BuildInput, resource: String, metadata: Map<String, String>?): BuildCommit {
+        val sha = sha(input.version)!!
+        val web = metadata?.get("url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        val pr = web?.takeIf { input.version["pr"] != null || PullRequests.commitUrl(it, sha) != null }
+        return BuildCommit(
         input = input.name,
         resource = resource,
-        sha = sha(input.version)!!,
+        sha = sha,
         label = label(input.version),
         author = metadata?.get("author")?.takeIf { it.isNotBlank() },
         date = metadata?.get("author_date")?.let(::parseGitDate),
         message = metadata?.get("message")?.takeIf { it.isNotBlank() },
-        url = metadata?.get("url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") },
-    )
+        url = if (pr != null) PullRequests.commitUrl(pr, sha) else web,
+        prUrl = pr,
+        )
+    }
 
     private val GIT_DATE = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss Z")
 
