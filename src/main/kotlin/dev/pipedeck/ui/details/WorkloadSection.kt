@@ -68,10 +68,11 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
 
     private fun bindings() = service.workloadBindings(group).sortedWith(compareBy({ it.environment.lowercase() }, { it.name }))
 
-    /** Called by the panel's ticker: polls while visible and keeps ages current. */
+    /** Called by the panel's ticker: polls while visible and monitoring runs, and keeps ages current. */
     fun tick() {
         if (!component.isShowing || !service.kubernetesEnabled) return
-        bindings().forEach { service.requestWorkload(it) }
+        // Paused monitoring stops automatic reads; the card's Refresh still works.
+        if (!service.state.monitoringPaused) bindings().forEach { service.requestWorkload(it) }
         // Rebuild every third tick (15s) so ages stay current without disturbing tooltips and hover.
         if (++ticks % 3 == 0) { shown = null; refresh() }
     }

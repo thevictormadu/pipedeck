@@ -44,8 +44,18 @@ class PipeDeckToolWindowFactory : ToolWindowFactory, DumbAware {
                     }
                 }
             },
-            toggle("Pause Monitoring", "Stop automatic refresh", { service.state.monitoringPaused }) { service.setMonitoringPaused(it) }
-                .also { it.templatePresentation.icon = AllIcons.Actions.Suspend },
+            object : com.intellij.openapi.project.DumbAwareAction() {
+                override fun actionPerformed(e: com.intellij.openapi.actionSystem.AnActionEvent) =
+                    service.setMonitoringPaused(!service.state.monitoringPaused)
+                override fun getActionUpdateThread() = com.intellij.openapi.actionSystem.ActionUpdateThread.EDT
+                // Shows what a click does: stop while monitoring, play while paused.
+                override fun update(e: com.intellij.openapi.actionSystem.AnActionEvent) {
+                    val paused = service.state.monitoringPaused
+                    e.presentation.icon = if (paused) AllIcons.Actions.Execute else AllIcons.Actions.Suspend
+                    e.presentation.text = if (paused) "Resume Monitoring" else "Pause Monitoring"
+                    e.presentation.description = if (paused) "Start automatic refresh again" else "Stop automatic refresh (pipelines and runtime)"
+                }
+            },
             action("Settings", "Open PipeDeck settings", AllIcons.General.GearPlain) {
                 ShowSettingsUtil.getInstance().showSettingsDialog(project, PipeDeckConfigurable::class.java)
             },

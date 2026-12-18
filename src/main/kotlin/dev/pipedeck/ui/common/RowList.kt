@@ -34,6 +34,10 @@ object RowColors {
     val guide: Color get() = JBColor.namedColor("PipeDeck.groupGuide", JBColor(0xC9CCD6, 0x4E5157))
     val separator: Color get() = JBColor.namedColor("Borders.color", JBColor(0xEBECF0, 0x393B40))
     val hover: Color get() = JBUI.CurrentTheme.List.Hover.background(true)
+    /** Concourse shows paused pipelines in blue. */
+    val paused = JBColor(0x2F7BD3, 0x5DA3F0)
+    /** Faint background of paused rows; always paired with the "paused" tag. */
+    val pausedRow = JBColor(Color(0xEEF4FC), Color(0x252C38))
 }
 
 fun statusTint(s: BuildStatus): Color = when (s) {
@@ -452,7 +456,7 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
         panel.background = when {
             selected -> list.selectionBackground
             hovered -> RowColors.hover
-            else -> list.background
+            else -> c.tint ?: list.background
         }
         panel.accessibleContext.accessibleName = c.accessibleName
         panel.invalidate()
@@ -481,6 +485,8 @@ data class RowContent(
     val jobDots: List<BuildStatus?> = emptyList(),
     /** Left strip colour for rows that need attention (always paired with a badge/text). */
     val accent: Color? = null,
+    /** Row background when neither selected nor hovered, e.g. for paused pipelines (always paired with a tag). */
+    val tint: Color? = null,
     val tooltip: String? = null,
     /** Right-aligned on the title line, e.g. relative time. */
     val trailingText: String? = null,

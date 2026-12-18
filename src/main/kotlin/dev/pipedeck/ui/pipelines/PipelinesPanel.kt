@@ -568,7 +568,6 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val extras = buildList {
             if (lead != null && running != null) add(running)
             if (s.failureWhileRunning && lead == null) add("previous failure")
-            if (s.paused) add("paused")
             if (jobs.isEmpty()) add("no jobs")
             if (s.partial) add("partial data")
             else if (s.primary == BuildStatus.UNKNOWN) s.reason?.let { add(it) }
@@ -581,7 +580,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val isUnread = v.key.stableId in unread
         val time = s.lastActivityAt?.let { StatusUi.relative(it, now) }
         // Grouped instances share the header's team; others name it when several teams are loaded.
-        val tags = (if (multiTeam && !r.inGroup) listOf(Tag(v.key.team)) else emptyList()) + instanceChips(v.key.instanceVars)
+        val tags = listOfNotNull(Tag("paused", RowColors.paused).takeIf { s.paused }) + (if (multiTeam && !r.inGroup) listOf(Tag(v.key.team)) else emptyList()) + instanceChips(v.key.instanceVars)
         val jobSummary = jobs.groupingBy { it.status?.label ?: "never run" }.eachCount()
             .entries.joinToString(", ") { "${it.value} ${it.key.lowercase()}" }
         fun esc(x: String) = StringUtil.escapeXmlEntities(x)
@@ -602,7 +601,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             guide = if (!r.inGroup) null else if (r.lastInGroup) GroupGuide.LAST else GroupGuide.MIDDLE,
             accessibleName = listOfNotNull(
                 if (isUnread) "Unread" else null,
-                v.key.displayName, s.primary.label, detailLead, detail.ifEmpty { null },
+                v.key.displayName, if (s.paused) "paused" else null, s.primary.label, detailLead, detail.ifEmpty { null },
                 if (jobs.isNotEmpty()) "${jobs.size} jobs: $jobSummary" else null,
                 time, if (fav) "favourite" else null, if (subscribed) "subscribed" else null,
             ).joinToString(", "),
@@ -613,6 +612,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             detailLead = detailLead, detail = detail,
             jobDots = jobs.map { it.status },
             accent = if (s.primary.isProblem) RowColors.failure else null,
+            tint = if (s.paused) RowColors.pausedRow else null,
             tooltip = tooltip,
             trailingText = time,
             trailingIcon = if (subscribed) StatusUi.bellFilled else StatusUi.bell,

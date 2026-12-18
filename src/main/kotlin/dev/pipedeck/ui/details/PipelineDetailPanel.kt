@@ -69,6 +69,19 @@ class PipelineDetailPanel(
     private val subtitle = JBLabel().apply { font = smallFont(); foreground = UIUtil.getContextHelpForeground() }
     private val statusBadge = BadgeComponent()
     private val statusText = JBLabel()
+    private val unpauseLink = com.intellij.ui.components.ActionLink("Unpause…") {
+        if (service.view(key)?.snapshot?.paused == true) confirmAndRun(PipelineCommand.SetPipelinePaused(key, false))
+    }
+    private val pausedGap = Box.createRigidArea(java.awt.Dimension(0, JBUI.scale(8))).apply { isVisible = false } as JComponent
+    private val pausedNotice = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, JBUI.scale(6), 0)).apply {
+        isOpaque = true
+        background = RowColors.pausedRow
+        border = JBUI.Borders.empty(5, 6)
+        add(JBLabel("This pipeline is paused. No new builds start until it is unpaused.", AllIcons.Actions.Pause, javax.swing.SwingConstants.LEFT))
+        add(unpauseLink)
+        isVisible = false
+        accessibleContext.accessibleName = "Pipeline paused"
+    }
 
     // jobs
     private data class JobRow(val job: JobSnapshot?, val group: String, val header: String? = null) {
@@ -201,7 +214,7 @@ class PipelineDetailPanel(
         val header = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             border = JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(8, 12, 10, 6))
-            for (c in listOf<JComponent>(titleRow, tagStrip, gap(4), subtitle, gap(8), statusRow)) { c.alignmentX = 0f; add(c) }
+            for (c in listOf<JComponent>(titleRow, tagStrip, gap(4), subtitle, gap(8), statusRow, pausedGap, pausedNotice)) { c.alignmentX = 0f; add(c) }
         }
         component.add(header, BorderLayout.NORTH)
     }
@@ -280,6 +293,9 @@ class PipelineDetailPanel(
             return
         }
         val s = view.summary
+        tagStrip.tags = listOfNotNull(Tag("paused", RowColors.paused).takeIf { s.paused }) + instanceChips(key.instanceVars)
+        pausedNotice.isVisible = s.paused; pausedGap.isVisible = s.paused
+        unpauseLink.isVisible = service.buildCommandsEnabled
         statusBadge.update(statusBadge(s.primary), false, false)
         statusText.text = summaryText(view)
         statusText.toolTipText = s.reason
@@ -301,7 +317,6 @@ class PipelineDetailPanel(
                 s.primary == BuildStatus.SUCCEEDED -> add(if (jobs.size == 1) "1 job succeeded" else "All ${jobs.size} jobs succeeded")
             }
             if (running > 0) add("$running running")
-            if (s.paused) add("paused")
             if (s.partial) add("partial data")
             s.lastActivityAt?.let { add("updated ${StatusUi.relative(it)}") }
         }
@@ -380,9 +395,10 @@ class PipelineDetailPanel(
             title = j.key.name,
             accessibleName = "${j.key.name}, ${if (j.paused) "paused, " else ""}$text, ${latest?.let { StatusUi.relative(it.changedAt, now) } ?: ""}",
             bold = status.isProblem,
-            tags = listOfNotNull(Tag("paused").takeIf { j.paused }, Tag("prev. failed").takeIf { prevFailed }),
+            tags = listOfNotNull(Tag("paused", RowColors.paused).takeIf { j.paused }, Tag("prev. failed").takeIf { prevFailed }),
             badge = statusBadge(status),
             accent = if (status.isProblem) RowColors.failure else null,
+            tint = if (j.paused) RowColors.pausedRow else null,
             tooltip = "<html><b>${StringUtil.escapeXmlEntities(j.key.name)}</b>: ${StringUtil.escapeXmlEntities(text)}" +
                 (latest?.let { "<br>${StatusUi.absolute(it.changedAt)}" } ?: "") + "</html>",
             trailingText = trailing,

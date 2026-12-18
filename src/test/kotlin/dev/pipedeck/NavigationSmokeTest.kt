@@ -153,6 +153,12 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("paused", {
                 panel.stuckFindings().firstOrNull()?.text?.startsWith("The pipeline is paused") == true
             }, 20)
+            val notice = com.intellij.util.ui.UIUtil.uiTraverser(panel.component).filter(javax.swing.JPanel::class.java)
+                .first { it.accessibleContext.accessibleName == "Pipeline paused" }
+            assertTrue("paused notice shown", notice.isVisible)
+            paint(panel.component, 900, "detail-paused")
+            kotlinx.coroutines.runBlocking { service.runCommand(dev.pipedeck.domain.ports.PipelineCommand.SetPipelinePaused(key, false)) }
+            com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("unpaused", { !notice.isVisible }, 20)
         } finally {
             com.intellij.openapi.util.Disposer.dispose(panel)
             appState.buildCommandsEnabled = false
