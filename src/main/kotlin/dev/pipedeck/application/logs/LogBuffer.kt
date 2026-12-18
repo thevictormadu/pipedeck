@@ -16,7 +16,11 @@ class LogBuffer(
     private val maxLineLength: Int = MAX_LINE_LENGTH,
 ) {
     /** [styles] has one entry per [added] line (empty when the line is plain). */
-    data class Drain(val added: List<String>, val droppedFromHead: Int, val epoch: Int, val styles: List<List<StyleSpan>> = emptyList()) {
+    data class Drain(
+        val added: List<String>, val droppedFromHead: Int, val epoch: Int, val styles: List<List<StyleSpan>> = emptyList(),
+        /** Line number of `added[0]` counted from the start of the log (since the last clear), dropped lines included. */
+        val firstLine: Long = 0,
+    ) {
         fun stylesOf(index: Int): List<StyleSpan> = styles.getOrNull(index).orEmpty()
     }
 
@@ -30,6 +34,7 @@ class LogBuffer(
     private var pendingAdded = ArrayList<String>()
     private var pendingDropped = 0
     private var epoch = 0
+    private var linesSinceClear = 0L
 
     var totalDropped = 0L
         private set
@@ -37,6 +42,19 @@ class LogBuffer(
     private var anyLineCut = false
 
     val lineCount: Int get() = synchronized(lock) { lines.size }
+
+    private var spill: LogSpill? = null
+
+    /** Keep the whole log in [s] once lines start being dropped (decision 101). Call before any text arrives. */
+    fun spillTo(s: LogSpill) = synchronized(lock) { spill = s }
+
+    /** The whole log on disk, when lines were dropped from memory and the copy could be written. */
+    fun fullLog(): LogSpill.Info? = synchronized(lock) { spill?.info() }
+
+    val spillFailure: String? get() = synchronized(lock) { spill?.failure }
+
+    /** Deletes the on-disk copy for good (the log tab closed). */
+    fun discardSpill() = synchronized(lock) { spill?.close() }
 
     fun append(chunk: String) {
         synchronized(lock) {
@@ -69,14 +87,15 @@ class LogBuffer(
 
     fun clear() {
         synchronized(lock) {
+            spill?.reset()
             lines.clear(); lineStyles.clear(); style = AnsiStyle.PLAIN
-            pending = StringBuilder(); bytes = 0; pendingAdded = ArrayList(); pendingStyles = ArrayList(); pendingDropped = 0; epoch++
+            pending = StringBuilder(); bytes = 0; pendingAdded = ArrayList(); pendingStyles = ArrayList(); pendingDropped = 0; epoch++; linesSinceClear = 0
         }
     }
 
     /** Returns changes since the previous drain; [Drain.epoch] changes when the buffer was cleared. */
     fun drain(): Drain = synchronized(lock) {
-        val d = Drain(pendingAdded, pendingDropped, epoch, pendingStyles)
+        val d = Drain(pendingAdded, pendingDropped, epoch, pendingStyles, linesSinceClear - pendingAdded.size)
         pendingAdded = ArrayList(); pendingStyles = ArrayList(); pendingDropped = 0
         d
     }
@@ -84,7 +103,7 @@ class LogBuffer(
     /** All retained lines as one drain, discarding pending changes; lets a new viewer start from the full buffer. */
     fun resync(): Drain = synchronized(lock) {
         pendingAdded = ArrayList(); pendingStyles = ArrayList(); pendingDropped = 0
-        Drain(lines.toList(), 0, epoch, lineStyles.toList())
+        Drain(lines.toList(), 0, epoch, lineStyles.toList(), linesSinceClear - lines.size)
     }
 
     fun snapshot(): List<String> = synchronized(lock) { lines.toList() }
@@ -101,10 +120,14 @@ class LogBuffer(
         }
         lines.addLast(line)
         lineStyles.addLast(spans)
+        linesSinceClear++
         pendingAdded.add(line)
         pendingStyles.add(spans)
         bytes += utf8Length(line) + 1
+        spill?.takeIf { it.active }?.write(line)
         while (lines.size > maxLines || (bytes > maxBytes && lines.size > 1)) {
+            // First drop: the retained lines (the whole log so far) start the disk copy.
+            spill?.let { if (!it.active && it.path == null) it.begin(lines) }
             val removed = lines.removeFirst()
             lineStyles.removeFirst()
             bytes -= utf8Length(removed) + 1

@@ -44,6 +44,12 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             // Swing sends wheel events to the deepest component with a wheel listener: one on the editor content
             // would swallow them, so the scroll pane would never scroll (regression after decision 96).
             assertEquals(0, viewer.contentComponent.mouseWheelListeners.size)
+            // Decision 101: the outline action, and gutter numbers that count from the start of the whole log.
+            val toolbarActions = com.intellij.util.ui.UIUtil.uiTraverser(editor.component)
+                .filter(com.intellij.openapi.actionSystem.impl.ActionToolbarImpl::class.java).toList()
+                .flatMap { (it.actionGroup as? com.intellij.openapi.actionSystem.DefaultActionGroup)?.childActionsOrStubs?.toList().orEmpty() }
+            assertTrue(toolbarActions.any { it.templateText == "Log Outline" })
+            assertEquals(1, (viewer.gutter as com.intellij.openapi.editor.ex.EditorGutterComponentEx).primaryLineNumberConverter.convert(viewer, 1))
             for (w in listOf(420, 900)) paint(editor.component, w, "log")
         } finally {
             com.intellij.openapi.util.Disposer.dispose(editor)

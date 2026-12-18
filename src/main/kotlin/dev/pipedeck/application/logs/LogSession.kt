@@ -195,6 +195,7 @@ class LogSession(
     fun dispose() {
         job?.cancel()
         listeners.clear()
+        buffer.discardSpill()
     }
 }
 
@@ -202,6 +203,11 @@ class LogSession(
 class LogSessionManager(private val project: Project) : Disposable {
     private val sessions = HashMap<Any, LogSession>()
     private val refs = HashMap<Any, Int>()
+    private val spillDir = LogSpill.defaultDir()
+
+    init {
+        com.intellij.openapi.application.ApplicationManager.getApplication().executeOnPooledThread { LogSpill.cleanUp(spillDir) }
+    }
 
     /** Returns the existing session for this exact stream, or starts one. Null when the live-session cap is hit. */
     @Synchronized
@@ -222,6 +228,7 @@ class LogSessionManager(private val project: Project) : Disposable {
         val max = AppSettings.getInstance().state.maxLiveSessions
         if (sessions.values.count { it.state.active } >= max) return null
         val s = create(AppSettings.getInstance().state.maxRetainedLines.coerceIn(1_000, 100_000))
+        s.buffer.spillTo(LogSpill(spillDir))
         sessions[key] = s
         s.start()
         return s

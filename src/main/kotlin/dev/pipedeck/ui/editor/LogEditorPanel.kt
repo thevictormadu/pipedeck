@@ -21,11 +21,7 @@ import com.intellij.openapi.editor.markup.HighlighterLayer
 import com.intellij.openapi.editor.markup.HighlighterTargetArea
 import com.intellij.openapi.editor.markup.LineMarkerRenderer
 import com.intellij.openapi.editor.markup.RangeHighlighter
-import com.intellij.openapi.fileChooser.FileChooserFactory
-import com.intellij.openapi.fileChooser.FileSaverDescriptor
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.ui.Messages
-import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.JBUI
@@ -53,7 +49,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.BorderLayout
 import java.awt.Font
-import java.nio.file.Files
 import java.time.Instant
 import javax.swing.Box
 import javax.swing.BoxLayout
@@ -103,9 +98,10 @@ class LogEditorPanel(
     private val metaLabel = JBLabel().apply { foreground = UIUtil.getContextHelpForeground(); font = smallFont() }
     private val hintLabel = JBLabel().apply { foreground = UIUtil.getContextHelpForeground(); font = smallFont() }
     private val messageLabel = JBLabel().apply { foreground = UIUtil.getErrorForeground() }
-    private val truncationLabel = JBLabel("Older lines were dropped to stay within the memory limit.").apply {
-        foreground = UIUtil.getContextHelpForeground(); font = smallFont()
-    }
+    private val truncationLabel = FullLog.Row(project, session.buffer) { file.title }
+    private val outline = dev.pipedeck.application.logs.LogOutline()
+    /** Line number in the whole log (dropped lines included) of the first line in the document. */
+    private var firstLine = 0L
     private val bannerText = JBLabel(AllIcons.General.Error).apply { iconTextGap = JBUI.scale(6) }
     private val firstErrorLink = ActionLink("First error") { jumpToError(0) }
     private val nextErrorLink = ActionLink("Next error") { jumpError(true) }
@@ -136,6 +132,9 @@ class LogEditorPanel(
             isUseSoftWraps = true
         }
         editor.isViewer = true
+        editor.gutter.setLineNumberConverter(object : com.intellij.openapi.editor.LineNumberConverter.Increasing {
+            override fun convert(editor: com.intellij.openapi.editor.Editor, lineNumber: Int): Int = (lineNumber + firstLine).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        })
         (editor.markupModel as? EditorMarkupModel)?.isErrorStripeVisible = true
         editor.setBorder(JBUI.Borders.emptyTop(4))
         editor.setPlaceholder("Waiting for log output…")
@@ -160,7 +159,10 @@ class LogEditorPanel(
 
         val find = action("Find in Log", "Search this log with the editor find bar", AllIcons.Actions.Find) { openFind() }
         find.registerCustomShortcutSet(ActionManager.getInstance().getAction(IdeActions.ACTION_FIND).shortcutSet, component)
+        val outlineAction = action("Log Outline", "Steps, first errors and the result of this build; type to filter", AllIcons.Toolwindows.ToolWindowStructure) { showOutline() }
+        outlineAction.registerCustomShortcutSet(ActionManager.getInstance().getAction(IdeActions.ACTION_FILE_STRUCTURE_POPUP).shortcutSet, component)
         val toolbarGroup = DefaultActionGroup().apply {
+            add(outlineAction)
             add(find)
             add(action("Previous Error Line", "Jump to the previous line that looks like an error", AllIcons.Actions.PreviousOccurence) { jumpError(false) })
             add(action("Next Error Line", "Jump to the next line that looks like an error", AllIcons.Actions.NextOccurence) { jumpError(true) })
@@ -179,7 +181,9 @@ class LogEditorPanel(
             add(action("Reconnect", "Reload this log from the start (lost connections are retried automatically)", AllIcons.Actions.Refresh,
                 enabled = { !session.state.active || session.state == LogState.RECONNECTING }) { session.reconnect() })
             add(action("Clear Displayed Log", "Clears only what is shown here; remote logs are unaffected", AllIcons.Actions.GC) { session.clearDisplay() })
-            add(action("Save Displayed Log…", "Save the retained lines to a local file", AllIcons.Actions.MenuSaveall) { save() })
+            add(action("Save Log…", "Save the log to a local file (the full log when older lines were dropped from view)", AllIcons.Actions.MenuSaveall) {
+                FullLog.save(project, file.title, session.buffer)
+            })
             add(browserAction("Open Build in Browser") { service.webUrl(build) })
             addSeparator()
             add(dev.pipedeck.ui.ai.AiEntryPoints.toolbarAction("Ask your AI command to summarise this log (masked excerpt)",
@@ -343,7 +347,7 @@ class LogEditorPanel(
         metaLabel.toolTipText = session.mode?.let { "${session.state.label} · ${it.label}" }
         messageLabel.text = session.message ?: ""
         messageLabel.isVisible = session.message != null
-        truncationLabel.isVisible = session.buffer.truncated
+        truncationLabel.update()
         if (session.state == LogState.UNAVAILABLE) editor.setPlaceholder(session.message ?: "Log unavailable")
         else if (session.state == LogState.DISCONNECTED && document.textLength == 0) editor.setPlaceholder(session.message ?: "Disconnected")
         newLinesLink.isVisible = newLines > 0 && !tail.following
@@ -358,8 +362,11 @@ class LogEditorPanel(
             epoch = d.epoch
             runWrite { document.setText("") }
             styles.clear(); errorHighlighters.clear(); sourceLinks.clear(); clearNewLines()
+            outline.reset()
         }
         if (d.added.isEmpty() && d.droppedFromHead == 0) return
+        if (document.textLength == 0) firstLine = d.firstLine
+        for ((i, line) in d.added.withIndex()) outline.add(line, d.stylesOf(i), d.firstLine + i)
         val startOffset = document.textLength
         runWrite {
             if (d.added.isNotEmpty()) {
@@ -386,6 +393,7 @@ class LogEditorPanel(
             if (d.droppedFromHead > 0) {
                 val n = minOf(d.droppedFromHead, document.lineCount)
                 document.deleteString(0, if (n >= document.lineCount) document.textLength else document.getLineStartOffset(n))
+                firstLine += n
                 styles.afterHeadDropped()
             }
         }
@@ -446,23 +454,74 @@ class LogEditorPanel(
         goToLine(target, errs)
     }
 
-    private fun goToLine(line: Int, errs: List<Int>) {
+    private fun goToLine(line: Int, errs: List<Int>) =
+        goToDocLine(line, "Error ${errs.indexOf(line) + 1} of ${errs.size} · line ${firstLine + line + 1}")
+
+    private fun goToDocLine(line: Int, hint: String) {
         tail.stop()
-        editor.caretModel.moveToOffset(document.getLineStartOffset(line))
+        editor.caretModel.moveToOffset(document.getLineStartOffset(line.coerceIn(0, (document.lineCount - 1).coerceAtLeast(0))))
         editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
-        hintLabel.text = "Error ${errs.indexOf(line) + 1} of ${errs.size} · line ${line + 1}"
+        hintLabel.text = hint
         editor.contentComponent.requestFocusInWindow()
     }
 
-    private fun save() {
-        val ok = Messages.showYesNoDialog(
-            project, "Logs can contain sensitive data. Save the displayed lines to a local file?", "Save Log", null,
-        )
-        if (ok != Messages.YES) return
-        val wrapper = FileChooserFactory.getInstance()
-            .createSaveFileDialog(FileSaverDescriptor("Save Log", "Save displayed log lines", "log", "txt"), project)
-            .save(null as VirtualFile?, file.title.replace(Regex("[^A-Za-z0-9._ #-]"), "_") + ".log") ?: return
-        Files.writeString(wrapper.file.toPath(), session.buffer.snapshot().joinToString("\n", postfix = "\n"))
+    // ---- outline -----------------------------------------------------------------------------------------
+
+    /** Steps, first errors and the result, like File Structure (decision 101). Lines no longer shown open the full log. */
+    private fun showOutline() {
+        val entries = outline.entries()
+        if (entries.isEmpty()) { hintLabel.text = "No steps yet"; return }
+        val caretLine = firstLine + document.getLineNumber(editor.caretModel.offset)
+        val current = entries.lastOrNull { it.line <= caretLine && !tail.following } ?: entries.last()
+        com.intellij.openapi.ui.popup.JBPopupFactory.getInstance().createPopupChooserBuilder(entries)
+            .setTitle("Log Outline")
+            .setRenderer(OutlineRenderer { it < firstLine })
+            .setNamerForFiltering { it.text }
+            .setSelectedValue(current, true)
+            .setItemChosenCallback(::goToOutlineEntry)
+            .setAdText("Grey entries are no longer shown here and open in the full log")
+            .createPopup()
+            .showInCenterOf(editor.component)
+    }
+
+    private fun goToOutlineEntry(e: dev.pipedeck.application.logs.LogOutline.Entry) {
+        val doc = e.line - firstLine
+        when {
+            doc >= 0 -> goToDocLine(doc.toInt(), "${e.text} · line ${e.line + 1}")
+            FullLog.open(project, session.buffer, e.line) -> {}
+            else -> hintLabel.text = "Line ${e.line + 1} was dropped from memory"
+        }
+    }
+
+    private class OutlineRenderer(private val gone: (Long) -> Boolean) :
+        com.intellij.ui.ColoredListCellRenderer<dev.pipedeck.application.logs.LogOutline.Entry>() {
+        override fun customizeCellRenderer(
+            list: javax.swing.JList<out dev.pipedeck.application.logs.LogOutline.Entry>,
+            e: dev.pipedeck.application.logs.LogOutline.Entry, index: Int, selected: Boolean, hasFocus: Boolean,
+        ) {
+            val grey = gone(e.line)
+            val base = if (grey) com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES else com.intellij.ui.SimpleTextAttributes.REGULAR_ATTRIBUTES
+            when (e.kind) {
+                dev.pipedeck.application.logs.LogOutline.Kind.STEP -> {
+                    icon = if (e.errors > 0) AllIcons.General.Warning else AllIcons.Nodes.Folder
+                    append(e.text, if (grey) base else com.intellij.ui.SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
+                    e.worker?.let { append("  on $it", com.intellij.ui.SimpleTextAttributes.GRAYED_ATTRIBUTES) }
+                    if (e.errors > 0) append("  ${e.errors} error line" + (if (e.errors == 1) "" else "s"),
+                        if (grey) base else com.intellij.ui.SimpleTextAttributes.ERROR_ATTRIBUTES)
+                }
+                dev.pipedeck.application.logs.LogOutline.Kind.ERROR -> {
+                    ipad.left = JBUI.scale(20)
+                    icon = AllIcons.General.Error
+                    append(e.text, base)
+                }
+                dev.pipedeck.application.logs.LogOutline.Kind.RESULT -> {
+                    icon = if (e.problem) AllIcons.RunConfigurations.TestFailed else AllIcons.RunConfigurations.TestPassed
+                    append(e.text, if (grey) base else com.intellij.ui.SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
+                }
+            }
+            append("  :${e.line + 1}", com.intellij.ui.SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES)
+            if (e.kind != dev.pipedeck.application.logs.LogOutline.Kind.ERROR) ipad.left = JBUI.scale(2)
+        }
     }
 
     override fun dispose() {

@@ -105,3 +105,4 @@ Pods tab (decision 99). 270 tests, verifyPlugin compatible on all 5 IDEs.
 Details column refinements (decision 100). 270 tests, verifyPlugin compatible on all 5 IDEs.
 Fix: running pipeline rows lead with the running build, not an earlier failure. 271 tests.
 Fix: mouse wheel scrolls logs again. 271 tests.
+Log outline and full log on disk (decision 101). 278 tests, verifyPlugin compatible on all 5 IDEs.

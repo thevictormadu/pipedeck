@@ -80,9 +80,7 @@ class KubeLogPanel(
     private val metaLabel = JBLabel().apply { foreground = UIUtil.getContextHelpForeground(); font = smallFont() }
     private val messageHolder = JPanel(BorderLayout()).apply { isOpaque = false }
     private val replacedHolder = JPanel(BorderLayout()).apply { isOpaque = false }
-    private val truncationLabel = JBLabel("Older lines were dropped to stay within the memory limit.").apply {
-        foreground = UIUtil.getContextHelpForeground(); font = smallFont()
-    }
+    private val truncationLabel = FullLog.Row(project, session.buffer) { file.title }
     private val newLinesLink = ActionLink("") { jumpToEnd() }
 
     val component = JPanel(BorderLayout())
@@ -264,7 +262,7 @@ class KubeLogPanel(
             messageHolder.add(WrappingText.row(if (failed) AllIcons.General.Warning else AllIcons.General.Information, m, UIUtil.getLabelFont(),
                 if (failed) UIUtil.getErrorForeground() else UIUtil.getLabelForeground()).apply { border = JBUI.Borders.emptyTop(4) })
         }
-        truncationLabel.isVisible = session.buffer.truncated
+        truncationLabel.update()
         if (session.state == LogState.UNAVAILABLE) editor.setPlaceholder(session.message ?: "Log unavailable")
         else if (session.state == LogState.COMPLETED && document.textLength == 0) editor.setPlaceholder(if (key.allPods) "The pods wrote no output." else "The container wrote no output.")
         newLinesLink.isVisible = newLines > 0 && !tail.following
