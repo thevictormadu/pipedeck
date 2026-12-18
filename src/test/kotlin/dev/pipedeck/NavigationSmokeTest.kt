@@ -41,6 +41,9 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             val viewer = com.intellij.util.ui.UIUtil.uiTraverser(editor.component)
                 .filter(com.intellij.openapi.editor.impl.EditorComponentImpl::class.java).first()!!.editor
             assertTrue("log text was written to the viewer", viewer.document.textLength > 0)
+            // Swing sends wheel events to the deepest component with a wheel listener: one on the editor content
+            // would swallow them, so the scroll pane would never scroll (regression after decision 96).
+            assertEquals(0, viewer.contentComponent.mouseWheelListeners.size)
             for (w in listOf(420, 900)) paint(editor.component, w, "log")
         } finally {
             com.intellij.openapi.util.Disposer.dispose(editor)

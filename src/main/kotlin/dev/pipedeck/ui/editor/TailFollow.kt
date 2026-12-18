@@ -25,7 +25,6 @@ internal class TailFollow(private val editor: EditorEx, private val onChange: (B
         editor.scrollingModel.addVisibleAreaListener { e -> onVisibleArea(e.oldRectangle, e.newRectangle) }
         val input = { lastInput = System.currentTimeMillis() }
         editor.scrollPane.addMouseWheelListener { input() }
-        editor.contentComponent.addMouseWheelListener { input() }
         editor.scrollPane.verticalScrollBar.addMouseListener(object : java.awt.event.MouseAdapter() {
             override fun mousePressed(e: java.awt.event.MouseEvent) { dragging = true; input() }
             override fun mouseReleased(e: java.awt.event.MouseEvent) { dragging = false; input() }
