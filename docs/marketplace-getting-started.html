@@ -1,0 +1,18 @@
+<p>PipeDeck shows your Concourse pipelines, builds and logs inside the IDE. It works through the <code>fly</code> CLI and your existing login, so there is no separate account or token to set up.</p>
+<ol>
+  <li><b>Install the plugin.</b> In any IntelliJ-based IDE 2025.1 or later (IntelliJ IDEA, Rider, WebStorm, PyCharm, GoLand…), open <i>Settings › Plugins › Marketplace</i>, search for <b>PipeDeck for Concourse CI</b> and click <i>Install</i>.</li>
+  <li><b>Log in with Fly.</b> Install the <a href="https://concourse-ci.org/fly.html">fly CLI</a> matching your Concourse version and log in once in a terminal:
+    <pre>fly -t my-target login -c https://ci.example.com -n my-team</pre>
+    PipeDeck never logs in for you. When the session expires, it tells you the command to run.</li>
+  <li><b>Choose your target.</b> Open <i>Settings › Tools › PipeDeck › Concourse</i>. Pick the Fly target, select one or more teams and click <i>Test Connection</i>. Leave the <code>fly</code> path empty to use the one on your PATH.</li>
+  <li><b>Open the PipeDeck tool window.</b> Your pipelines are listed there. Filter by status, favourites or team, or sort by <i>Recently updated</i> to see the latest activity. Click a pipeline to see its jobs and builds, and click <i>View logs</i> to open a live build log in an editor tab.</li>
+  <li><b>Mark favourites and subscribe.</b> Star pipelines to add them to <i>Favourites</i>, and <i>Subscribe</i> to the ones you want notifications for when their builds fail or recover. To jump to any pipeline or job by typing, use <i>Navigate › Concourse Pipeline or Job…</i>.</li>
+</ol>
+<p><b>Optional features</b> (all off by default; turn them on in <i>Settings › Tools › PipeDeck</i>):</p>
+<ul>
+  <li><b>Build actions</b> (Concourse tab): trigger, rerun, abort, pause/unpause, check resources and pin versions. Every action is confirmed first.</li>
+  <li><b>Build commits</b> (Concourse tab): shows the commit each build used, read from the Concourse API with your <code>fly</code> login token.</li>
+  <li><b>Kubernetes</b> (Kubernetes tab): read-only status, pods, logs and events of the Deployments a pipeline ships. It needs <code>kubectl</code> and a kubeconfig context. Add your namespaces, and PipeDeck suggests matching Deployments and links exact name matches. On clusters with HNC it also finds sibling namespaces.</li>
+  <li><b>Summarise with AI</b> (AI Summary tab): explains a failed build using an AI CLI you already have, such as GitHub Copilot CLI, sent a masked log excerpt after your consent.</li>
+</ul>
+<p><b>Related plugins:</b> the bundled <i>Terminal</i> plugin is used for the kubectl terminal shortcuts, and the bundled <i>Git</i> plugin, when enabled, lets PipeDeck read your repository's branches to point out related builds. PipeDeck has no known conflicts with other plugins. It reads Concourse and Kubernetes only, except for the build actions you explicitly turn on and confirm.</p>
