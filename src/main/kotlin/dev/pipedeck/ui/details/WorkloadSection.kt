@@ -60,7 +60,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         val head = JPanel(BorderLayout()).apply {
             isOpaque = false
             add(JBLabel("RUNTIME").apply { font = smallFont().deriveFont(java.awt.Font.BOLD); foreground = UIUtil.getContextHelpForeground() }, BorderLayout.WEST)
-            add(ActionLink("Link Workload…") { openDialog(null) }.apply { toolTipText = "Link a Kubernetes Deployment that this pipeline deploys (read-only)" }, BorderLayout.EAST)
+            add(ActionLink("Link Workload…") { openDialog(null) }.apply { toolTipText = "Link the Helm release or Deployment that this pipeline deploys (read-only)" }, BorderLayout.EAST)
         }
         add(head, BorderLayout.NORTH)
         add(rows, BorderLayout.CENTER)
@@ -89,7 +89,7 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
         shown = state
         rows.removeAll()
         if (bindings.isEmpty()) {
-            rows.add(JBLabel("No workloads linked. Link a Deployment to see its runtime status, pod logs and events here.").apply { foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.emptyTop(4) })
+            rows.add(JBLabel("No workloads linked. Link a Helm release or a Deployment to see its runtime status, pod logs and events here.").apply { foreground = UIUtil.getContextHelpForeground(); border = JBUI.Borders.emptyTop(4) })
         }
         suggestions?.let { addSuggestions(it, bindings.isEmpty()) }
         for (b in bindings) {

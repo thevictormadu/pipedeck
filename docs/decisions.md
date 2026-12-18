@@ -297,5 +297,6 @@ The plan and events API would give exact per-step status and logs, but `fly curl
   - Health of the release: worst of the Deployments that are not scaled down; Scaled down when all are; Unknown when nothing carries the label. Deployments scaled to 0 are folded into "N scaled to 0" and never alert. Helm tests do not change runtime health.
   - Helm tests: pods without a controller owner and with a `helm.sh/hook` containing `test…`. Shown with phase, exit code, finish time and `app.kubernetes.io/version`; Logs and Events per pod. Helm deletes tests that pass (`hook-delete-policy: hook-succeeded`), so the last 10 test pods seen are remembered in memory per link and listed as "last seen … then deleted"; a pod with the same name replaces the memory.
   - Notifications on a release link watch each running Deployment of it.
+  - The dialog offers Helm release first and selects it for new links; opening it from a suggestion (which names a Deployment) or editing a link keeps that link's type.
   - Not supported: StatefulSets and other kinds (not in the read allowlist).
 

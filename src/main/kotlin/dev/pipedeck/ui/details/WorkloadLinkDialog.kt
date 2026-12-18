@@ -56,8 +56,9 @@ class WorkloadLinkDialog(
     private val deploymentBox = ComboBox(deploymentModel).apply { isEditable = true; selectedItem = existing?.name ?: suggestion?.deployment }
     private val containerModel = CollectionComboBoxModel(listOf<String?>(null) + listOfNotNull(existing?.container), existing?.container)
     private val containerBox = ComboBox(containerModel)
-    private val kindBox = ComboBox(CollectionComboBoxModel(listOf(WorkloadBinding.KIND_DEPLOYMENT, WorkloadBinding.KIND_RELEASE),
-        existing?.kind ?: WorkloadBinding.KIND_DEPLOYMENT))
+    /** New links default to a Helm release; a suggestion names a Deployment, so it keeps Deployment. */
+    private val kindBox = ComboBox(CollectionComboBoxModel(listOf(WorkloadBinding.KIND_RELEASE, WorkloadBinding.KIND_DEPLOYMENT),
+        existing?.kind ?: if (suggestion != null) WorkloadBinding.KIND_DEPLOYMENT else WorkloadBinding.KIND_RELEASE))
     private val nameLabel = javax.swing.JLabel()
     private var listLink: com.intellij.ui.components.ActionLink? = null
     private var containerRow: Row? = null
