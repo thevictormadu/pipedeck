@@ -129,6 +129,22 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             assertEquals("integration-db", f.resource)
             assertEquals(dev.pipedeck.domain.model.StuckExplainer.Level.WARNING, f.level)
             paint(panel.component, 900, "detail-stuck")
+            // Shrinking and widening again must give the notice its full width back (it used to ratchet narrower and flicker).
+            fun notice() = com.intellij.util.ui.UIUtil.uiTraverser(panel.component).filter(javax.swing.JTextArea::class.java)
+                .filter { it.text == f.text }.map { javax.swing.SwingUtilities.convertRectangle(it.parent, it.bounds, panel.component) }.toList()
+            val wide = notice()
+            assertTrue("notice laid out", wide.isNotEmpty())
+            val tall = panel.component.height
+            // One layout per resize, as Swing does, plus whatever the components queue afterwards.
+            fun resize(w: Int) {
+                panel.component.setSize(w, tall)
+                com.intellij.util.ui.UIUtil.uiTraverser(panel.component).forEach { it.invalidate() }
+                panel.component.validate()
+                com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+                panel.component.validate()
+            }
+            repeat(3) { resize(360); resize(900) }
+            assertEquals(wide, notice())
             panel.showResources()
             for (w in listOf(420, 900)) paint(panel.component, w, "detail-resources")
 

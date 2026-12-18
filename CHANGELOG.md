@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fixed: the Recent builds list flickered and jumped while a job had a pending build (Fly's job view lags the history, so every refresh reloaded it), and the "why is it stuck" notice relaid itself out on resize, getting worse each time. History now reloads only when a build is new or changes status, rows update in place without moving the scroll, and the notice uses the shared wrapping text.
 - Build commits (opt-in, Settings › Concourse): build rows show the commit each build used (short SHA, author, message), with Copy Commit SHA and Open Commit in Browser; read-only Concourse API requests using your existing `fly login` token for that target only (decision 86).
 - Navigate › Concourse Pipeline or Job...: type to jump to any known pipeline or job (decision 85).
 - Pipeline details: Resources tab (type, last check with status and log, pinned version) and a "why is this job stuck" notice above the builds (paused pipeline/job, failing or missing input checks, pinned inputs, pending causes) (decision 84).

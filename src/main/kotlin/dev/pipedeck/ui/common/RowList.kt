@@ -670,6 +670,12 @@ class RowList<T>(
 
     /** Replaces content while keeping the selected element (by [keyOf]) selected. */
     fun replace(items: List<T>, keyOf: (T) -> Any) {
+        val current = model.items
+        if (current.size == items.size && current.indices.all { keyOf(current[it]) == keyOf(items[it]) }) {
+            // Same rows: update changed ones in place so selection, hover and scroll are untouched (no flicker).
+            items.forEachIndexed { i, v -> if (current[i] != v && v != null) model.setElementAt(v, i) }
+            return
+        }
         val selected = selectedValue?.let(keyOf)
         model.replaceAll(items)
         if (selected != null) {

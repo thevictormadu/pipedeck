@@ -451,10 +451,9 @@ class PipelineDetailPanel(
 
     private fun onJobRefreshed(job: JobSnapshot) {
         // Latest known build moved on: refresh history but keep the pinned build selected.
-        val latest = job.latest
-        if (latest != null && history.firstOrNull()?.key?.id != latest.key.id || history.firstOrNull()?.status != latest?.status) {
-            reloadHistory(keepSelection = true)
-        }
+        // The job's latest can lag the history (a pending build has no start time and is not the job's next build), so
+        // compare against the same build in the history instead of its first row; otherwise every refresh reloads it.
+        if (historyIsBehind(job.latest, history)) reloadHistory(keepSelection = true)
     }
 
     private fun reloadHistory(keepSelection: Boolean) {
@@ -504,7 +503,8 @@ class PipelineDetailPanel(
         }
         val b = chosen ?: builds.first()
         pinnedBuildId = b.key.id
-        syncSelection(b)
+        // A background refresh keeps the user's scroll position.
+        syncSelection(b, scroll = !keepSelection)
     }
 
     /** Commits of the listed builds, newest first, at most two requests at a time (the service limits that). */
@@ -542,9 +542,12 @@ class PipelineDetailPanel(
         wantedBuild = b.key.id
     }
 
-    private fun syncSelection(b: BuildSummary) {
+    private fun syncSelection(b: BuildSummary, scroll: Boolean = true) {
         syncing = true
-        buildsList.model.items.indexOfFirst { it.key.id == b.key.id }.takeIf { it >= 0 }?.let { buildsList.selectedIndex = it; buildsList.ensureIndexIsVisible(it) }
+        buildsList.model.items.indexOfFirst { it.key.id == b.key.id }.takeIf { it >= 0 }?.let {
+            if (buildsList.selectedIndex != it) buildsList.selectedIndex = it
+            if (scroll) buildsList.ensureIndexIsVisible(it)
+        }
         syncing = false
     }
 
@@ -583,17 +586,7 @@ class PipelineDetailPanel(
             }
             val row = JPanel(BorderLayout(JBUI.scale(6), 0)).apply { isOpaque = false; alignmentX = 0f; border = JBUI.Borders.emptyBottom(4) }
             row.add(JBLabel(icon).apply { verticalAlignment = SwingConstants.TOP }, BorderLayout.WEST)
-            val text = object : com.intellij.ui.components.JBTextArea(f.text) {
-                // Wrap at the width the notice actually gets, so the reason stays readable in the narrow layout.
-                override fun getPreferredSize(): java.awt.Dimension {
-                    val w = parent?.width?.takeIf { it > 0 } ?: return super.getPreferredSize()
-                    setSize(w, Short.MAX_VALUE.toInt())
-                    return super.getPreferredSize().also { it.width = minOf(it.width, w) }
-                }
-            }.apply {
-                isEditable = false; lineWrap = true; wrapStyleWord = true; isOpaque = false
-                font = smallFont(); border = JBUI.Borders.empty(); isFocusable = false
-            }
+            val text = dev.pipedeck.ui.common.WrappingText(f.text, smallFont(), UIUtil.getLabelForeground())
             val links = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, JBUI.scale(10), 0)).apply { isOpaque = false }
             stuckLinks(f, job!!).forEach { links.add(it) }
             row.add(JPanel(BorderLayout()).apply {
@@ -795,6 +788,17 @@ class PipelineDetailPanel(
         private const val ACTION_ABORT = "abort"
         private const val ACTION_TRIGGER = "trigger"
         private const val ACTION_AI = "ai"
+        /**
+         * True when the job's latest build is newer than the history or changed status in it. Compares against the same
+         * build, not the first row: Fly's job view can lag the history (a pending build is not the job's next build).
+         */
+        internal fun historyIsBehind(latest: BuildSummary?, history: List<BuildSummary>): Boolean {
+            latest ?: return false
+            val known = history.firstOrNull { it.key.id == latest.key.id }
+            if (known != null) return known.status != latest.status
+            val id = latest.key.id.toLongOrNull() ?: return history.isEmpty()
+            return history.none { (it.key.id.toLongOrNull() ?: 0) >= id }
+        }
         /** Notes-style icon used for every "view logs" action. */
         val LOGS_ICON: javax.swing.Icon get() = AllIcons.FileTypes.Text
     }
