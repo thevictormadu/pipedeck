@@ -7,6 +7,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 - Build rows: the "Summarise with AI" button (failed builds only) now comes first, so Rerun, Logs, Copy and Browser stay in the same place on every row.
 - Fixed: build row icons no longer shift sideways on hover, and the Browser icon no longer blinks on rows with the AI button (rows with different numbers of buttons reused each other's layout).
 - Fixed: after Pause/Unpause Pipeline, the header button and "paused" tag update straight away instead of at the next refresh.
+- Fixed: the Pause/Unpause Pipeline button switches as soon as the pipeline's state changes, without clicking in the IDE first.
 - Paused pipelines stand out: a blue "paused" tag and a light blue row background in the pipeline list and jobs list, and a notice under the details header with Unpause… (when build actions are on).
 - The Pause Monitoring button turns into a play button (Resume Monitoring) while monitoring is paused.
 - Fixed: the Runtime section kept refreshing workloads after monitoring was paused; it now stops too (each card's Refresh still works).

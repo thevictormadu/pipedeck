@@ -305,6 +305,8 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     fun setMonitoringPaused(paused: Boolean) {
         update { it.copy(monitoringPaused = paused) }
         wake.trySend(Unit)
+        // The tool window's pause/resume button may be changed from elsewhere (e.g. the banner's Resume link).
+        com.intellij.ide.ActivityTracker.getInstance().inc()
     }
 
     /** Settings changed (e.g. scenario): drop in-flight results and everything derived from the old scope. */

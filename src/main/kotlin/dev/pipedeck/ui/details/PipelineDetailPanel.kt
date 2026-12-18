@@ -69,6 +69,9 @@ class PipelineDetailPanel(
     private val subtitle = JBLabel().apply { font = smallFont(); foreground = UIUtil.getContextHelpForeground() }
     private val statusBadge = BadgeComponent()
     private val statusText = JBLabel()
+    private lateinit var toolbar: com.intellij.openapi.actionSystem.ActionToolbar
+    /** Last paused state the toolbar showed; toolbars only update on IDE activity, so a change is pushed to them. */
+    private var toolbarPaused: Boolean? = null
     private val unpauseLink = com.intellij.ui.components.ActionLink("Unpause…") {
         if (service.view(key)?.snapshot?.paused == true) confirmAndRun(PipelineCommand.SetPipelinePaused(key, false))
     }
@@ -197,7 +200,7 @@ class PipelineDetailPanel(
             add(browserAction("Open Pipeline in Browser") { service.webUrl(key) })
             add(action("Copy Pipeline Name", null, AllIcons.Actions.Copy) { CopyPasteManager.getInstance().setContents(StringSelection(key.displayName)) })
         }
-        val toolbar = ActionManager.getInstance().createActionToolbar("PipeDeckDetail", group, true).apply {
+        toolbar = ActionManager.getInstance().createActionToolbar("PipeDeckDetail", group, true).apply {
             targetComponent = component
             component.isOpaque = false
             component.border = JBUI.Borders.empty()
@@ -295,6 +298,7 @@ class PipelineDetailPanel(
         val s = view.summary
         tagStrip.tags = listOfNotNull(Tag("paused", RowColors.paused).takeIf { s.paused }) + instanceChips(key.instanceVars)
         pausedNotice.isVisible = s.paused; pausedGap.isVisible = s.paused
+        if (toolbarPaused != view.snapshot.paused) { toolbarPaused = view.snapshot.paused; toolbar.updateActionsAsync() }
         unpauseLink.isVisible = service.buildCommandsEnabled
         statusBadge.update(statusBadge(s.primary), false, false)
         statusText.text = summaryText(view)
