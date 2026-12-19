@@ -377,3 +377,7 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 - Pause a pipeline: only the blue notice under the status says so (plus the toolbar Unpause); no "paused" header tag, no paused line above Recent builds. A paused job still shows its notice and Unpause Job… in the builds pane.
 - Succeeded pipeline header: "Succeeded · N jobs".
 - Runtime details column: title is the Deployment name (with "auto" when auto-linked), not the environment.
+
+## Paste a token to sign in (decision 108)
+- `FlyLoginTest`: token normalisation (bare value, "bearer", quotes; refuses inner spaces/control characters), `fly_port` parsing (digits only, in range), delivery POSTs `token=Bearer+…` to a loopback server only and reports a closed port as "no longer waiting".
+- Manual: with an expired session, click Log In with Browser, then Paste Token… while it waits. A wrong token shows "Concourse did not accept the session…"; the token from the Concourse page signs in and the pipelines refresh. Copy sign-in link copies the page address.

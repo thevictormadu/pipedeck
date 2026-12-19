@@ -25,7 +25,7 @@ WebStorm, PyCharm, GoLand, …).
   (Copilot CLI, Claude Code, Gemini CLI, Codex CLI or custom) on a masked log excerpt.
 
 ## Safety
-- Never logs in on your behalf (except `fly login -b` when you click *Log In with Browser*), never syncs Fly and never
+- Never logs in on your behalf (except `fly login -b` when you click *Log In with Browser*, optionally finished with a token you paste), never syncs Fly and never
   edits pipeline configuration.
 - Everything that changes Concourse is off until you turn on *Build Actions*, and each action asks first.
 - Fly and `kubectl` commands are checked against allowlists before any process starts. Kubernetes access is read-only.

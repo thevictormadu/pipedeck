@@ -114,3 +114,4 @@ Pull request links (decision 106). 297 tests, verifyPlugin compatible on all 5 I
 Release 1.2.0 prepared (decisions 89–106), not published: version 1.2.0, CHANGELOG section, Marketplace change notes. 297 tests, verifyPlugin compatible on all 5 IDEs; `build/distributions/pipedeck-1.2.0.zip`.
 Redundancy cleanup (decision 107). 297 tests, verifyPlugin compatible on all 5 IDEs.
 Decision 107 folded into 1.2.0 (CHANGELOG Improved, change notes); still not tagged.
+Paste a token to sign in (decision 108). 300 tests, verifyPlugin compatible on all 5 IDEs.

@@ -83,4 +83,46 @@ class FlyLoginTest {
         assertNull(FlyLogin.signInUrl("see https://concourse-ci.org/docs for help"))
         assertEquals("http://localhost:8080/login?fly_port=1", FlyLogin.signInUrl("open http://localhost:8080/login?fly_port=1."))
     }
+
+    @Test fun pastedTokensAreNormalizedOrRefused() {
+        fun n(s: String) = FlyLogin.normalizeToken(s.toCharArray())
+        assertEquals("Bearer abc.def", n("  abc.def\n"))
+        assertEquals("Bearer abc.def", n("bearer abc.def"))
+        assertEquals("Bearer abc.def", n("\"Bearer abc.def\""))
+        assertNull(n(""))
+        assertNull(n("Bearer abc def"))
+        assertNull(n("--flag abc"))
+        assertNull(n("abc\u0007"))
+    }
+
+    @Test fun callbackPortIsOnlyAPlainNumber() {
+        assertEquals(51234, FlyLogin.callbackPort("https://ci.example/login?fly_port=51234"))
+        assertEquals(51234, FlyLogin.callbackPort("https://ci.example/login?a=1&fly_port=51234&b=2"))
+        assertNull(FlyLogin.callbackPort("https://ci.example/login?fly_port=51234@evil.example"))
+        assertNull(FlyLogin.callbackPort("https://ci.example/login?fly_port=99999"))
+        assertNull(FlyLogin.callbackPort("https://ci.example/login"))
+    }
+
+    @Test fun tokenIsPostedToFlysLoopbackCallbackOnly() {
+        val received = java.util.concurrent.atomic.AtomicReference<String>()
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0)
+        server.createContext("/") { ex ->
+            received.set(ex.requestMethod + " " + String(ex.requestBody.readAllBytes()))
+            ex.sendResponseHeaders(200, -1); ex.close()
+        }
+        server.start()
+        try {
+            val login = FlyLogin(ProcessCommandRunner(), { FlyExecutable.Resolution.NotFound("unused") })
+            val token = "abc.def".toCharArray()
+            // The page host is ignored: the token only ever goes to 127.0.0.1.
+            val result = login.deliverToken("https://ci.example/login?fly_port=${server.address.port}", token)
+            assertEquals(FlyLogin.Delivery.Sent, result)
+            assertEquals("POST token=Bearer+abc.def", received.get())
+        } finally {
+            server.stop(0)
+        }
+        val gone = FlyLogin(ProcessCommandRunner(), { FlyExecutable.Resolution.NotFound("unused") })
+            .deliverToken("https://ci.example/login?fly_port=${server.address.port}", "abc".toCharArray())
+        assertTrue(gone is FlyLogin.Delivery.Rejected)
+    }
 }

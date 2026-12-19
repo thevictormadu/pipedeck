@@ -618,6 +618,22 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         }
     }
 
+    /**
+     * Hands a token copied from the Concourse sign-in page to the waiting `fly login` (decision 108). Clears [token].
+     * Returns an error message, or null when Fly took it (the login then finishes as after a browser sign-in).
+     */
+    fun submitToken(token: CharArray): String? {
+        try {
+            val url = (login as? LoginState.Waiting)?.url ?: return "Fly is not waiting for a sign-in. Start it again."
+            return when (val d = flyLogin.deliverToken(url, token)) {
+                dev.pipedeck.infrastructure.fly.FlyLogin.Delivery.Sent -> null
+                is dev.pipedeck.infrastructure.fly.FlyLogin.Delivery.Rejected -> d.message
+            }
+        } finally {
+            token.fill('\u0000')
+        }
+    }
+
     /** Stops the local `fly login` process; nothing on the server changes. */
     @Synchronized
     fun cancelLogin() {

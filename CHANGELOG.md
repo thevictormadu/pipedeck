@@ -4,6 +4,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 `<change-notes>` in `plugin.xml`.
 
 ## Unreleased
+- **Paste a token to sign in:** while Log In with Browser waits, "Paste Token…" takes the token Concourse shows when the browser cannot hand the session back to Fly (for example, the browser is on another machine or localhost is blocked). It goes only to the waiting `fly login` on this machine, which checks and saves it; PipeDeck keeps no copy. "Copy sign-in link" puts the page address on the clipboard to open it elsewhere.
 
 ## 1.2.0 (18 Dec 2026)
 ### New

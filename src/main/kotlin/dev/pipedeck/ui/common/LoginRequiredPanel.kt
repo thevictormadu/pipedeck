@@ -91,11 +91,25 @@ class LoginRequiredPanel(private val service: PipeDeckService, private val onSho
                 content.add(centered(JBLabel("Waiting for you to finish signing in in your browser…", AnimatedIcon.Default.INSTANCE, JBLabel.CENTER)))
                 content.add(gap(10))
                 val links = mutableListOf<Component>()
-                login.url?.let { url -> links += ActionLink("Open sign-in page again") { BrowserUtil.browse(url) } }
+                login.url?.let { url ->
+                    links += ActionLink("Open sign-in page again") { BrowserUtil.browse(url) }
+                    links += ActionLink("Copy sign-in link") { CopyPasteManager.getInstance().setContents(StringSelection(url)) }
+                }
                 links += ActionLink("Cancel") { service.cancelLogin() }
                 content.add(row(*links.toTypedArray()))
+                if (login.url != null) {
+                    content.add(gap(16))
+                    content.add(text("If the page shows a token instead of signing you in (for example, the browser is on another machine), copy it and paste it here.", muted = true))
+                    content.add(gap(6))
+                    content.add(row(ActionLink("Paste Token…") { pasteToken() }))
+                }
+                pasteError?.let {
+                    content.add(gap(8))
+                    content.add(text(StringUtil.escapeXmlEntities(it)).apply { foreground = JBColor.RED })
+                }
             }
             else -> {
+                pasteError = null
                 if (login is LoginState.Failed) {
                     content.add(text(StringUtil.escapeXmlEntities(login.message)).apply { foreground = JBColor.RED })
                     content.add(gap(10))
@@ -122,6 +136,24 @@ class LoginRequiredPanel(private val service: PipeDeckService, private val onSho
             }
         }
         content.revalidate(); content.repaint()
+    }
+
+    private var pasteError: String? = null
+
+    /** Asks for the token shown on the sign-in page and hands it to the waiting Fly process (decision 108). */
+    private fun pasteToken() {
+        val dialog = PasteTokenDialog(service.loginTarget ?: "this target")
+        if (!dialog.showAndGet()) { dialog.clear(); return }
+        val token = dialog.takeToken()
+        pasteError = null
+        render()
+        com.intellij.openapi.application.ApplicationManager.getApplication().executeOnPooledThread {
+            val error = service.submitToken(token)
+            com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
+                pasteError = error
+                render()
+            }
+        }
     }
 
     override fun dispose() {}

@@ -45,7 +45,7 @@ Settings are stored per machine in `pipedeck.xml` (not synced). Favourites, subs
 - Pin and unpin work only in the target's own team (Fly has no `--team` for them); other teams use the browser.
 - Kubernetes namespace discovery needs HNC on the cluster; without it, PipeDeck uses the namespaces you list.
 - Fly prints a version-mismatch warning when CLI and server versions differ; PipeDeck tolerates it, but use a matching `fly` where possible.
-- Expired logins show a full-page **Sign in to Concourse** state. **Log In with Browser** runs `fly -t <target> login -b` only when you click it (Fly opens your browser and saves the session; PipeDeck never sees your password or token). Or copy the command and run it yourself, then Retry.
+- Expired logins show a full-page **Sign in to Concourse** state. **Log In with Browser** runs `fly -t <target> login -b` only when you click it (Fly opens your browser and saves the session; PipeDeck never sees your password). If the page shows a token instead of signing you in (browser on another machine, localhost blocked), **Paste Token…** hands it to the waiting Fly on this machine; Fly checks and saves it, PipeDeck keeps no copy. Or copy the command and run it yourself, then Retry.
 - Very large logs keep only the most recent lines up to the retained-line limit (Settings; default 10,000). **Save** writes the displayed lines; raise the limit, or use `fly watch` in a terminal, for the complete log.
 
 ## 6. Privacy and security
