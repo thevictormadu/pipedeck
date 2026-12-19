@@ -44,12 +44,17 @@ enum class PipelineStatusChoice(val label: String) {
 }
 
 enum class PipelineSort(val label: String) {
-    RECENT("Recently updated"), NAME("Name"), STATUS("Status (problems first)");
+    RECENT("Recently updated"), CONCOURSE("Concourse order"), NAME("Name"), STATUS("Status (problems first)");
 
-    fun comparator(): Comparator<PipelineView> = when (this) {
-        RECENT -> compareByDescending<PipelineView, Instant?>(nullsFirst()) { it.summary.lastActivityAt }.thenBy { it.key.displayName.lowercase() }
-        NAME -> compareBy { it.key.displayName.lowercase() }
-        STATUS -> compareBy<PipelineView> { severity(it.summary.primary) }.thenBy { it.key.displayName.lowercase() }
+    /** Ties fall back to the server's order (as on the Concourse dashboard), then the name. */
+    fun comparator(): Comparator<PipelineView> {
+        val serverOrder = compareBy<PipelineView> { it.snapshot.position }.thenBy { it.key.displayName.lowercase() }
+        return when (this) {
+            RECENT -> compareByDescending<PipelineView, Instant?>(nullsFirst()) { it.summary.lastActivityAt }.then(serverOrder)
+            CONCOURSE -> serverOrder
+            NAME -> compareBy<PipelineView> { it.key.name.lowercase() }.then(serverOrder)
+            STATUS -> compareBy<PipelineView> { severity(it.summary.primary) }.then(serverOrder)
+        }
     }
 
     private fun severity(s: BuildStatus) = when (s) {

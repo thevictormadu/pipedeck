@@ -112,6 +112,8 @@ data class PipelineSnapshot(
     /** False when job/build metadata could not be fetched for every job. */
     val jobsComplete: Boolean,
     val observedAt: Instant,
+    /** Place in the server's own listing (team order, then the order of instances); lower first. */
+    val position: Int = Int.MAX_VALUE,
 )
 
 /** Derived, UI-oriented aggregate. Kept separate from raw server status. */

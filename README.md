@@ -8,7 +8,7 @@ WebStorm, PyCharm, GoLand, …).
 
 ## Features
 - **Pipelines** across the teams you choose: status, favourites, filters (status, team, group, instance variables) and
-  search. Sort by *Recently updated* to use the list as an inbox; paused pipelines are tagged and tinted blue.
+  search. Sort by *Recently updated* to use the list as an inbox, or by *Concourse order* to see pipelines as ordered on the Concourse dashboard; paused pipelines are tagged and tinted blue.
 - **Pipeline details:** jobs and build history, resources with their last check and pinned version, and *why is it
   stuck* (paused pipeline or job, failing or never-run input check, waiting for inputs).
 - **Notifications** for the pipelines you subscribe to (failures only, all changes, or off).

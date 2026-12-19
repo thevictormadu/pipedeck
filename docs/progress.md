@@ -124,3 +124,4 @@ Jobs as a simple graph (decision 113, replaces the bracket, in 1.2.0). 304 tests
 Cards layout for the Pipelines list (decision 114, in 1.2.0). 305 tests, verifyPlugin compatible on all 5 IDEs.
 Favourites load their job lists first; "loading jobs…" instead of "no jobs" (decision 115, in 1.2.0). 306 tests, verifyPlugin compatible on all 5 IDEs.
 Refresh buttons turn while refreshing (decision 116, in 1.2.0). 306 tests, verifyPlugin compatible on all 5 IDEs.
+Concourse order sort and tiebreak (decision 117, in 1.2.0). 307 tests, verifyPlugin compatible on all 5 IDEs.

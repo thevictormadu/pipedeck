@@ -1023,7 +1023,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
                 is CiResult.Success -> r.data
                 is CiResult.Partial -> r.data
                 is CiResult.Failure -> return@launch
-            }
+            }.let { s -> if (s.position != Int.MAX_VALUE) s else s.copy(position = view(key)?.snapshot?.position ?: s.position) }
             if (gen != generation.get()) return@launch
             update { st ->
                 st.copy(pipelines = st.pipelines.map { if (it.key.stableId == snap.key.stableId) PipelineView(snap, PipelineSummary.of(snap)) else it })

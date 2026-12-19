@@ -39,7 +39,7 @@ class RefreshCoordinatorTest {
         val running = BuildSummary(BuildKey(job, "70009", "5"), BuildStatus.RUNNING, t.plusSeconds(30), null, t.plusSeconds(40), revision = "abc")
         return PipelineSnapshot(key, paused = true, archived = false,
             jobs = listOf(JobSnapshot(job, listOf("ci"), running, failed), JobSnapshot(JobKey(key, "lint"), emptyList(), null, null)),
-            jobsComplete = false, observedAt = t.plusSeconds(40))
+            jobsComplete = false, observedAt = t.plusSeconds(40), position = 7)
     }
 
     @Test fun lastKnownRoundTripsAndIsScoped() {

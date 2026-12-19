@@ -167,6 +167,7 @@ class FlyListingTest {
         assertEquals("one jobs call per active pipeline", 4, r.sub("jobs").size)
         assertTrue(r.sub("jobs").any { it == listOf("-t", "ci-main", "jobs", "-p", """checkout-api/phase:"ci"""", "--json") })
         assertTrue(snaps.all { it.jobsComplete })
+        assertEquals("the listing's order is kept", snaps.indices.toList(), snaps.map { it.position })
         assertEquals(BuildStatus.RUNNING, PipelineSummary.of(snaps[0]).primary)
     }
 

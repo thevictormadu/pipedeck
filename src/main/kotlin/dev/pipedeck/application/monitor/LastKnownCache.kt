@@ -72,6 +72,7 @@ object LastKnownCodec {
         add("vars", JsonObject().apply { k.instanceVars.forEach { (n, v) -> add(n, JsonParser.parseString(v.json)) } })
         addProperty("paused", p.paused); addProperty("archived", p.archived)
         addProperty("complete", p.jobsComplete); addProperty("observedAt", p.observedAt.toEpochMilli())
+        if (p.position != Int.MAX_VALUE) addProperty("position", p.position)
         add("jobs", JsonArray().apply {
             p.jobs.forEach { j ->
                 add(JsonObject().apply {
@@ -105,6 +106,7 @@ object LastKnownCodec {
                 JobSnapshot(jk, j["groups"].asJsonArray.map { it.asString }, j.obj("latest")?.let { build(jk, it) }, j.obj("lastCompleted")?.let { build(jk, it) })
             },
             o["complete"].asBoolean, Instant.ofEpochMilli(o["observedAt"].asLong),
+            o["position"]?.asInt ?: Int.MAX_VALUE,
         )
     }
 

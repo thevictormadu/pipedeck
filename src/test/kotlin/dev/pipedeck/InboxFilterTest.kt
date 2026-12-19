@@ -102,6 +102,17 @@ class InboxFilterTest {
         assertEquals("bad", byStatus.first().key.name)
     }
 
+    @Test fun concourseOrderFollowsTheServerAndBreaksTies() {
+        fun v(phase: String, pos: Int) = snapshot(pipeline("ui", vars = mapOf("phase" to JsonScalar.Str(phase)))).copy(position = pos)
+            .let { PipelineView(it, PipelineSummary.of(it)) }
+        val views = listOf(v("prod", 3), v("ci", 0), v("et", 1), v("stable-it", 2))
+        val order = listOf("ci", "et", "stable-it", "prod")
+        fun names(s: PipelineSort) = views.sortedWith(s.comparator()).map { (it.key.instanceVars["phase"] as JsonScalar.Str).value }
+        assertEquals(order, names(PipelineSort.CONCOURSE))
+        assertEquals("instances of one pipeline keep the server's order, not alphabetical", order, names(PipelineSort.NAME))
+        assertEquals("equal activity falls back to the server's order", order, names(PipelineSort.RECENT))
+    }
+
     @Test fun instanceFacetsAreDerivedFromVariablesPresent() {
         fun v(vararg vars: Pair<String, JsonScalar>) = snapshot(pipeline("api", vars = mapOf(*vars))).let { PipelineView(it, PipelineSummary.of(it)) }
         val ci = v("phase" to JsonScalar.Str("ci"), "team" to JsonScalar.Str("x"))

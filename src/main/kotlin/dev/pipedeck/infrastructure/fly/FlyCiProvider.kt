@@ -93,7 +93,8 @@ class FlyCiProvider(
         val now = clock()
         val byPipeline = feed.values.groupBy { it.pipelineId }
         val server = FlyRefs.server(sc.target.url)
-        val snaps = pipelines.map { FlySnapshots.pipeline(server, it, byPipeline[it.id].orEmpty(), jobsCache[it.id]?.jobs, now) }
+        // `fly pipelines` lists in the team's order (fly order-pipelines / order-instanced-pipelines); keep it.
+        val snaps = pipelines.mapIndexed { i, p -> FlySnapshots.pipeline(server, p, byPipeline[p.id].orEmpty(), jobsCache[p.id]?.jobs, now).copy(position = i) }
         if (warnings.isEmpty()) CiResult.Success(snaps, now) else CiResult.Partial(snaps, warnings, now)
     }
 
@@ -107,7 +108,8 @@ class FlyCiProvider(
         }
         val now = clock()
         CiResult.Success(
-            FlySnapshots.pipeline(FlyRefs.server(sc.target.url), p, feed.values.filter { it.pipelineId == p.id }, jobsCache[p.id]?.jobs, now),
+            FlySnapshots.pipeline(FlyRefs.server(sc.target.url), p, feed.values.filter { it.pipelineId == p.id }, jobsCache[p.id]?.jobs, now)
+                .copy(position = pipelines.indexOf(p)),
             now,
         )
     }

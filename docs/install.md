@@ -34,7 +34,7 @@ Settings are stored per machine in `pipedeck.xml` (not synced). Favourites, subs
 (workspace file). A last-known snapshot cache lives in the IDE system directory under `pipedeck/`.
 
 ## 4. Use
-- **Pipelines tab:** filter by status, favourites, team (when several are loaded), group and instance variables; search; sort by *Recently updated* to use it as an inbox (unread rows are marked). Paused pipelines have a blue tag and background.
+- **Pipelines tab:** filter by status, favourites, team (when several are loaded), group and instance variables; search; sort by *Recently updated* to use it as an inbox (unread rows are marked), or by *Concourse order* (the order your team set in Concourse). Paused pipelines have a blue tag and background.
 - Open a pipeline for a **detail tab**: jobs and resources, build history (with commits if turned on), why a job is stuck, and the RUNTIME section for linked Kubernetes workloads. **Favourite** a pipeline (star); **subscribe** (bell) for notifications.
 - **View Logs** opens the exact build log in an editor tab: live while running, replayed when finished. Closing the tab stops only PipeDeck's local `fly watch`, never the build.
 - **Navigate › Concourse Pipeline or Job…** jumps to any pipeline or job by typing.

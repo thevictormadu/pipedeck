@@ -184,7 +184,7 @@ class FakeCiProvider(
                 else -> base
             }
         }
-        val snaps = list.map { snapshot(it, now, sc == DemoScenario.PARTIAL) }
+        val snaps = list.mapIndexed { i, p -> snapshot(p, now, sc == DemoScenario.PARTIAL).copy(position = i) }
         return if (sc == DemoScenario.PARTIAL) {
             CiResult.Partial(snaps, listOf("Job metadata for some pipelines could not be read (demo scenario)."), now)
         } else CiResult.Success(snaps, now)
