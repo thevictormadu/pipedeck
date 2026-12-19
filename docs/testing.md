@@ -396,6 +396,9 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 ## Parallel jobs bracket (decision 112)
 - `JobStagesTest`: stage order and brackets for build → two parallel test jobs → integration → promote; no `passed` links keep order and draw nothing; upstream jobs outside the pipeline and cycles are safe. `FlyListingTest`: `passed` parsed.
 
+## Environment pills (decision 118)
+- `PipelinePresentationTest`: `target: stable-it` becomes an ENVIRONMENT tag "STABLE-IT". `list-*.png` shows STAGING in amber.
+
 ## Concourse order (decision 117)
 - `InboxFilterTest.concourseOrderFollowsTheServerAndBreaksTies` (Concourse order; Name and Recently updated ties keep the server order). `FlyListingTest`: positions follow the listing. `RefreshCoordinatorTest`: position survives the last-known cache.
 

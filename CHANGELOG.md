@@ -7,6 +7,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 
 ## 1.2.0 (18 Dec 2026)
 ### New
+- **Environment pills:** non-production targets or environments (e.g. STABLE-IT, STAGING) get an amber pill in capitals, like the red PROD pill, instead of a faint grey one.
 - **Concourse order:** View Options › Sort By › Concourse order lists pipelines, and the instances of each pipeline, in the order your team set in Concourse (`fly order-pipelines` / `order-instanced-pipelines`), as on the Concourse dashboard (e.g. ci, et, stable-it, prod, then pull requests). The other sorts use that order for ties, and Name keeps instances of one pipeline in Concourse order instead of alphabetical.
 - **Refresh shows progress:** the Refresh buttons (tool window, pipeline header, pods and events tabs) turn while a refresh runs.
 - **Cards layout:** View Options › Layout › Cards shows pipelines as a grid of Concourse-style cards: a status bar, the name or instance vars, a mini graph of the jobs (stages as columns, parallel jobs stacked, running jobs striped, paused jobs blue) and a footer with status, time and the notify and favourite buttons. Groups, sorting and filters work as in the list; click a card to open it, right-click for the usual menu, or use the arrow keys, Enter and Space. The choice is remembered with the other view options. A pipeline whose job list has not been read yet says "loading jobs…" (not "no jobs"), and favourites have their job lists read first, so their cards fill in on the first refresh.

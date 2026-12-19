@@ -89,7 +89,7 @@ class PipelinePresentationTest {
         ))
         assertEquals(listOf("CI", "PRODUCTION", "PR #40", "shard: 2"), tags.map { it.text })
         assertEquals(listOf(TagKind.PHASE, TagKind.PRODUCTION, TagKind.PR, TagKind.NEUTRAL), tags.map { it.kind })
-        assertEquals(TagKind.NEUTRAL, PipelinePresentation.instanceTags(mapOf("env" to JsonScalar.Str("staging"))).single().kind)
+        assertEquals(dev.pipedeck.application.presentation.InstanceTag("target", "STABLE-IT", TagKind.ENVIRONMENT), PipelinePresentation.instanceTags(mapOf("target" to JsonScalar.Str("stable-it"))).single())
     }
 
     @Test

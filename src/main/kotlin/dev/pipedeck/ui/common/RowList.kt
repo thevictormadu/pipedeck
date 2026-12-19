@@ -106,6 +106,7 @@ fun tagTint(kind: TagKind): Color? = when (kind) {
     TagKind.PHASE -> JBColor(0x5B57D1, 0x9C98F5)
     TagKind.PR -> JBColor(0x1F7A99, 0x5BB4D2)
     TagKind.PRODUCTION -> RowColors.failure
+    TagKind.ENVIRONMENT -> JBColor(0x9A6700, 0xE0A63C)
     TagKind.NEUTRAL -> null
 }
 

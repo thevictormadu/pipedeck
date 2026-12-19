@@ -12,7 +12,7 @@ import java.time.Instant
 enum class RowGrouping(val label: String) { NONE("None"), PIPELINE("Pipeline"), STATUS("Status"), TEAM("Team") }
 
 /** How an instance-variable chip is styled. Meaning is always in the text; the kind only adds a tint. */
-enum class TagKind { PHASE, PRODUCTION, PR, NEUTRAL }
+enum class TagKind { PHASE, PRODUCTION, ENVIRONMENT, PR, NEUTRAL }
 
 data class InstanceTag(val key: String, val text: String, val kind: TagKind)
 
@@ -113,7 +113,7 @@ object PipelinePresentation {
             key in PR_KEYS -> InstanceTag(k, "PR #" + value.removePrefix("#"), TagKind.PR)
             key in BRANCH_KEYS -> InstanceTag(k, value, TagKind.NEUTRAL)
             key in ENV_KEYS && value.lowercase() in PROD_VALUES -> InstanceTag(k, value.uppercase(), TagKind.PRODUCTION)
-            key in ENV_KEYS -> InstanceTag(k, value, TagKind.NEUTRAL)
+            key in ENV_KEYS -> InstanceTag(k, value.uppercase(), TagKind.ENVIRONMENT)
             else -> InstanceTag(k, "$k: $value", TagKind.NEUTRAL)
         }
     }.sortedBy { it.kind.ordinal }
