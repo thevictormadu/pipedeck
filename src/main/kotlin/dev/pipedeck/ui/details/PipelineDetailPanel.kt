@@ -431,8 +431,8 @@ class PipelineDetailPanel(
             bold = status.isProblem,
             tags = listOfNotNull(Tag("paused", RowColors.paused).takeIf { j.paused }, Tag("prev. failed").takeIf { prevFailed },
                 lock?.let { n -> Tag(if (n.holds) "holds lock" else "locked by " + (n.holder?.let { dev.pipedeck.application.workload.EnvLocks.holderLabel(it).substringBefore(" · ") } ?: "other"), RowColors.warning.takeUnless { n.holds }) }),
-            // The card's tint says "succeeded"; other states keep their icon so colour is never the only cue.
-            badge = statusBadge(status).takeUnless { r.cell != null && status == BuildStatus.SUCCEEDED },
+            // Cards show the status by colour (plus bold for problems, stripes while running, and the tooltip).
+            badge = statusBadge(status).takeIf { r.cell == null },
             tint = if (j.paused) RowColors.pausedRow else null,
             tooltip = "<html><b>${StringUtil.escapeXmlEntities(j.key.name)}</b>: ${StringUtil.escapeXmlEntities(text)}" +
                 (latest?.let { "<br>${StatusUi.absolute(it.changedAt)}" } ?: "") + (lockText?.let { "<br>${StringUtil.escapeXmlEntities(it)}" } ?: "") +

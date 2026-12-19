@@ -399,4 +399,4 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 ## Jobs as a simple graph (decision 113)
 - `JobStagesTest`: cells (single/first/last, connector above, parallel names); unrelated root jobs stay separate while roots feeding one job share a card.
 - Smoke (`detail-actions-900.png`, `-320.png`): build card, a line, then unit-tests and integration-tests in one card; deploy (CD) on its own.
-- Manual: cwt-ui: build → (stubbed_nft_tests + stubbed_functional_tests in one card) → integration_tests → promote, joined by lines; CLOUDGRID jobs are three separate cards. Failed jobs are red cards with their icon, a running job is striped; succeeded cards have no icon. Arrow keys, type-to-search, right-click, Trigger and hover still work; check light and dark themes.
+- Manual: cwt-ui: build → (stubbed_nft_tests + stubbed_functional_tests in one card) → integration_tests → promote, joined by lines; CLOUDGRID jobs are three separate cards. No status icons on cards; failed jobs are red and bold, a running job is striped; hover names the status. Arrow keys, type-to-search, right-click, Trigger and hover still work; check light and dark themes.
