@@ -392,9 +392,9 @@ class FlyListingTest {
     @Test fun jobsCarryInputsAndPausedState() {
         val build = jobs().first { it.name == "build" }
         assertEquals(listOf(JobInput("source", "source", true)), build.inputs)
-        val paused = FlyJson.jobs("""[{"name":"deploy","paused":true,"inputs":[{"name":"app","resource":"app-source"}]}]""")!!.items.single()
+        val paused = FlyJson.jobs("""[{"name":"deploy","paused":true,"inputs":[{"name":"app","resource":"app-source","passed":["build","tests"]}]}]""")!!.items.single()
         assertTrue(paused.paused)
-        assertEquals(listOf(JobInput("app", "app-source", false)), paused.inputs)
+        assertEquals(listOf(JobInput("app", "app-source", false, listOf("build", "tests"))), paused.inputs)
     }
 
     @Test fun versionsOfAnyResourceTypePinByRefOrTheOnlyField() {

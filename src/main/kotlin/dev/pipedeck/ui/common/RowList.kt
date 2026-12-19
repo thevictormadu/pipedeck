@@ -32,6 +32,7 @@ object RowColors {
     val warning = JBColor(0xC27D04, 0xE0A030)
     val unread: Color get() = JBColor.namedColor("Component.focusColor", JBColor(0x3574F0, 0x548AF7))
     val guide: Color get() = JBColor.namedColor("PipeDeck.groupGuide", JBColor(0xC9CCD6, 0x4E5157))
+    val bracket: Color get() = JBColor.namedColor("PipeDeck.parallelBracket", JBColor(0xA9AEBC, 0x6E727A))
     val separator: Color get() = JBColor.namedColor("Borders.color", JBColor(0xEBECF0, 0x393B40))
     val hover: Color get() = JBUI.CurrentTheme.List.Hover.background(true)
     /** Concourse shows paused pipelines in blue. */
@@ -276,6 +277,7 @@ private class RowPanel : JPanel(BorderLayout()) {
     var separator = true
     var guide: GroupGuide? = null
     var separatorInset = 0
+    var bracket: Bracket? = null
 
     // A small preferred width keeps the list from growing wider than its viewport (which would push the
     // right-aligned time and star out of sight); content shrinks or truncates instead.
@@ -292,6 +294,16 @@ private class RowPanel : JPanel(BorderLayout()) {
             accent?.let { g.color = it; g.fillRect(guideX() - JBUI.scale(1), 0, JBUI.scale(3), bottom) }
         } else {
             accent?.let { g.color = it; g.fillRect(0, 0, JBUI.scale(3), height) }
+        }
+        bracket?.let { b ->
+            // A thin "[" joining rows that run in parallel: from the first row's middle to the last row's.
+            val x = JBUI.scale(6)
+            val mid = height / 2
+            val top = if (b == Bracket.FIRST) mid else 0
+            val bottom = if (b == Bracket.LAST) mid + 1 else height
+            g.color = RowColors.bracket
+            g.fillRect(x, top, JBUI.scale(1), bottom - top)
+            g.fillRect(x, mid, JBUI.scale(4), JBUI.scale(1))
         }
         if (separator) {
             val x = if (guide == GroupGuide.MIDDLE) JBUI.scale(12) + separatorInset else JBUI.scale(12)
@@ -451,6 +463,7 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
         panel.border = javax.swing.BorderFactory.createEmptyBorder(v, JBUI.scale(12) + c.indent, v, JBUI.scale(6))
         panel.accent = c.accent
         panel.guide = c.guide
+        panel.bracket = c.bracket
         panel.separatorInset = c.indent
         panel.separator = !selected
         panel.background = when {
@@ -502,7 +515,11 @@ data class RowContent(
     val guide: GroupGuide? = null,
     /** Inline icon buttons at the row's right edge, spanning both lines (always visible). */
     val actions: List<RowAction> = emptyList(),
+    /** Position in a run of rows joined by a left bracket, e.g. jobs that run in parallel. */
+    val bracket: Bracket? = null,
 )
+
+enum class Bracket { FIRST, MIDDLE, LAST }
 
 data class RowAction(val id: String, val icon: Icon, val tooltip: String)
 

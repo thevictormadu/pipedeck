@@ -392,3 +392,8 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 ## Browse for executables (decision 111)
 - `NavigationSmokeTest`: the Fly, kubectl and AI fields each carry a browse extension.
 - Manual: Settings › PipeDeck › Concourse, click the folder icon in Fly executable: the file chooser opens in /opt/homebrew/bin (or the folder of the typed path); choosing a file fills the field. Same on Kubernetes and AI Summary.
+
+## Parallel jobs bracket (decision 112)
+- `JobStagesTest`: stage order and brackets for build → two parallel test jobs → integration → promote; no `passed` links keep order and draw nothing; upstream jobs outside the pipeline and cycles are safe. `FlyListingTest`: `passed` parsed.
+- Smoke (`detail-actions-900.png`): payment-service unit-tests and integration-tests (both after build) are bracketed.
+- Manual: open a pipeline whose tests fan out after build (e.g. cwt-ui): the stubbed test jobs are next to each other with a bracket; hover shows "Runs in parallel with … · after build".

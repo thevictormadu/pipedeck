@@ -91,7 +91,7 @@ object FlyJson {
             inputs = o.get("inputs")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { e ->
                 val io = e.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
                 val name = io.str("name") ?: return@mapNotNull null
-                dev.pipedeck.domain.model.JobInput(name, io.str("resource") ?: name, io.bool("trigger"))
+                dev.pipedeck.domain.model.JobInput(name, io.str("resource") ?: name, io.bool("trigger"), strings(io.get("passed")))
             }.orEmpty(),
         )
     }

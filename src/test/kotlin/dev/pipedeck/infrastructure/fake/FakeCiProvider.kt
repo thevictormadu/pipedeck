@@ -244,7 +244,9 @@ class FakeCiProvider(
     }
 
     private fun inputsOf(p: FakePipeline, j: FakeJob) =
-        p.resources.keys.filter { it == "source" || j.key.name == "integration-tests" }.map { JobInput(it, it, true) }
+        p.resources.keys.filter { it == "source" || j.key.name == "integration-tests" }.map {
+            JobInput(it, it, true, if (it == "source" && p.key.name == "payment-service") FAKE_PASSED[j.key.name].orEmpty() else emptyList())
+        }
 
     override suspend fun resources(pipeline: PipelineKey): CiResult<List<ResourceSnapshot>> {
         gate()?.let { return it }
@@ -422,6 +424,8 @@ class FakeCiProvider(
     }
 
     companion object {
+        /** payment-service: unit and integration tests both follow build, deploy follows both. */
+        private val FAKE_PASSED = mapOf("unit-tests" to listOf("build"), "integration-tests" to listOf("build"), "deploy" to listOf("unit-tests", "integration-tests"))
         const val SERVER = "demo-server-1"
         const val TEAM = "demo-team"
         val DEFAULT_SUBSCRIPTIONS = listOf("payment-service", "notification-service")

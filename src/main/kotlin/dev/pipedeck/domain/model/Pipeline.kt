@@ -62,8 +62,11 @@ data class JobSnapshot(
     val inputs: List<JobInput> = emptyList(),
 )
 
-/** A job input: [name] as the job calls it, the pipeline [resource] it reads, and whether new versions trigger builds. */
-data class JobInput(val name: String, val resource: String, val trigger: Boolean)
+/**
+ * A job input: [name] as the job calls it, the pipeline [resource] it reads, whether new versions trigger builds,
+ * and the upstream jobs a version must have [passed] first (the pipeline's dependency graph).
+ */
+data class JobInput(val name: String, val resource: String, val trigger: Boolean, val passed: List<String> = emptyList())
 
 /**
  * A pipeline resource as Concourse reports it: never its source/config. [check] is the latest check build

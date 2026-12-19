@@ -90,7 +90,12 @@ class PipelineDetailPanel(
     }
 
     // jobs
-    private data class JobRow(val job: JobSnapshot?, val group: String, val header: String? = null) {
+    private data class JobRow(
+        val job: JobSnapshot?, val group: String, val header: String? = null,
+        val bracket: dev.pipedeck.ui.common.Bracket? = null,
+        /** Same-stage jobs next to this one (they run in parallel) and the jobs this one follows. */
+        val parallel: List<String> = emptyList(), val after: List<String> = emptyList(),
+    ) {
         val id: String get() = header?.let { "h:$group" } ?: "$group|${job!!.key.name}"
     }
     private val jobsList = RowList(CollectionListModel<JobRow>(), ::describeJob, { it.job?.key?.name ?: "" }, { r -> r.job?.let { userSelectJob(it) } }, ::jobMenu,
@@ -350,11 +355,20 @@ class PipelineDetailPanel(
             names.forEach { groups.getOrPut(it) { mutableListOf() } += j }
         }
         val ordered = groups.entries.sortedBy { if (it.key == UNGROUPED) 1 else 0 }
+        val stages = dev.pipedeck.domain.model.JobStages(view.snapshot.jobs)
         val rows = ArrayList<JobRow>()
-        for ((g, jobs) in ordered) {
+        for ((g, unordered) in ordered) {
             val label = if (g == UNGROUPED && ordered.size == 1) "Jobs" else g
-            rows += JobRow(null, g, "$label (${jobs.size})")
-            jobs.forEach { rows += JobRow(it, g) }
+            rows += JobRow(null, g, "$label (${unordered.size})")
+            val jobs = stages.order(unordered) { it.key.name }
+            val marks = stages.marks(jobs) { it.key.name }
+            jobs.forEachIndexed { i, j ->
+                val name = j.key.name
+                val parallel = if (marks[i] == null) emptyList()
+                    else jobs.filter { it.key.name != name && stages.depth(it.key.name) == stages.depth(name) }.map { it.key.name }
+                rows += JobRow(j, g, bracket = marks[i]?.let { dev.pipedeck.ui.common.Bracket.valueOf(it.name) },
+                    parallel = parallel, after = stages.after(name))
+            }
         }
         syncing = true
         jobsList.replace(rows) { it.id }
@@ -412,9 +426,14 @@ class PipelineDetailPanel(
         }
         val lock = latest?.let { service.lockNote(it) }
         val lockText = lock?.let { dev.pipedeck.application.workload.EnvLocks.noteText(it.environment, it.lock, it.holder, it.holds, now) }
+        val stageText = listOfNotNull(
+            r.parallel.takeIf { it.isNotEmpty() }?.let { "Runs in parallel with ${it.joinToString(", ")}" },
+            r.after.takeIf { it.isNotEmpty() }?.let { "after ${it.joinToString(", ")}" },
+        ).joinToString(" · ").ifEmpty { null }?.replaceFirstChar { it.uppercase() }
         return RowContent(
             title = j.key.name,
-            accessibleName = "${j.key.name}, ${if (j.paused) "paused, " else ""}$text, ${latest?.let { StatusUi.relative(it.changedAt, now) } ?: ""}" + (lockText?.let { ", $it" } ?: ""),
+            accessibleName = "${j.key.name}, ${if (j.paused) "paused, " else ""}$text, ${latest?.let { StatusUi.relative(it.changedAt, now) } ?: ""}" +
+                (lockText?.let { ", $it" } ?: "") + (stageText?.let { ", $it" } ?: ""),
             bold = status.isProblem,
             tags = listOfNotNull(Tag("paused", RowColors.paused).takeIf { j.paused }, Tag("prev. failed").takeIf { prevFailed },
                 lock?.let { n -> Tag(if (n.holds) "holds lock" else "locked by " + (n.holder?.let { dev.pipedeck.application.workload.EnvLocks.holderLabel(it).substringBefore(" · ") } ?: "other"), RowColors.warning.takeUnless { n.holds }) }),
@@ -422,7 +441,9 @@ class PipelineDetailPanel(
             accent = if (status.isProblem) RowColors.failure else null,
             tint = if (j.paused) RowColors.pausedRow else null,
             tooltip = "<html><b>${StringUtil.escapeXmlEntities(j.key.name)}</b>: ${StringUtil.escapeXmlEntities(text)}" +
-                (latest?.let { "<br>${StatusUi.absolute(it.changedAt)}" } ?: "") + (lockText?.let { "<br>${StringUtil.escapeXmlEntities(it)}" } ?: "") + "</html>",
+                (latest?.let { "<br>${StatusUi.absolute(it.changedAt)}" } ?: "") + (lockText?.let { "<br>${StringUtil.escapeXmlEntities(it)}" } ?: "") +
+                (stageText?.let { "<br>${StringUtil.escapeXmlEntities(it)}" } ?: "") + "</html>",
+            bracket = r.bracket,
             trailingText = trailing,
             actions = listOfNotNull(
                 RowAction(ACTION_TRIGGER, AllIcons.Actions.Execute, "Trigger a new build of ${j.key.name}")
