@@ -33,6 +33,13 @@ class JobStagesTest {
         assertEquals(listOf("stubbed_nft_tests", "stubbed_functional_tests"), s.after("integration_tests"))
     }
 
+    @Test fun columnsGroupJobsByStageForTheCardGraph() {
+        assertEquals(listOf(
+            listOf("build"), listOf("stubbed_nft_tests", "stubbed_functional_tests"), listOf("integration_tests"), listOf("promote"),
+        ), JobStages(jobs).columns())
+        assertEquals(listOf(listOf("b", "a")), JobStages(listOf(job("b"), job("a"))).columns())
+    }
+
     @Test fun withoutPassedLinksNothingChanges() {
         val plain = listOf(job("b"), job("a"))
         val s = JobStages(plain)

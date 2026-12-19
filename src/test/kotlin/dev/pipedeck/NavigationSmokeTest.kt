@@ -87,6 +87,21 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         } finally {
             com.intellij.openapi.util.Disposer.dispose(list)
         }
+        // View Options › Layout › Cards is remembered with the view and shows the card grid instead of the list.
+        val projectState = dev.pipedeck.application.settings.ProjectSettings.getInstance(project).state
+        val savedView = projectState.pipelinesView
+        projectState.pipelinesView = (savedView + ("layout" to "CARDS")).toMutableMap()
+        val grid = dev.pipedeck.ui.pipelines.PipelinesPanel(project)
+        try {
+            com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+            val cards = com.intellij.util.ui.UIUtil.findComponentOfType(grid.component, dev.pipedeck.ui.pipelines.PipelineCards::class.java)!!
+            for (w in listOf(320, 900)) paint(grid.component, w, "cards")
+            assertTrue("the card grid is shown", cards.parent.parent.isVisible)
+            assertTrue("cards are laid out", cards.preferredSize.height > 200)
+        } finally {
+            com.intellij.openapi.util.Disposer.dispose(grid)
+            projectState.pipelinesView = savedView
+        }
         val settings = dev.pipedeck.application.settings.AppSettings.getInstance().state
         val configurable = dev.pipedeck.ui.settings.PipeDeckConfigurable()
         try {

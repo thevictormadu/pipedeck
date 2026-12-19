@@ -396,6 +396,9 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 ## Parallel jobs bracket (decision 112)
 - `JobStagesTest`: stage order and brackets for build → two parallel test jobs → integration → promote; no `passed` links keep order and draw nothing; upstream jobs outside the pipeline and cycles are safe. `FlyListingTest`: `passed` parsed.
 
+## Cards layout (decision 114)
+- `JobStagesTest.columnsGroupJobsByStageForTheCardGraph`. `NavigationSmokeTest.testDetailPanelLoadsBuilds` paints the Cards layout at 320 and 900 px (`cards-*.png`) and checks it is shown and laid out; `testPipelinesViewSurvivesRestart` covers the persisted view.
+
 ## Jobs as a simple graph (decision 113)
 - `JobStagesTest`: cells (single/first/last, connector above, parallel names); unrelated root jobs stay separate while roots feeding one job share a card.
 - Smoke (`detail-actions-900.png`, `-320.png`): build card, a line, then unit-tests and integration-tests in one card; deploy (CD) on its own.

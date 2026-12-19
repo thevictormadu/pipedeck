@@ -166,11 +166,12 @@ private fun matchesText(query: String, haystack: List<String>): Boolean {
  * Unknown or stale values read back as defaults; instance-variable choices stay as tokens until their facets load.
  */
 object PipelineViewStore {
-    data class Saved(val filter: PipelineFilter, val grouping: String?, val varTokens: Map<String, String>)
+    data class Saved(val filter: PipelineFilter, val grouping: String?, val varTokens: Map<String, String>, val layout: String? = null)
 
-    fun write(f: PipelineFilter, grouping: String, varTokens: Map<String, String> = emptyMap()): Map<String, String> = buildMap {
+    fun write(f: PipelineFilter, grouping: String, varTokens: Map<String, String> = emptyMap(), layout: String? = null): Map<String, String> = buildMap {
         put("sort", f.sort.name)
         put("grouping", grouping)
+        layout?.let { put("layout", it) }
         put("scope", f.scope.name)
         put("range", f.range.name)
         f.statuses.firstOrNull()?.let { put("status", it.name) }
@@ -191,7 +192,7 @@ object PipelineViewStore {
             branch = m["branch"]?.ifBlank { null }?.takeIf { scope == PipelineScope.PROJECT },
         )
         val vars = m.filterKeys { it.startsWith("var.") && it.length > 4 }.mapKeys { it.key.removePrefix("var.") }
-        return Saved(f, m["grouping"], vars)
+        return Saved(f, m["grouping"], vars, m["layout"])
     }
 
     fun token(c: VarChoice): String = when (c) {

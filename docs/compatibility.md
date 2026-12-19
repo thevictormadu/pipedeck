@@ -16,7 +16,7 @@
 All **Compatible**, same counts as during 1.1.x development (no new experimental usages): `IC-251.23774.435` (2 deprecated, 2 experimental), `IC-252.23892.409` (2), `IU-253.28294.334` (2), `RD-262.10315.191` (4, 1 scheduled for removal), `IU-263.9005.84` (5, 1 scheduled for removal); 1 override-only usage on each. `pipedeck-1.2.0.zip` SHA-256 `bf463f52bd2b63744110cbbef4c6ec1ce5f45e0d4af3c6d9efac4bdf5b7337c5`.
 
 ## Plugin verifier, 1.1.0 (18 Dec 2026, prepared, not published)
-All **Compatible**, same counts as 1.0.1 (no new deprecated, experimental or internal usages): `IC-251.23774.435` (2 deprecated, 2 experimental), `IC-252.23892.409` (2), `IU-253.28294.334` (2), `RD-262.10315.191` (4), `IU-263.8311.190` (5). `pipedeck-1.1.0.zip` SHA-256 `8ab8a7bdb3b4a29861eb4c246247ac58a31e0ca70d75ad7da78136d716f16ee2`.
+All **Compatible**, same counts as 1.0.1 (no new deprecated, experimental or internal usages): `IC-251.23774.435` (2 deprecated, 2 experimental), `IC-252.23892.409` (2), `IU-253.28294.334` (2), `RD-262.10315.191` (4), `IU-263.8311.190` (5). `pipedeck-1.1.0.zip` SHA-256 `bd64bef402396a4fc05c0aa7a6ee5d7e283c8e5d8cdb7e1b164de8e24748d01a`.
 
 ## Plugin verifier, 1.0.1 (17 Dec 2026)
 All **Compatible** with only the 263 `com.intellij.dvcs.repo` ignore: `IC-251.23774.435` (2 deprecated, 2 experimental), `IC-252.23892.409` (2), `IU-253.28294.334` (2), `RD-262.10315.191` (4), `IU-263.8311.190` (5). The reworked Terminal packages are no longer referenced (decision 81); 1.0.0 was flagged "Package not found (2)" by the Marketplace on IU-251.29188.72 and IU-252.28539.187.

@@ -25,6 +25,10 @@ class JobStages(jobs: List<JobSnapshot>) {
         return d
     }
 
+    /** Job names by stage (the Concourse graph's columns), each in pipeline order; one column when stages are unknown. */
+    fun columns(): List<List<String>> =
+        names.groupBy { depth(it) }.toSortedMap().values.toList()
+
     /** Upstream jobs of [job] that exist in this pipeline. */
     fun after(job: String): List<String> = upstream[job].orEmpty().filter { it in names }
 

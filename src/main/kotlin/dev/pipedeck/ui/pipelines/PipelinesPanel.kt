@@ -61,6 +61,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
     }
 
     private var grouping = RowGrouping.PIPELINE
+    /** View Options › Layout: Concourse-style cards instead of rows (decision 114). */
+    private var cardsLayout = false
     private val projectSettings = dev.pipedeck.application.settings.ProjectSettings.getInstance(project)
     /** Saved instance-variable choices waiting for their facets to load (restored, or dropped if no longer offered). */
     private var pendingVarTokens: Map<String, String> = emptyMap()
@@ -68,7 +70,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
 
     /** Remembers sort, grouping and filter chips for the next start; search text is not kept. */
     private fun saveView() {
-        val next = PipelineViewStore.write(filter, grouping.name, pendingVarTokens)
+        val next = PipelineViewStore.write(filter, grouping.name, pendingVarTokens, if (cardsLayout) LAYOUT_CARDS else null)
         if (next == savedView) return
         savedView = next
         projectSettings.state.pipelinesView = next.toMutableMap()
@@ -94,12 +96,16 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private var knownProblems: Set<String>? = null
     private var facets: List<VarFacet> = emptyList()
     private val facetChips = mutableListOf<FilterChip<VarChoice>>()
-    private val ticker = javax.swing.Timer(5_000) { if (list.isShowing) list.repaint() }
+    private val ticker = javax.swing.Timer(5_000) { if (list.isShowing) list.repaint(); if (cards.isShowing) cards.repaint() }
 
     private val list = RowList(
         CollectionListModel<Row>(), ::describe, { it.view?.key?.displayName ?: it.missingId ?: "" },
         { open(it) }, ::menu, { toggleBell(it) },
     )
+    private val cards = PipelineCards<Row>(::card, { open(it) }, ::menu, { togglePin(it) }, { toggleBell(it) }, { toggleGroup(it) })
+    private val listScroll = JBScrollPane(list)
+    private val cardsScroll = JBScrollPane(cards).apply { border = JBUI.Borders.empty() }
+    private val center = JPanel(java.awt.CardLayout()).apply { add(listScroll, "list"); add(cardsScroll, "cards") }
     private val count = JBLabel().apply { foreground = com.intellij.util.ui.UIUtil.getContextHelpForeground() }
     private val search = DebouncedSearchField("Search pipelines and jobs") { filter = filter.copy(search = it.trim()); refresh() }
     private val scopeChip = FilterChip("All", PipelineScope.values().toList(), { it.label }, PipelineScope.ALL, {
@@ -174,7 +180,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             add(searchRow); add(javax.swing.Box.createVerticalStrut(JBUI.scale(6))); add(chipRow); add(commitHolder); add(discoveryHolder)
         }
         component.add(top, BorderLayout.NORTH)
-        component.add(JBScrollPane(list), BorderLayout.CENTER)
+        component.add(center, BorderLayout.CENTER)
         service.addListener(this) { refresh() }
         refresh()
         ticker.start()
@@ -202,6 +208,17 @@ class PipelinesPanel(private val project: Project) : Disposable {
         RowGrouping.values().forEach { g ->
             add(toggle(g.label, "Group by ${g.label.lowercase()}", { grouping == g }) { if (it) { grouping = g; refresh() } })
         }
+        add(com.intellij.openapi.actionSystem.Separator.create("Layout"))
+        add(toggle("List", "Pipelines as rows", { !cardsLayout }) { if (it) setCards(false) })
+        add(toggle("Cards", "Pipelines as Concourse-style cards with their job graph", { cardsLayout }) { if (it) setCards(true) })
+    }
+
+    private fun setCards(on: Boolean) {
+        if (cardsLayout == on) return
+        val focused = list.hasFocus() || cards.hasFocus()
+        cardsLayout = on
+        refresh()
+        if (focused) (if (on) cards else list).requestFocusInWindow()
     }
 
     /**
@@ -256,6 +273,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private fun restoreView(saved: PipelineViewStore.Saved) {
         filter = saved.filter
         grouping = RowGrouping.values().firstOrNull { it.name == saved.grouping } ?: RowGrouping.PIPELINE
+        cardsLayout = saved.layout == LAYOUT_CARDS
         pendingVarTokens = saved.varTokens
         scopeChip.set(filter.scope); branchChip.set(filter.branch); statusChip.set(filter.statuses.firstOrNull())
         teamChip.set(filter.team); rangeChip.set(filter.range)
@@ -485,6 +503,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         shown = rows.filterNot { it.isHeader || it.related != null }
         val hidden = rows.filter { it.isHeader && it.groupKey in collapsed && it.groupKey != RELATED_GROUP }.sumOf { it.count }
         list.replace(rows) { it.id }
+        updateCards(rows)
 
         val matching = shown.size + hidden
         count.text = (if (matching == state.pipelines.size) "$matching" else "$matching of ${state.pipelines.size}") +
@@ -713,7 +732,77 @@ class PipelinesPanel(private val project: Project) : Disposable {
         search.dispose()
     }
 
+    /** The rows as card sections: each header starts one; collapsed groups keep their title only. */
+    private fun updateCards(rows: List<Row>) {
+        val useCards = cardsLayout && shown.isNotEmpty()
+        (center.layout as java.awt.CardLayout).show(center, if (useCards) "cards" else "list")
+        if (!cardsLayout) return
+        val sections = ArrayList<PipelineCards.Section<Row>>()
+        var head: Row? = null
+        var items = ArrayList<Row>()
+        fun flush() {
+            val h = head
+            if (h == null && items.isEmpty()) return
+            sections += if (h == null) PipelineCards.Section("top", null, items)
+            else if (h.groupKey == null) PipelineCards.Section(h.id, h.header, items)
+            else PipelineCards.Section(
+                h.groupKey, h.header, items,
+                detail = buildList { add("${h.count}"); if (h.running > 0) add("${h.running} running") }.joinToString(" · "),
+                alert = if (h.failing > 0) "${h.failing} failing" else null,
+                collapsed = h.groupKey in collapsed,
+            )
+            items = ArrayList()
+        }
+        for (r in rows) if (r.isHeader) { flush(); head = r } else items += r
+        flush()
+        cards.set(sections) { it.id }
+    }
+
+    private fun card(r: Row): PipelineCards.Card {
+        val v = r.view ?: return PipelineCards.Card(
+            r.missingId!!.split('|').drop(3).joinToString(" "), listOf("No longer visible to you"), RowColors.neutral, emptyList(),
+            AllIcons.General.Warning, "unavailable", RowColors.warning, starred = true, subscribed = false, unread = false,
+            tooltip = "This favourite is no longer visible to you. It is kept, not remapped.", accessibleName = "Favourite no longer available",
+        )
+        val row = describe(r)
+        val s = v.summary
+        val stages = dev.pipedeck.domain.model.JobStages(v.snapshot.jobs)
+        val byName = v.snapshot.jobs.associateBy { it.key.name }
+        val columns = stages.columns().map { col ->
+            col.mapNotNull { byName[it] }.map { j ->
+                val st = j.latest?.takeIf { it.status.isActive }?.status ?: j.lastCompleted?.status
+                PipelineCards.Cell(
+                    when {
+                        j.paused -> RowColors.paused
+                        st == null -> com.intellij.ui.ColorUtil.mix(com.intellij.util.ui.UIUtil.getListBackground(), RowColors.neutral, 0.45)
+                        else -> statusTint(st)
+                    },
+                    striped = st == BuildStatus.RUNNING,
+                )
+            }
+        }
+        val vars = v.key.instanceVars.map { (k, x) -> "$k:" + ((x as? dev.pipedeck.domain.model.JsonScalar.Str)?.value ?: x.json) }
+        val showTitle = !(r.inGroup && vars.isNotEmpty())
+        val now = Instant.now()
+        val time = s.lastActivityAt?.let { StatusUi.relative(it, now) }
+        val (icon, text, color) = when {
+            s.paused -> Triple(AllIcons.Actions.Pause, "paused", RowColors.paused)
+            r.related != null -> Triple(StatusUi.icon(r.related.build.status), "${r.related.build.key.title} · ${r.related.build.status.label.lowercase()}", null)
+            else -> Triple(StatusUi.icon(s.primary), listOfNotNull(s.primary.label.lowercase().takeIf { s.primary != BuildStatus.UNKNOWN } ?: "no status", time).joinToString(" · "),
+                if (s.primary.isProblem) RowColors.failure else null)
+        }
+        return PipelineCards.Card(
+            title = if (showTitle) v.key.name else null,
+            lines = (if (multiTeam && !r.inGroup) listOf(v.key.team) else emptyList()) + vars,
+            bar = if (s.paused) RowColors.paused else statusTint(s.primary),
+            columns = columns, footerIcon = icon, footerText = text, footerColor = color,
+            starred = service.isFavourite(v.key), subscribed = service.isSubscribed(v.key), unread = row.unread,
+            tooltip = row.tooltip, accessibleName = row.accessibleName,
+        )
+    }
+
     private companion object {
+        const val LAYOUT_CARDS = "CARDS"
         const val RELATED_GROUP = "related-to-push"
     }
 }
