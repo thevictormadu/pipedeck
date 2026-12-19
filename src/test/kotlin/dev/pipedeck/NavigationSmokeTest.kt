@@ -105,6 +105,10 @@ class NavigationSmokeTest : BasePlatformTestCase() {
                         assertTrue("${tabs.getTitleAt(i)}: '${javax.swing.text.html.HTMLDocument::class.java.cast(it.document).let { d -> d.getText(0, minOf(80, d.length)) }}' ends at ${r.x + r.width}; tab ${tabs.selectedComponent.width}, viewport ${javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JViewport::class.java, it)?.width}", r.x + r.width <= 800)
                     }
             }
+            // Fly, kubectl and AI tool paths each have a browse button that opens the file chooser.
+            val browse = com.intellij.util.ui.UIUtil.uiTraverser(c).filter(com.intellij.ui.components.fields.ExtendableTextField::class.java)
+                .map { f -> f.extensions.firstOrNull()?.tooltip }.filterNotNull().toList()
+            assertEquals(listOf("Choose Fly executable…", "Choose kubectl executable…", "Choose AI command-line tool…"), browse)
             // Settings lays the page out at its preferred width, so long wrapping texts (e.g. "codex was not found on PATH…") must not widen it.
             com.intellij.util.ui.UIUtil.uiTraverser(c).filter(javax.swing.JEditorPane::class.java)
                 .forEach { it.text = "A long status message that should wrap. ".repeat(12) }

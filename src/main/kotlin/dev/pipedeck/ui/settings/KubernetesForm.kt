@@ -6,7 +6,6 @@ import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.CollectionComboBoxModel
 import com.intellij.ui.components.JBCheckBox
-import com.intellij.ui.components.JBTextField
 import com.intellij.ui.dsl.builder.*
 import dev.pipedeck.application.settings.AppSettings
 import dev.pipedeck.infrastructure.cli.Executables
@@ -21,7 +20,7 @@ import kotlinx.coroutines.runBlocking
  */
 internal class KubernetesForm(private val s: AppSettings.State) {
     private val enabled = JBCheckBox("Show Kubernetes runtime status for linked pipelines")
-    private val pathField = JBTextField()
+    private val pathField = ExecutableField.create("kubectl executable") { (Executables.resolve("kubectl", null) as? Executables.Resolution.Found)?.path?.toString() }
     private val contextModel = CollectionComboBoxModel<String>()
     private val contextBox = dev.pipedeck.ui.common.SearchableComboBox(contextModel, "Kubernetes Context").apply { isEditable = true }
     private val namespaces = dev.pipedeck.ui.common.PillInput("Type a namespace and press Enter", ::namespaceProblem)

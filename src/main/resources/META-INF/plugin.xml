@@ -33,6 +33,7 @@
           <li>Pull request links: PR pipelines show their PR title and open the PR; "My branch" finds PR pipelines.</li>
           <li>Build logs: colours as in the Concourse web UI, Show Timestamps, Log Outline (steps, first errors), and the full log kept on disk beyond the line limit.</li>
           <li>Paste a token to sign in when the browser cannot hand the session back to Fly (e.g. browser on another machine).</li>
+          <li>Browse buttons for the Fly, kubectl and AI tool paths in settings.</li>
           <li>Fewer balloons: later results of a pipeline update its open balloon instead of adding new ones.</li>
           <li>Consistent loading and error messages with Try Again; one build status everywhere; fresher job details while builds run.</li>
           <li>Less repetition: a paused pipeline is stated once, the summary no longer repeats the status, runtime details name only the Deployment.</li>

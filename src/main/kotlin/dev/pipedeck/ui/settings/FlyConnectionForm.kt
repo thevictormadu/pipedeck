@@ -23,7 +23,7 @@ import java.time.format.DateTimeFormatter
  * "Test Connection". Targets come from `fly targets` (local); nothing here logs in or edits ~/.flyrc.
  */
 internal class FlyConnectionForm(private val s: AppSettings.State) {
-    private val pathField = JBTextField()
+    private val pathField = ExecutableField.create("Fly executable") { (FlyExecutable.resolve(null) as? FlyExecutable.Resolution.Found)?.path?.toString() }
     private val targetModel = CollectionComboBoxModel<String>()
     private val targetBox = ComboBox(targetModel)
     private val teamField = JBTextField()
@@ -53,8 +53,9 @@ internal class FlyConnectionForm(private val s: AppSettings.State) {
             row {
                 comment(
                     maxLineLength = MAX_LINE_LENGTH_WORD_WRAP,
-                    comment = "PipeDeck runs read-only fly commands against the target you choose. It never logs in, syncs or reads " +
-                        "tokens. If your session expires, run <code>fly -t TARGET login</code> in a terminal.",
+                    comment = "PipeDeck runs read-only fly commands against the target you choose and never syncs. When your session " +
+                        "expires, sign in from the PipeDeck tool window (Fly opens your browser, or paste the token the page shows) " +
+                        "or run <code>fly -t TARGET login</code> in a terminal. Fly saves the session; PipeDeck keeps no token.",
                 )
             }
         }

@@ -388,3 +388,7 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 
 ## Paste Token in the banner (decision 110)
 - Manual: `fly -t T logout`, then Show last known status: the banner shows Log In with Browser… and Paste Token…. Paste Token… starts the sign-in and opens the dialog by itself. To get a token, log out of the Concourse web UI first (or use a private window) – after `fly logout` the browser still holds the revoked token – then open `<concourse>/login?fly_port=1`, sign in and copy the token.
+
+## Browse for executables (decision 111)
+- `NavigationSmokeTest`: the Fly, kubectl and AI fields each carry a browse extension.
+- Manual: Settings › PipeDeck › Concourse, click the folder icon in Fly executable: the file chooser opens in /opt/homebrew/bin (or the folder of the typed path); choosing a file fills the field. Same on Kubernetes and AI Summary.

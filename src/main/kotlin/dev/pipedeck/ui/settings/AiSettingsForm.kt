@@ -31,7 +31,10 @@ import java.time.Duration
 internal class AiSettingsForm(private val s: AppSettings.State) {
     private val enabled = JBCheckBox("Offer \"Summarise with AI\" for failed builds, build and pod logs, and events")
     private val preset = ComboBox(AiPreset.entries.toTypedArray())
-    private val pathField = JBTextField()
+    private val pathField = ExecutableField.create("AI command-line tool") {
+        (preset.selectedItem as AiPreset).executable.takeIf { it.isNotBlank() }
+            ?.let { (Executables.resolve(it, null) as? Executables.Resolution.Found)?.path?.toString() }
+    }
     private val modelField = JBTextField().apply { emptyText.text = "CLI default" }
     private val argsField = JBTextField().apply { emptyText.text = "--model {model}" }
     private lateinit var detected: javax.swing.JEditorPane
