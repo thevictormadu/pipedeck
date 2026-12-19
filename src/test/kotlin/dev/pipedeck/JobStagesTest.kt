@@ -1,7 +1,8 @@
 package dev.pipedeck
 
 import dev.pipedeck.domain.model.*
-import dev.pipedeck.domain.model.JobStages.Mark
+import dev.pipedeck.domain.model.JobStages.Cell
+import dev.pipedeck.domain.model.JobStages.Pos
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -22,7 +23,13 @@ class JobStagesTest {
         val s = JobStages(jobs)
         val ordered = s.order(jobs) { it.key.name }
         assertEquals(listOf("build", "stubbed_nft_tests", "stubbed_functional_tests", "integration_tests", "promote"), ordered.map { it.key.name })
-        assertEquals(listOf(null, Mark.FIRST, Mark.LAST, null, null), s.marks(ordered) { it.key.name })
+        assertEquals(listOf(
+            Cell(Pos.SINGLE, false, emptyList()),
+            Cell(Pos.FIRST, true, listOf("stubbed_functional_tests")),
+            Cell(Pos.LAST, false, listOf("stubbed_nft_tests")),
+            Cell(Pos.SINGLE, true, emptyList()),
+            Cell(Pos.SINGLE, true, emptyList()),
+        ), s.cells(ordered) { it.key.name })
         assertEquals(listOf("stubbed_nft_tests", "stubbed_functional_tests"), s.after("integration_tests"))
     }
 
@@ -31,7 +38,16 @@ class JobStagesTest {
         val s = JobStages(plain)
         assertFalse(s.known)
         assertEquals(plain, s.order(plain) { it.key.name })
-        assertEquals(listOf(null, null), s.marks(plain) { it.key.name })
+        assertEquals(listOf(Pos.SINGLE, Pos.SINGLE), s.cells(plain) { it.key.name }.map { it.pos })
+    }
+
+    @Test fun unrelatedRootJobsStaySeparateButRootsFeedingOneJobShareABlock() {
+        // CLOUDGRID-like: root jobs with nothing downstream are not "parallel stages".
+        val jobs = listOf(job("setup"), job("release"), job("lint"), job("unit"), job("build", "lint", "unit"))
+        val s = JobStages(jobs)
+        val ordered = s.order(jobs) { it.key.name }
+        assertEquals(listOf(Pos.SINGLE, Pos.SINGLE, Pos.FIRST, Pos.LAST, Pos.SINGLE), s.cells(ordered) { it.key.name }.map { it.pos })
+        assertEquals(listOf(false, false, false, false, true), s.cells(ordered) { it.key.name }.map { it.linkAbove })
     }
 
     @Test fun upstreamOutsideThePipelineAndCyclesAreSafe() {

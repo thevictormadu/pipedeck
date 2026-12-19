@@ -395,5 +395,8 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 
 ## Parallel jobs bracket (decision 112)
 - `JobStagesTest`: stage order and brackets for build → two parallel test jobs → integration → promote; no `passed` links keep order and draw nothing; upstream jobs outside the pipeline and cycles are safe. `FlyListingTest`: `passed` parsed.
-- Smoke (`detail-actions-900.png`): payment-service unit-tests and integration-tests (both after build) are bracketed.
-- Manual: open a pipeline whose tests fan out after build (e.g. cwt-ui): the stubbed test jobs are next to each other with a bracket; hover shows "Runs in parallel with … · after build".
+
+## Jobs as a simple graph (decision 113)
+- `JobStagesTest`: cells (single/first/last, connector above, parallel names); unrelated root jobs stay separate while roots feeding one job share a card.
+- Smoke (`detail-actions-900.png`, `-320.png`): build card, a line, then unit-tests and integration-tests in one card; deploy (CD) on its own.
+- Manual: cwt-ui: build → (stubbed_nft_tests + stubbed_functional_tests in one card) → integration_tests → promote, joined by lines; CLOUDGRID jobs are three separate cards. Failed jobs are red cards, a running job is striped. Arrow keys, type-to-search, right-click, Trigger and hover still work; check light and dark themes.

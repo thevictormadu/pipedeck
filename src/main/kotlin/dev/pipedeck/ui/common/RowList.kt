@@ -32,7 +32,7 @@ object RowColors {
     val warning = JBColor(0xC27D04, 0xE0A030)
     val unread: Color get() = JBColor.namedColor("Component.focusColor", JBColor(0x3574F0, 0x548AF7))
     val guide: Color get() = JBColor.namedColor("PipeDeck.groupGuide", JBColor(0xC9CCD6, 0x4E5157))
-    val bracket: Color get() = JBColor.namedColor("PipeDeck.parallelBracket", JBColor(0xA9AEBC, 0x6E727A))
+    val connector: Color get() = JBColor.namedColor("PipeDeck.stageConnector", JBColor(0x9AA0AF, 0x7A7E86))
     val separator: Color get() = JBColor.namedColor("Borders.color", JBColor(0xEBECF0, 0x393B40))
     val hover: Color get() = JBUI.CurrentTheme.List.Hover.background(true)
     /** Concourse shows paused pipelines in blue. */
@@ -277,7 +277,9 @@ private class RowPanel : JPanel(BorderLayout()) {
     var separator = true
     var guide: GroupGuide? = null
     var separatorInset = 0
-    var bracket: Bracket? = null
+    var block: Block? = null
+    /** Fill of the block (status tint, hover or selection), set by the renderer. */
+    var blockFill: Color? = null
 
     // A small preferred width keeps the list from growing wider than its viewport (which would push the
     // right-aligned time and star out of sight); content shrinks or truncates instead.
@@ -286,6 +288,7 @@ private class RowPanel : JPanel(BorderLayout()) {
     override fun paintComponent(g: Graphics) {
         g.color = background
         g.fillRect(0, 0, width, height)
+        block?.let { paintBlock(g, it); return }
         val guide = guide
         if (guide != null) {
             val bottom = if (guide == GroupGuide.LAST) height - JBUI.scale(10) else height
@@ -295,20 +298,57 @@ private class RowPanel : JPanel(BorderLayout()) {
         } else {
             accent?.let { g.color = it; g.fillRect(0, 0, JBUI.scale(3), height) }
         }
-        bracket?.let { b ->
-            // A thin "[" joining rows that run in parallel: from the first row's middle to the last row's.
-            val x = JBUI.scale(6)
-            val mid = height / 2
-            val top = if (b == Bracket.FIRST) mid else 0
-            val bottom = if (b == Bracket.LAST) mid + 1 else height
-            g.color = RowColors.bracket
-            g.fillRect(x, top, JBUI.scale(1), bottom - top)
-            g.fillRect(x, mid, JBUI.scale(4), JBUI.scale(1))
-        }
         if (separator) {
             val x = if (guide == GroupGuide.MIDDLE) JBUI.scale(12) + separatorInset else JBUI.scale(12)
             g.color = RowColors.separator
             g.fillRect(x, height - 1, width - x, 1)
+        }
+    }
+
+    /**
+     * A status-tinted card; consecutive rows of one block share it (rounded only at its ends, thin lines between
+     * rows). A block starts with a gap, crossed by a connector when it follows the block above.
+     */
+    private fun paintBlock(g0: Graphics, b: Block) {
+        val g = g0.smooth()
+        try {
+            val x0 = JBUI.scale(BLOCK_INSET)
+            val w = width - 2 * x0
+            val top = if (b.pos.startsBlock) JBUI.scale(BLOCK_GAP) else 0
+            val arc = JBUI.scale(8).toFloat()
+            if (b.linkAbove) {
+                g.color = RowColors.connector
+                g.fillRect(x0 + w / 2 - JBUI.scale(1), 0, JBUI.scale(2), top)
+            }
+            val y0 = if (b.pos.startsBlock) top.toFloat() else -arc
+            val y1 = if (b.pos.endsBlock) height - 1f else height + arc
+            val shape = java.awt.geom.RoundRectangle2D.Float(x0.toFloat(), y0, w - 1f, y1 - y0, arc, arc)
+            g.clipRect(0, top, width, height - top)
+            val base = background
+            g.color = blockFill ?: com.intellij.ui.ColorUtil.mix(base, b.status, 0.12)
+            g.fill(shape)
+            val clip = g.clip
+            g.clip(shape)
+            if (b.striped && blockFill == null) {
+                g.color = com.intellij.ui.ColorUtil.withAlpha(b.status, 0.12)
+                g.stroke = java.awt.BasicStroke(JBUI.scale(4).toFloat())
+                val step = JBUI.scale(14)
+                var x = x0 - height
+                while (x < x0 + w) { g.drawLine(x, height, x + height, 0); x += step }
+            }
+            g.color = b.status
+            g.fillRect(x0, 0, JBUI.scale(3), height)
+            g.clip = clip
+            g.stroke = java.awt.BasicStroke(1f)
+            val outline = com.intellij.ui.ColorUtil.mix(base, b.status, 0.35)
+            g.color = outline
+            g.draw(shape)
+            if (!b.pos.endsBlock) {
+                g.color = com.intellij.ui.ColorUtil.mix(base, b.status, 0.2)
+                g.drawLine(x0 + JBUI.scale(3), height - 1, x0 + w - 2, height - 1)
+            }
+        } finally {
+            g.dispose()
         }
     }
 }
@@ -460,13 +500,23 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
         actionBox.isVisible = c.actions.isNotEmpty()
 
         val v = JBUI.scale(if (compact) 5 else 9)
-        panel.border = javax.swing.BorderFactory.createEmptyBorder(v, JBUI.scale(12) + c.indent, v, JBUI.scale(6))
+        val b = c.block
+        panel.border = if (b == null) javax.swing.BorderFactory.createEmptyBorder(v, JBUI.scale(12) + c.indent, v, JBUI.scale(6))
+        else javax.swing.BorderFactory.createEmptyBorder(v + if (b.pos.startsBlock) JBUI.scale(BLOCK_GAP) else 0,
+            JBUI.scale(BLOCK_INSET + 9), v, JBUI.scale(BLOCK_INSET + 6))
         panel.accent = c.accent
         panel.guide = c.guide
-        panel.bracket = c.bracket
+        panel.block = c.block
+        panel.blockFill = c.block?.let { b ->
+            when {
+                selected -> list.selectionBackground
+                hovered -> com.intellij.ui.ColorUtil.mix(list.background, b.status, 0.22)
+                else -> c.tint
+            }
+        }
         panel.separatorInset = c.indent
         panel.separator = !selected
-        panel.background = when {
+        panel.background = if (b != null) list.background else when {
             selected -> list.selectionBackground
             hovered -> RowColors.hover
             else -> c.tint ?: list.background
@@ -515,11 +565,24 @@ data class RowContent(
     val guide: GroupGuide? = null,
     /** Inline icon buttons at the row's right edge, spanning both lines (always visible). */
     val actions: List<RowAction> = emptyList(),
-    /** Position in a run of rows joined by a left bracket, e.g. jobs that run in parallel. */
-    val bracket: Bracket? = null,
+    /** Draws the row as a status card, e.g. a job in its pipeline stage (replaces the plain row look). */
+    val block: Block? = null,
 )
 
-enum class Bracket { FIRST, MIDDLE, LAST }
+/**
+ * A row drawn as part of a card tinted by [status]: rows of one block (e.g. jobs that run in parallel) share it;
+ * [linkAbove] draws a connector from the block above; [striped] marks a running build.
+ */
+data class Block(val pos: BlockPos, val status: Color, val linkAbove: Boolean = false, val striped: Boolean = false)
+
+enum class BlockPos {
+    SINGLE, FIRST, MIDDLE, LAST;
+    val startsBlock get() = this == SINGLE || this == FIRST
+    val endsBlock get() = this == SINGLE || this == LAST
+}
+
+private const val BLOCK_INSET = 8
+private const val BLOCK_GAP = 10
 
 data class RowAction(val id: String, val icon: Icon, val tooltip: String)
 

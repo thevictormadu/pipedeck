@@ -32,24 +32,38 @@ class JobStages(jobs: List<JobSnapshot>) {
     fun <T> order(items: List<T>, name: (T) -> String): List<T> =
         if (!known) items else items.withIndex().sortedWith(compareBy({ depth(name(it.value)) }, { it.index })).map { it.value }
 
+    /** Jobs in this pipeline that take [job]'s versions through `passed`. */
+    fun hasDownstream(job: String): Boolean = upstream.values.any { job in it }
+
     /**
-     * Position of each item in a run of consecutive same-stage items of an [order]ed list: null when alone (or stages
-     * unknown), else FIRST/MIDDLE/LAST.
+     * Blocks of an [order]ed list: consecutive same-stage jobs share a block (they run in parallel) when they follow
+     * other jobs or feed later ones; unrelated jobs stay separate. [Cell.linkAbove] marks a block's first job when the
+     * block takes versions from the block right above it.
      */
-    fun <T> marks(ordered: List<T>, name: (T) -> String): List<Mark?> {
-        if (!known) return ordered.map { null }
-        val d = ordered.map { depth(name(it)) }
-        return d.indices.map { i ->
-            val prev = i > 0 && d[i - 1] == d[i]
-            val next = i < d.lastIndex && d[i + 1] == d[i]
-            when {
-                prev && next -> Mark.MIDDLE
-                next -> Mark.FIRST
-                prev -> Mark.LAST
-                else -> null
+    fun <T> cells(ordered: List<T>, name: (T) -> String): List<Cell> {
+        val n = ordered.map(name)
+        if (!known) return n.map { Cell(Pos.SINGLE, false, emptyList()) }
+        val d = n.map { depth(it) }
+        fun joins(i: Int) = i > 0 && d[i] == d[i - 1] &&
+            (d[i] > 0 || (hasDownstream(n[i]) && hasDownstream(n[i - 1])))
+        val blockOf = IntArray(n.size)
+        for (i in n.indices) blockOf[i] = if (joins(i)) blockOf[i - 1] else i
+        return n.indices.map { i ->
+            val members = n.indices.filter { blockOf[it] == blockOf[i] }
+            val pos = when {
+                members.size == 1 -> Pos.SINGLE
+                i == members.first() -> Pos.FIRST
+                i == members.last() -> Pos.LAST
+                else -> Pos.MIDDLE
             }
+            val prevBlock = if (blockOf[i] > 0) n.indices.filter { blockOf[it] == blockOf[blockOf[i] - 1] }.map { n[it] }.toSet() else emptySet()
+            val link = i == members.first() && members.any { m -> after(n[m]).any { it in prevBlock } }
+            Cell(pos, link, members.filter { it != i }.map { n[it] })
         }
     }
 
-    enum class Mark { FIRST, MIDDLE, LAST }
+    /** A job's place in its block, whether a connector joins the block to the one above, and its parallel jobs. */
+    data class Cell(val pos: Pos, val linkAbove: Boolean, val parallel: List<String>)
+
+    enum class Pos { SINGLE, FIRST, MIDDLE, LAST }
 }
