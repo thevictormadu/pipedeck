@@ -202,7 +202,7 @@ class PipelineDetailPanel(
                     confirmAndRun(PipelineCommand.SetPipelinePaused(key, !paused))
                 }
             })
-            add(action("Refresh", "Refresh this pipeline now", AllIcons.Actions.Refresh) {
+            add(dev.pipedeck.ui.common.refreshAction("Refresh", "Refresh this pipeline now", { service.state.refreshing }) {
                 service.refreshNow(); reloadHistory(keepSelection = true); resources.load(force = true)
             })
             add(browserAction("Open Pipeline in Browser") { service.webUrl(key) })

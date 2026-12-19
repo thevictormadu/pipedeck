@@ -591,7 +591,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             if (lead != null && running != null) add(running)
             earlier?.let { add("${it.key.title} failed") }
             if (s.failureWhileRunning && lead == null && earlier == null) add("previous failure")
-            if (jobs.isEmpty()) add("no jobs")
+            if (jobs.isEmpty()) add(if (p.jobsComplete) "no jobs" else "loading jobs…")
             if (s.partial) add("partial data")
             else if (s.primary == BuildStatus.UNKNOWN) s.reason?.let { add(it) }
         }
@@ -798,6 +798,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             columns = columns, footerIcon = icon, footerText = text, footerColor = color,
             starred = service.isFavourite(v.key), subscribed = service.isSubscribed(v.key), unread = row.unread,
             tooltip = row.tooltip, accessibleName = row.accessibleName,
+            emptyText = if (v.snapshot.jobsComplete) "no jobs" else "loading jobs…",
         )
     }
 

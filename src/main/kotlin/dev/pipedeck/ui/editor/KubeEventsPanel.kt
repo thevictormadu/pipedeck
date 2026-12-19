@@ -88,7 +88,7 @@ class KubeEventsPanel(private val project: Project, private val file: KubeEvents
         reason.addActionListener { applyFilter() }
 
         val group = DefaultActionGroup().apply {
-            add(action("Refresh", "Read events again now", AllIcons.Actions.Refresh, enabled = { loading?.isActive != true }) { refresh() })
+            add(dev.pipedeck.ui.common.refreshAction("Refresh", "Read events again now", { loading?.isActive == true }, enabled = { loading?.isActive != true }) { refresh() })
             add(action("Copy Selected", "Copy the selected events as text", AllIcons.Actions.Copy, enabled = { table.selectedRowCount > 0 }) { copySelected() })
             add(action("Copy kubectl Command", "The equivalent read-only command, to run yourself", AllIcons.Actions.Copy) {
                 CopyPasteManager.getInstance().setContents(StringSelection(

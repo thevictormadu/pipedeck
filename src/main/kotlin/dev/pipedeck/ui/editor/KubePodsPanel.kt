@@ -110,7 +110,7 @@ class KubePodsPanel(private val project: Project, private val file: KubePodsFile
 
         val one = { selectedLive().size == 1 }
         val group = DefaultActionGroup().apply {
-            add(action("Refresh", "Read the pods again now (read-only)", AllIcons.Actions.Refresh, enabled = { source?.loading != true }) {
+            add(dev.pipedeck.ui.common.refreshAction("Refresh", "Read the pods again now (read-only)", { source?.loading == true }, enabled = { source?.loading != true }) {
                 service.requestWorkload(file.link, force = true)
             })
             addSeparator()

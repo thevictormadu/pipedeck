@@ -51,6 +51,8 @@ class PipelineCards<T>(
         val footerIcon: Icon?, val footerText: String, val footerColor: Color?,
         val starred: Boolean, val subscribed: Boolean, val unread: Boolean,
         val tooltip: String?, val accessibleName: String,
+        /** Shown instead of the graph when there are no columns. */
+        val emptyText: String = "no jobs",
     )
 
     private sealed interface Box { val r: Rectangle }
@@ -382,7 +384,7 @@ class PipelineCards<T>(
     private fun paintGraph(g: Graphics2D, c: Card, area: Rectangle) {
         if (c.columns.isEmpty()) {
             g.font = smallFont(); g.color = UIUtil.getContextHelpForeground()
-            val s = "no jobs"
+            val s = c.emptyText
             g.drawString(s, area.x + (area.width - g.fontMetrics.stringWidth(s)) / 2, area.y + area.height / 2)
             return
         }

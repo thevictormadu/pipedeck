@@ -206,6 +206,16 @@ class FlyListingTest {
         assertEquals("not fetched again while unchanged", 4, r.sub("jobs").size)
     }
 
+    @Test fun favouritesHaveTheirJobsLoadedFirst() {
+        val stale = listOf("a1", "a2", "fa", "a3")
+        val idle = listOf("i1", "fi", "i2")
+        val fav = setOf("fa", "fi")
+        assertEquals("favourites first, even idle ones, then active, then idle",
+            listOf("fa", "fi", "a1", "a2", "a3", "i1"), FlyCiProvider.pick(stale, idle, 6, 3) { it in fav })
+        assertEquals(listOf("fa", "fi", "a1"), FlyCiProvider.pick(stale, idle, 3, 3) { it in fav })
+        assertEquals(listOf("a1", "a2", "fa", "a3", "i1", "fi"), FlyCiProvider.pick(stale, idle, 6, 2) { false })
+    }
+
     @Test fun pageGapTriggersCatchUpWindow() = runBlocking {
         var calls = 0
         val full = (1..FlyCiProvider.PAGE).joinToString(",", "[", "]") { """{"id":${80000 + it},"name":"$it","status":"succeeded","job_name":"tests","pipeline_id":101,"start_time":1765900900,"end_time":1765900950}""" }

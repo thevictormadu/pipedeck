@@ -37,6 +37,7 @@ class PipeDeckToolWindowFactory : ToolWindowFactory, DumbAware {
                 override fun getActionUpdateThread() = com.intellij.openapi.actionSystem.ActionUpdateThread.EDT
                 override fun update(e: com.intellij.openapi.actionSystem.AnActionEvent) {
                     val s = service.state
+                    e.presentation.icon = if (s.refreshing) dev.pipedeck.ui.common.RefreshIcons.spinning else AllIcons.Actions.Refresh
                     e.presentation.text = when {
                         s.refreshing -> "Refreshing…"
                         s.lastSuccess != null -> "Refresh (last refreshed ${dev.pipedeck.ui.common.StatusUi.clock(s.lastSuccess!!)})"

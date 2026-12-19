@@ -82,6 +82,8 @@ interface CiProvider {
     val capabilities: ProviderCapabilities
 
     suspend fun pipelines(): CiResult<List<PipelineSnapshot>>
+    /** Pipelines (`provider|server|team|name`, all instances) whose details [pipelines] should load first, e.g. favourites. */
+    fun prioritise(pipelineGroups: Set<String>) {}
     /** Exact, complete state of one pipeline (used when a pipeline is opened). */
     suspend fun pipeline(key: PipelineKey): CiResult<PipelineSnapshot> = when (val r = pipelines()) {
         is CiResult.Success -> r.data.firstOrNull { it.key.stableId == key.stableId }?.let { CiResult.Success(it, r.fetchedAt) }

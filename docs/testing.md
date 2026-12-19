@@ -396,6 +396,12 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 ## Parallel jobs bracket (decision 112)
 - `JobStagesTest`: stage order and brackets for build → two parallel test jobs → integration → promote; no `passed` links keep order and draw nothing; upstream jobs outside the pipeline and cycles are safe. `FlyListingTest`: `passed` parsed.
 
+## Refresh buttons turn (decision 116)
+- Manual: press Refresh in the tool window title, a pipeline header, the pods tab and the events tab; the icon turns until the refresh ends. Covered by compile and the verifier only (animation is not visible headlessly).
+
+## Favourites load jobs first (decision 115)
+- `FlyListingTest.favouritesHaveTheirJobsLoadedFirst`: `FlyCiProvider.pick` puts favourites (active or idle) first, keeps the budget, and is unchanged without favourites.
+
 ## Cards layout (decision 114)
 - `JobStagesTest.columnsGroupJobsByStageForTheCardGraph`. `NavigationSmokeTest.testDetailPanelLoadsBuilds` paints the Cards layout at 320 and 900 px (`cards-*.png`) and checks it is shown and laid out, and that a grid laid out empty grows when content arrives (the grid stayed a few px tall after switching from List); `testPipelinesViewSurvivesRestart` covers the persisted view.
 

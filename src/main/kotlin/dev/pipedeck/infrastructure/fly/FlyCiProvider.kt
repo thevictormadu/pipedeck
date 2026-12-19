@@ -377,6 +377,10 @@ class FlyCiProvider(
             is FlyCall.Ok -> FlyCall.Ok(r.value.items)
         }
 
+    @Volatile private var priority: Set<String> = emptySet()
+
+    override fun prioritise(pipelineGroups: Set<String>) { priority = pipelineGroups }
+
     /** Inspects recently active pipelines whose job list is unknown or may have changed. Returns warnings. */
     private suspend fun enrich(sc: FlyScope): List<String> {
         val activity = feed.values.groupBy { it.pipelineId }
@@ -398,9 +402,12 @@ class FlyCiProvider(
             p !in stale && activity[p.id].orEmpty().any { StatusNormalizer.build(it.status).isActive } &&
                 Duration.between(cached.fetchedAt, now) >= BUSY_JOBS_TTL
         }.sortedBy { jobsCache[it.id]!!.fetchedAt }
-        val active = stale.take(ENRICH_PER_REFRESH)
-        val background = idle.take(minOf(IDLE_PER_REFRESH, ENRICH_PER_REFRESH - active.size))
-        val batch = active + background + busy.take(maxOf(0, minOf(BUSY_PER_REFRESH, ENRICH_PER_REFRESH - active.size - background.size)))
+        val server = FlyRefs.server(sc.target.url)
+        val wanted = priority
+        val first = pick(stale, idle, ENRICH_PER_REFRESH, IDLE_PER_REFRESH) { p ->
+            FlySnapshots.key(server, p).let { "${it.provider}|${it.serverIdentity}|${it.team}|${it.name}" } in wanted
+        }
+        val batch = first + busy.take(maxOf(0, minOf(BUSY_PER_REFRESH, ENRICH_PER_REFRESH - first.size)))
         val results = coroutineScope { batch.map { p -> async { p to fetchJobs(sc, p) } }.awaitAll() }
         var failures = 0
         for ((p, r) in results) when (r) {
@@ -410,11 +417,22 @@ class FlyCiProvider(
         jobsCache.keys.retainAll(pipelines.mapTo(HashSet()) { it.id })
         return buildList {
             if (failures > 0) add("Job details of $failures pipeline(s) could not be read.")
-            if (stale.size > active.size) add("Loading job details: ${stale.size - active.size} more pipeline(s) on the next refresh.")
+            val waiting = stale.count { it !in first }
+            if (waiting > 0) add("Loading job details: $waiting more pipeline(s) on the next refresh.")
         }
     }
 
     companion object {
+        /**
+         * Which pipelines get their job list read this refresh: prioritised ones (favourites) first, whether active or
+         * idle, then the most recently active, then up to [idleLimit] idle ones, [limit] in total.
+         */
+        internal fun <P> pick(stale: List<P>, idle: List<P>, limit: Int, idleLimit: Int, isPriority: (P) -> Boolean): List<P> {
+            val first = (stale.filter(isPriority) + idle.filter(isPriority)).take(limit)
+            val active = first + stale.filterNot(isPriority).take(limit - first.size)
+            return active + idle.filterNot(isPriority).take(maxOf(0, minOf(idleLimit, limit - active.size)))
+        }
+
         const val MAX_COMMIT_INPUTS = 3
         val TYPES_TTL: Duration = Duration.ofMinutes(10)
         val INITIAL_WINDOW: Duration = Duration.ofDays(7)

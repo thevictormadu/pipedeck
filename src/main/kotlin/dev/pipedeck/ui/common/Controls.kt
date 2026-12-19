@@ -84,3 +84,40 @@ fun browserAction(text: String, description: String? = null, url: () -> String?)
     }
 
 fun wrappedLabel(text: String): JBLabel = JBLabel(text).apply { setAllowAutoWrapping(true); setCopyable(true) }
+
+/** The refresh icon turning while a refresh runs (12 frames, one turn per second). */
+object RefreshIcons {
+    val spinning: javax.swing.Icon by lazy {
+        val base = com.intellij.icons.AllIcons.Actions.Refresh
+        com.intellij.ui.AnimatedIcon(1000 / 12, *Array(12) { i -> rotated(base, i * 30.0) })
+    }
+
+    private fun rotated(icon: javax.swing.Icon, degrees: Double) = object : javax.swing.Icon {
+        override fun getIconWidth() = icon.iconWidth
+        override fun getIconHeight() = icon.iconHeight
+        override fun paintIcon(c: java.awt.Component?, g: java.awt.Graphics, x: Int, y: Int) {
+            val g2 = g.create() as java.awt.Graphics2D
+            try {
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+                g2.rotate(Math.toRadians(degrees), x + icon.iconWidth / 2.0, y + icon.iconHeight / 2.0)
+                icon.paintIcon(c, g2, x, y)
+            } finally {
+                g2.dispose()
+            }
+        }
+    }
+}
+
+/** A Refresh toolbar action whose icon turns while [busy]. */
+fun refreshAction(text: String, description: String?, busy: () -> Boolean, enabled: () -> Boolean = { true }, run: () -> Unit): AnAction =
+    object : DumbAwareAction(text, description, com.intellij.icons.AllIcons.Actions.Refresh) {
+        override fun actionPerformed(e: AnActionEvent) = run()
+        override fun update(e: AnActionEvent) {
+            val spinning = busy()
+            e.presentation.icon = if (spinning) RefreshIcons.spinning else com.intellij.icons.AllIcons.Actions.Refresh
+            e.presentation.disabledIcon = if (spinning) RefreshIcons.spinning else null
+            e.presentation.isEnabled = enabled()
+        }
+
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+    }

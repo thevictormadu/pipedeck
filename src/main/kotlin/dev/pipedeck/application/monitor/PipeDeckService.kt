@@ -427,6 +427,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
             lastRefreshStart = System.currentTimeMillis()
             update { it.copy(refreshing = true) }
             val result = try {
+                provider.prioritise(prefs.state.favourites.toSet())
                 provider.pipelines()
             } catch (e: CancellationException) {
                 throw e

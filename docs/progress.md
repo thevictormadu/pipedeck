@@ -122,3 +122,5 @@ Browse for executables (decision 111, in 1.2.0). 300 tests, verifyPlugin compati
 Parallel jobs bracket (decision 112, in 1.2.0). 303 tests, verifyPlugin compatible on all 5 IDEs.
 Jobs as a simple graph (decision 113, replaces the bracket, in 1.2.0). 304 tests, verifyPlugin compatible on all 5 IDEs.
 Cards layout for the Pipelines list (decision 114, in 1.2.0). 305 tests, verifyPlugin compatible on all 5 IDEs.
+Favourites load their job lists first; "loading jobs…" instead of "no jobs" (decision 115, in 1.2.0). 306 tests, verifyPlugin compatible on all 5 IDEs.
+Refresh buttons turn while refreshing (decision 116, in 1.2.0). 306 tests, verifyPlugin compatible on all 5 IDEs.
