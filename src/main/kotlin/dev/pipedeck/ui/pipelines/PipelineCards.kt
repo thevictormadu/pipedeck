@@ -130,8 +130,7 @@ class PipelineCards<T>(
     fun set(next: List<Section<T>>, id: (T) -> String) {
         val keep = selectedItem?.let(id)
         sections = next
-        laidOutFor = -1
-        layoutBoxes()
+        contentHeight = layoutBoxes()
         selected = keep?.let { k -> tiles.indexOfFirst { id(it.item) == k } } ?: -1
         updateAccessibleName()
         revalidate(); repaint()
@@ -225,7 +224,6 @@ class PipelineCards<T>(
     override fun doLayout() { if (laidOutFor != availableWidth()) contentHeight = layoutBoxes() }
     override fun getPreferredSize(): Dimension {
         if (laidOutFor != availableWidth()) contentHeight = layoutBoxes()
-        else if (contentHeight == 0) contentHeight = layoutBoxes()
         return Dimension(availableWidth(), contentHeight)
     }
 

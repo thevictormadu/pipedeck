@@ -98,6 +98,14 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             for (w in listOf(320, 900)) paint(grid.component, w, "cards")
             assertTrue("the card grid is shown", cards.parent.parent.isVisible)
             assertTrue("cards are laid out", cards.preferredSize.height > 200)
+            // New content after an empty grid must grow it (it stayed a few px tall when switching layouts).
+            val probe = dev.pipedeck.ui.pipelines.PipelineCards<String>({ dev.pipedeck.ui.pipelines.PipelineCards.Card(
+                it, emptyList(), java.awt.Color.GRAY, emptyList(), null, "", null, false, false, false, null, it) }, {}, { null }, {}, {}, {})
+            probe.setSize(900, 10)
+            probe.set(emptyList()) { it }
+            val emptyHeight = probe.preferredSize.height
+            probe.set(listOf(dev.pipedeck.ui.pipelines.PipelineCards.Section("s", null, listOf("a", "b", "c")))) { it }
+            assertTrue("cards grow with content ($emptyHeight)", probe.preferredSize.height > emptyHeight + 100)
         } finally {
             com.intellij.openapi.util.Disposer.dispose(grid)
             projectState.pipelinesView = savedView
