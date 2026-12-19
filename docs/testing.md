@@ -381,3 +381,7 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 ## Paste a token to sign in (decision 108)
 - `FlyLoginTest`: token normalisation (bare value, "bearer", quotes; refuses inner spaces/control characters), `fly_port` parsing (digits only, in range), delivery POSTs `token=Bearer+…` to a loopback server only and reports a closed port as "no longer waiting".
 - Manual: with an expired session, click Log In with Browser, then Paste Token… while it waits. A wrong token shows "Concourse did not accept the session…"; the token from the Concourse page signs in and the pipelines refresh. Copy sign-in link copies the page address.
+
+## Sign-in done elsewhere (decision 109)
+- `FlyLoginTest`: "Bearer Bearer x" normalised to one type; shape text.
+- Manual: `fly -t T logout`, wait for Sign in to Concourse, then `fly -t T login` in a terminal: the page goes away within a few seconds without Retry. A rejected pasted token names its shape ("Bearer + N characters").

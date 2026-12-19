@@ -57,7 +57,8 @@ class FlyLogin(
     }
 
     sealed interface Delivery {
-        data object Sent : Delivery
+        /** [shape] describes what was sent without revealing it, e.g. "Bearer + 812 characters". */
+        data class Sent(val shape: String) : Delivery
         data class Rejected(val message: String) : Delivery
     }
 
@@ -76,7 +77,7 @@ class FlyLogin(
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(java.net.http.HttpRequest.BodyPublishers.ofString(body)).build()
             val status = client.send(request, java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode()
-            if (status in 200..399) Delivery.Sent else Delivery.Rejected("Fly did not accept the token (HTTP $status).")
+            if (status in 200..399) Delivery.Sent(shape(token)) else Delivery.Rejected("Fly did not accept the token (HTTP $status).")
         } catch (e: java.io.IOException) {
             Delivery.Rejected("Fly is no longer waiting for a token. Start the sign-in again.")
         } catch (e: InterruptedException) {
@@ -90,6 +91,11 @@ class FlyLogin(
         private const val MAX_TOKEN = 16 * 1024
         private val TOKEN_TYPE = Regex("[A-Za-z][A-Za-z0-9_-]{0,31}")
 
+        fun shape(token: String): String {
+            val (type, value) = token.split(' ', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+            return "$type + ${value.length} characters"
+        }
+
         /** The `fly_port` of a sign-in URL that Fly printed; only a plain port number is accepted. */
         fun callbackPort(signInUrl: String): Int? =
             Regex("""[?&]fly_port=(\d{1,5})(?:&|$)""").find(signInUrl)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 1..65535 }
@@ -101,7 +107,9 @@ class FlyLogin(
         fun normalizeToken(pasted: CharArray): String? {
             val t = String(pasted).trim().trim('"', '\'').trim()
             if (t.isEmpty() || t.length > MAX_TOKEN || t.any { it.isISOControl() }) return null
-            val parts = t.split(Regex("\\s+"))
+            var parts = t.split(Regex("\\s+"))
+            // "Bearer Bearer VALUE" (type typed in front of a copied "Bearer VALUE"): keep one type.
+            while (parts.size > 2 && parts[0].equals(parts[1], ignoreCase = true) && TOKEN_TYPE.matches(parts[0])) parts = parts.drop(1)
             return when {
                 parts.size == 1 -> "Bearer ${parts[0]}"
                 parts.size == 2 && TOKEN_TYPE.matches(parts[0]) ->

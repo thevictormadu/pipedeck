@@ -90,6 +90,8 @@ class FlyLoginTest {
         assertEquals("Bearer abc.def", n("bearer abc.def"))
         assertEquals("Bearer abc.def", n("\"Bearer abc.def\""))
         assertNull(n(""))
+        assertEquals("Bearer abc.def", n("Bearer Bearer abc.def"))
+        assertEquals("Bearer + 7 characters", FlyLogin.shape("Bearer abc.def"))
         assertNull(n("Bearer abc def"))
         assertNull(n("--flag abc"))
         assertNull(n("abc\u0007"))
@@ -116,7 +118,7 @@ class FlyLoginTest {
             val token = "abc.def".toCharArray()
             // The page host is ignored: the token only ever goes to 127.0.0.1.
             val result = login.deliverToken("https://ci.example/login?fly_port=${server.address.port}", token)
-            assertEquals(FlyLogin.Delivery.Sent, result)
+            assertEquals(FlyLogin.Delivery.Sent("Bearer + 7 characters"), result)
             assertEquals("POST token=Bearer+abc.def", received.get())
         } finally {
             server.stop(0)

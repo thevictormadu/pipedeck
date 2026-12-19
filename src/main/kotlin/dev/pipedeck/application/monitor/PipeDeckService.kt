@@ -252,6 +252,8 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     private val generation = java.util.concurrent.atomic.AtomicInteger()
     private var consecutiveFailures = 0
     private var autoRetryBlocked = false
+    /** ~/.flyrc's modification time when signing in became necessary; a change means someone ran `fly login`. */
+    @Volatile private var flyrcStampWhenBlocked: Long? = null
     private var lastRefreshStart = 0L
     private val notified = HashSet<String>()
     private var started = false
@@ -366,9 +368,26 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
                 refreshOnce()
             }
             val base = settings.state.refreshSeconds.coerceIn(AppSettings.MIN_REFRESH_SECONDS, AppSettings.MAX_REFRESH_SECONDS)
+            val stamp = flyrcStampWhenBlocked
+            if (autoRetryBlocked && stamp != null) {
+                // Signed out: only Fly's file time is checked (never its contents), so a login in a terminal is picked up.
+                withTimeoutOrNull(FLYRC_CHECK_MS) { wake.receive() }
+                if (autoRetryBlocked && flyrcStamp() != stamp) { autoRetryBlocked = false; consecutiveFailures = 0 }
+                continue
+            }
             withTimeoutOrNull(RefreshPolicy.delayMs(base, activity(), consecutiveFailures, Random.nextDouble())) { wake.receive() }
         }
     }
+
+    /** A refresh worked: forget a failed sign-in attempt (it may have been finished in a terminal). */
+    private fun signedIn() {
+        flyrcStampWhenBlocked = null
+        if (login is LoginState.Failed) login = LoginState.Idle
+    }
+
+    private fun flyrcStamp(): Long = try {
+        java.nio.file.Files.getLastModifiedTime(dev.pipedeck.infrastructure.concourse.FlyRc.path()).toMillis()
+    } catch (e: Exception) { 0L }
 
     /** Manual refresh. Obeys a minimum spacing so repeated clicks cannot hammer the server. */
     fun refreshNow() {
@@ -416,11 +435,12 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
             }
             if (gen != generation.get()) return
             when (result) {
-                is CiResult.Success -> apply(result.data, emptyList(), result.fetchedAt)
-                is CiResult.Partial -> apply(result.data, result.warnings, result.fetchedAt)
+                is CiResult.Success -> { signedIn(); apply(result.data, emptyList(), result.fetchedAt) }
+                is CiResult.Partial -> { signedIn(); apply(result.data, result.warnings, result.fetchedAt) }
                 is CiResult.Failure -> {
                     consecutiveFailures++
                     autoRetryBlocked = result.reason in NON_RETRYABLE
+                    flyrcStampWhenBlocked = if (result.reason in SIGN_IN && !isSynthetic) flyrcStamp() else null
                     update {
                         it.copy(
                             phase = if (it.lastSuccess == null) Phase.FAILED else it.phase,
@@ -589,6 +609,9 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     private val flyLogin = dev.pipedeck.infrastructure.fly.FlyLogin(ProcessCommandRunner(maxConcurrent = 1, maxStreams = 1), flyCli::executable)
     private var loginJob: Job? = null
 
+    /** Shape of the last pasted token handed to Fly, for the error text if Concourse rejects it. Never the token. */
+    @Volatile private var pastedShape: String? = null
+
     @Volatile
     var login: LoginState = LoginState.Idle
         private set
@@ -602,14 +625,17 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         val target = loginTarget ?: return
         if (login is LoginState.Waiting) return
         login = LoginState.Waiting(target, null)
+        pastedShape = null
         touch()
         loginJob = scope.launch {
             val outcome = flyLogin.login(target) { url -> login = LoginState.Waiting(target, url); touch() }
             login = when (outcome) {
                 dev.pipedeck.infrastructure.fly.FlyLogin.Outcome.Success -> LoginState.Idle
                 dev.pipedeck.infrastructure.fly.FlyLogin.Outcome.TimedOut -> LoginState.Failed("Login was not completed within 5 minutes.")
-                is dev.pipedeck.infrastructure.fly.FlyLogin.Outcome.Failed -> LoginState.Failed(outcome.message)
+                is dev.pipedeck.infrastructure.fly.FlyLogin.Outcome.Failed ->
+                    LoginState.Failed(outcome.message + (pastedShape?.let { " PipeDeck passed Fly the pasted token as \"$it\"." } ?: ""))
             }
+            pastedShape = null
             touch()
             if (outcome == dev.pipedeck.infrastructure.fly.FlyLogin.Outcome.Success) {
                 lastRefreshStart = 0
@@ -626,7 +652,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         try {
             val url = (login as? LoginState.Waiting)?.url ?: return "Fly is not waiting for a sign-in. Start it again."
             return when (val d = flyLogin.deliverToken(url, token)) {
-                dev.pipedeck.infrastructure.fly.FlyLogin.Delivery.Sent -> null
+                is dev.pipedeck.infrastructure.fly.FlyLogin.Delivery.Sent -> { pastedShape = d.shape; null }
                 is dev.pipedeck.infrastructure.fly.FlyLogin.Delivery.Rejected -> d.message
             }
         } finally {
@@ -1005,6 +1031,8 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         const val WORKLOAD_WATCH_INTERVAL_MS = 60_000L
         /** A pipeline deployed to many environments still gets at most this many automatic links per pass. */
         const val MAX_AUTO_LINKS_PER_PIPELINE = 6
+        private const val FLYRC_CHECK_MS = 3_000L
+        private val SIGN_IN = setOf(FailureReason.AUTH_EXPIRED, FailureReason.TARGET_MISSING)
         private val NON_RETRYABLE = setOf(
             FailureReason.AUTH_EXPIRED, FailureReason.UNAUTHORIZED, FailureReason.CLI_MISSING,
             FailureReason.INCOMPATIBLE_CLI, FailureReason.TARGET_MISSING,
