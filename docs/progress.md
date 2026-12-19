@@ -115,3 +115,4 @@ Release 1.2.0 prepared (decisions 89–106), not published: version 1.2.0, CHANG
 Redundancy cleanup (decision 107). 297 tests, verifyPlugin compatible on all 5 IDEs.
 Decision 107 folded into 1.2.0 (CHANGELOG Improved, change notes); still not tagged.
 Paste a token to sign in (decision 108). 300 tests, verifyPlugin compatible on all 5 IDEs.
+Decision 108 folded into 1.2.0; still not tagged.

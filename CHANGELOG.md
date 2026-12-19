@@ -4,7 +4,6 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 `<change-notes>` in `plugin.xml`.
 
 ## Unreleased
-- **Paste a token to sign in:** while Log In with Browser waits, "Paste Token…" takes the token Concourse shows when the browser cannot hand the session back to Fly (for example, the browser is on another machine or localhost is blocked). It goes only to the waiting `fly login` on this machine, which checks and saves it; PipeDeck keeps no copy. "Copy sign-in link" puts the page address on the clipboard to open it elsewhere.
 
 ## 1.2.0 (18 Dec 2026)
 ### New
@@ -24,6 +23,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 - **Coloured build logs:** build and pod logs keep the colours, bold and other styles the build prints (the same as the Concourse web UI), drawn with your theme's console colours.
 - **Show Timestamps** (build log toolbar): prefixes each line with the time Concourse received it, greyed out. Remembered across logs.
 - **My branch finds pull-request pipelines:** for instances of linked pipelines (e.g. one instance per PR), PipeDeck reads the head branch from the PR resource's latest version (`head_name`, as in github-pr-resource; `source_branch` for GitLab) once per instance in the background, so checking out a feature branch shows the PR pipeline building it. PR instances no longer count as building the linked branch (e.g. main).
+- **Paste a token to sign in:** while Log In with Browser waits, "Paste Token…" takes the token Concourse shows when the browser cannot hand the session back to Fly (for example, the browser is on another machine or localhost is blocked). It goes only to the waiting `fly login` on this machine, which checks and saves it; PipeDeck keeps no copy. "Copy sign-in link" puts the page address on the clipboard to open it elsewhere.
 
 ### Improved
 - **Less repetition in the pipeline tab:** a paused pipeline is stated once, in the notice under the status (with Unpause…), instead of also as a header tag and in the builds pane; a succeeded pipeline reads "Succeeded · 4 jobs" instead of "All 4 jobs succeeded"; the runtime details column names the Deployment only, since the environment is the row selected in the first column.
