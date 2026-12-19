@@ -4,7 +4,6 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 `<change-notes>` in `plugin.xml`.
 
 ## Unreleased
-- Less repetition in the pipeline tab: a paused pipeline is stated once, in the notice under the status (with Unpause…), instead of also as a header tag and in the builds pane; a succeeded pipeline reads "Succeeded · 4 jobs" instead of "All 4 jobs succeeded"; the runtime details column names the Deployment only, since the environment is the row selected in the first column.
 
 ## 1.2.0 (18 Dec 2026)
 ### New
@@ -26,6 +25,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 - **My branch finds pull-request pipelines:** for instances of linked pipelines (e.g. one instance per PR), PipeDeck reads the head branch from the PR resource's latest version (`head_name`, as in github-pr-resource; `source_branch` for GitLab) once per instance in the background, so checking out a feature branch shows the PR pipeline building it. PR instances no longer count as building the linked branch (e.g. main).
 
 ### Improved
+- **Less repetition in the pipeline tab:** a paused pipeline is stated once, in the notice under the status (with Unpause…), instead of also as a header tag and in the builds pane; a succeeded pipeline reads "Succeeded · 4 jobs" instead of "All 4 jobs succeeded"; the runtime details column names the Deployment only, since the environment is the row selected in the first column.
 - **Fewer, updated balloons:** when more builds of a pipeline finish while its balloon is still showing (within 5 minutes), PipeDeck updates that balloon instead of adding another: "web: 1 failed, 2 succeeded" with the builds listed, newest build per job. Runtime alerts of the Deployments in one workload link share a balloon the same way ("checkout: 3 runtime changes in nft"), and builds related to your push share one. Closing a balloon starts a new one next time.
 - **Consistent loading and error states:** lists and tables say "Loading builds…" while reading, and "Builds could not be read" with the reason above and a Try Again link when reading fails (builds, resources, pipelines, pods, events), instead of "unavailable" or "see the message above" without a way to retry. Events that are read on request show a Read Events link.
 - **One build status everywhere:** the job row, the "why is it stuck" notice and the build log header now agree with the build history. A build log that is streaming live never shows Pending, and a log header no longer stays on Running after the build has finished when a newer build has started meanwhile.
