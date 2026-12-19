@@ -13,7 +13,7 @@
 | Plugin dependencies | `com.intellij.modules.platform` only (no Rider/Java modules) | `plugin.xml` |
 
 ## Plugin verifier, 1.2.0 (18 Dec 2026, prepared, not published)
-All **Compatible**, same counts as during 1.1.x development (no new experimental usages): `IC-251.23774.435` (2 deprecated, 2 experimental), `IC-252.23892.409` (2), `IU-253.28294.334` (2), `RD-262.10315.191` (4, 1 scheduled for removal), `IU-263.9005.84` (5, 1 scheduled for removal); 1 override-only usage on each. `pipedeck-1.2.0.zip` SHA-256 `5879ec2c3979ce1995487e4f5ee749a394cedf6b5219a0326a1a02b3c99ff082`.
+All **Compatible**, same counts as during 1.1.x development (no new experimental usages): `IC-251.23774.435` (2 deprecated, 2 experimental), `IC-252.23892.409` (2), `IU-253.28294.334` (2), `RD-262.10315.191` (4, 1 scheduled for removal), `IU-263.9005.84` (5, 1 scheduled for removal); 1 override-only usage on each. `pipedeck-1.2.0.zip` SHA-256 `bf463f52bd2b63744110cbbef4c6ec1ce5f45e0d4af3c6d9efac4bdf5b7337c5`.
 
 ## Plugin verifier, 1.1.0 (18 Dec 2026, prepared, not published)
 All **Compatible**, same counts as 1.0.1 (no new deprecated, experimental or internal usages): `IC-251.23774.435` (2 deprecated, 2 experimental), `IC-252.23892.409` (2), `IU-253.28294.334` (2), `RD-262.10315.191` (4), `IU-263.8311.190` (5). `pipedeck-1.1.0.zip` SHA-256 `eb58e01f88217348f568bb73fe14b6c6768cef4351b80e28d095b0c504df5f37`.

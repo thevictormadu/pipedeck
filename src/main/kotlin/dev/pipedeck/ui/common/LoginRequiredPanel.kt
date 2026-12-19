@@ -41,7 +41,7 @@ class LoginRequiredPanel(private val service: PipeDeckService, private val onSho
     private var renderedWidth = -1
 
     init {
-        service.addListener(this) { render() }
+        service.addListener(this) { TokenPaste.onUpdate(service); render() }
         // Text wraps to the panel width, so re-render when the tool window is resized.
         component.addComponentListener(object : java.awt.event.ComponentAdapter() {
             override fun componentResized(e: java.awt.event.ComponentEvent) { if (textWidth() != renderedWidth) render() }
@@ -101,15 +101,14 @@ class LoginRequiredPanel(private val service: PipeDeckService, private val onSho
                     content.add(gap(16))
                     content.add(text("If the page shows a token instead of signing you in (for example, the browser is on another machine), copy it and paste it here.", muted = true))
                     content.add(gap(6))
-                    content.add(row(ActionLink("Paste Token…") { pasteToken() }))
+                    content.add(row(ActionLink("Paste Token…") { TokenPaste.start(service) }))
                 }
-                pasteError?.let {
+                service.pasteError?.let {
                     content.add(gap(8))
                     content.add(text(StringUtil.escapeXmlEntities(it)).apply { foreground = JBColor.RED })
                 }
             }
             else -> {
-                pasteError = null
                 if (login is LoginState.Failed) {
                     content.add(text(StringUtil.escapeXmlEntities(login.message)).apply { foreground = JBColor.RED })
                     content.add(gap(10))
@@ -129,6 +128,9 @@ class LoginRequiredPanel(private val service: PipeDeckService, private val onSho
                 ))
                 content.add(gap(14))
                 val links = mutableListOf<Component>()
+                if (target != null) links += ActionLink("Paste Token…") { TokenPaste.start(service) }.apply {
+                    toolTipText = "For when the sign-in page shows a token instead of signing you in (e.g. the browser is on another machine)"
+                }
                 command?.let { c -> links += ActionLink("Copy command") { CopyPasteManager.getInstance().setContents(StringSelection(c)) } }
                 links += ActionLink("Retry") { service.refreshNow() }
                 if (s.pipelines.isNotEmpty()) links += ActionLink("Show last known status") { onShowLastKnown() }
@@ -136,24 +138,6 @@ class LoginRequiredPanel(private val service: PipeDeckService, private val onSho
             }
         }
         content.revalidate(); content.repaint()
-    }
-
-    private var pasteError: String? = null
-
-    /** Asks for the token shown on the sign-in page and hands it to the waiting Fly process (decision 108). */
-    private fun pasteToken() {
-        val dialog = PasteTokenDialog(service.loginTarget ?: "this target")
-        if (!dialog.showAndGet()) { dialog.clear(); return }
-        val token = dialog.takeToken()
-        pasteError = null
-        render()
-        com.intellij.openapi.application.ApplicationManager.getApplication().executeOnPooledThread {
-            val error = service.submitToken(token)
-            com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater {
-                pasteError = error
-                render()
-            }
-        }
     }
 
     override fun dispose() {}

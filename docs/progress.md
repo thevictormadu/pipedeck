@@ -117,3 +117,4 @@ Decision 107 folded into 1.2.0 (CHANGELOG Improved, change notes); still not tag
 Paste a token to sign in (decision 108). 300 tests, verifyPlugin compatible on all 5 IDEs.
 Decision 108 folded into 1.2.0; still not tagged.
 Sign-in done elsewhere noticed; paste diagnostics (decision 109, in 1.2.0). 300 tests, verifyPlugin compatible on all 5 IDEs.
+Paste Token in the banner and before sign-in (decision 110, in 1.2.0). 300 tests, verifyPlugin compatible on all 5 IDEs.

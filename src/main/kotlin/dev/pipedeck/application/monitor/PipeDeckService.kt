@@ -609,6 +609,15 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     private val flyLogin = dev.pipedeck.infrastructure.fly.FlyLogin(ProcessCommandRunner(maxConcurrent = 1, maxStreams = 1), flyCli::executable)
     private var loginJob: Job? = null
 
+    /** Set by "Paste Token…" before Fly has printed its address; the dialog opens once it has (UI only). */
+    @Volatile var pasteWhenReady = false
+
+    /** Why the last pasted token could not be handed to Fly; null when it was (or none was pasted). */
+    @Volatile var pasteError: String? = null
+        private set
+
+    fun setPasteError(message: String?) { pasteError = message; touch() }
+
     /** Shape of the last pasted token handed to Fly, for the error text if Concourse rejects it. Never the token. */
     @Volatile private var pastedShape: String? = null
 
@@ -626,6 +635,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         if (login is LoginState.Waiting) return
         login = LoginState.Waiting(target, null)
         pastedShape = null
+        pasteError = null
         touch()
         loginJob = scope.launch {
             val outcome = flyLogin.login(target) { url -> login = LoginState.Waiting(target, url); touch() }
@@ -633,7 +643,10 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
                 dev.pipedeck.infrastructure.fly.FlyLogin.Outcome.Success -> LoginState.Idle
                 dev.pipedeck.infrastructure.fly.FlyLogin.Outcome.TimedOut -> LoginState.Failed("Login was not completed within 5 minutes.")
                 is dev.pipedeck.infrastructure.fly.FlyLogin.Outcome.Failed ->
-                    LoginState.Failed(outcome.message + (pastedShape?.let { " PipeDeck passed Fly the pasted token as \"$it\"." } ?: ""))
+                    LoginState.Failed(outcome.message + (pastedShape?.let {
+                        " PipeDeck passed Fly the pasted token as \"$it\". After `fly logout` the browser can still show the revoked token: " +
+                            "log out of the Concourse web UI (or use a private window) and sign in again to get a new one."
+                    } ?: ""))
             }
             pastedShape = null
             touch()
@@ -665,6 +678,8 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
     fun cancelLogin() {
         loginJob?.cancel()
         loginJob = null
+        pasteWhenReady = false
+        pasteError = null
         login = LoginState.Idle
         touch()
     }

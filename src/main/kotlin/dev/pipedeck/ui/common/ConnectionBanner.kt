@@ -30,7 +30,7 @@ class ConnectionBanner(
     val component = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS); border = JBUI.Borders.empty(2, 8) }
 
     init {
-        service.addListener(this) { render(service.state) }
+        service.addListener(this) { TokenPaste.onUpdate(service); render(service.state) }
         render(service.state)
     }
 
@@ -63,12 +63,23 @@ class ConnectionBanner(
                 component.add(text("<b>${StringUtil.escapeXmlEntities(title)}</b>"))
                 component.add(text(StringUtil.escapeXmlEntities(f.message)))
                 // Logging in only ever starts from an explicit click (decision 58); otherwise the command is shown to copy.
-                if (f.reason == FailureReason.AUTH_EXPIRED && service.loginTarget != null) component.add(
-                    if (service.login is dev.pipedeck.application.monitor.LoginState.Waiting) row(
-                        JBLabel("Waiting for the browser sign-in…", AnimatedIcon.Default.INSTANCE, JBLabel.LEFT),
-                        ActionLink("Cancel") { service.cancelLogin() },
-                    ) else row(ActionLink("Log In with Browser…") { service.startLogin() }),
-                )
+                if (f.reason == FailureReason.AUTH_EXPIRED && service.loginTarget != null) {
+                    val login = service.login
+                    val paste = ActionLink("Paste Token…") { TokenPaste.start(service) }.apply {
+                        toolTipText = "For when the sign-in page shows a token instead of signing you in (e.g. the browser is on another machine)"
+                    }
+                    component.add(
+                        if (login is dev.pipedeck.application.monitor.LoginState.Waiting) row(*listOfNotNull<java.awt.Component>(
+                            JBLabel("Waiting for the browser sign-in…", AnimatedIcon.Default.INSTANCE, JBLabel.LEFT),
+                            paste.takeIf { login.url != null },
+                            login.url?.let { url -> ActionLink("Copy sign-in link") { CopyPasteManager.getInstance().setContents(StringSelection(url)) } },
+                            ActionLink("Cancel") { service.cancelLogin() },
+                        ).toTypedArray()) else row(ActionLink("Log In with Browser…") { service.startLogin() }, paste),
+                    )
+                    (service.pasteError ?: (login as? dev.pipedeck.application.monitor.LoginState.Failed)?.message)?.let {
+                        component.add(text("<span style='color:${com.intellij.ui.ColorUtil.toHtmlColor(com.intellij.ui.JBColor.RED)}'>${StringUtil.escapeXmlEntities(it)}</span>"))
+                    }
+                }
                 f.hint?.let { hint ->
                     val label = if (f.reason == FailureReason.AUTH_EXPIRED) "Run in a terminal:" else "To check, run:"
                     component.add(row(

@@ -385,3 +385,6 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 ## Sign-in done elsewhere (decision 109)
 - `FlyLoginTest`: "Bearer Bearer x" normalised to one type; shape text.
 - Manual: `fly -t T logout`, wait for Sign in to Concourse, then `fly -t T login` in a terminal: the page goes away within a few seconds without Retry. A rejected pasted token names its shape ("Bearer + N characters").
+
+## Paste Token in the banner (decision 110)
+- Manual: `fly -t T logout`, then Show last known status: the banner shows Log In with Browser… and Paste Token…. Paste Token… starts the sign-in and opens the dialog by itself. To get a token, log out of the Concourse web UI first (or use a private window) – after `fly logout` the browser still holds the revoked token – then open `<concourse>/login?fly_port=1`, sign in and copy the token.
