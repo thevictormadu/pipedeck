@@ -112,3 +112,4 @@ Compare builds (decision 104). 290 tests, verifyPlugin compatible on all 5 IDEs.
 Consistent empty, loading and error states (decision 105). 292 tests, verifyPlugin compatible on all 5 IDEs.
 Pull request links (decision 106). 297 tests, verifyPlugin compatible on all 5 IDEs.
 Release 1.2.0 prepared (decisions 89–106), not published: version 1.2.0, CHANGELOG section, Marketplace change notes. 297 tests, verifyPlugin compatible on all 5 IDEs; `build/distributions/pipedeck-1.2.0.zip`.
+Redundancy cleanup (decision 107). 297 tests, verifyPlugin compatible on all 5 IDEs.

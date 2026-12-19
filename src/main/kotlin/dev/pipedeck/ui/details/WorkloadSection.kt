@@ -239,7 +239,6 @@ internal class WorkloadSection(private val project: Project, private val key: Pi
             terminal = if (KubeTerminal.available()) ({ deploymentTerminal(b) }) else null,
             podTerminal = if (KubeTerminal.available()) ({ p -> podTerminal(b, p, mainContainer(b, p)) }) else null,
             place = if (link.isRelease) null else place(b),
-            showName = link.isRelease || sharedName == null,
         ))
     }
 

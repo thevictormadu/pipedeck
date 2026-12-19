@@ -56,7 +56,6 @@ internal object WorkloadCard {
         /** Where it runs, as shown under the title; null when the section already says it (e.g. inside a release). */
         val place: String? = null,
         /** False when the section header already names every workload (they all share one name). */
-        val showName: Boolean = true,
     )
 
     val TERMINAL_ICON: Icon get() = AllIcons.Nodes.Console
@@ -115,7 +114,8 @@ internal object WorkloadCard {
         val health = s?.health ?: WorkloadHealth.UNKNOWN
         val pill = BadgeComponent().apply { update(badge(health), false, false) }
         val auto = b.provenance == WorkloadBinding.PROVENANCE_AUTO
-        val name = title(b.environment, b.name.takeIf { actions.showName }, "auto".takeIf { auto },
+        // The environment (and release) is the row selected in the first column; the details name the Deployment.
+        val name = title(b.name, null, "auto".takeIf { auto },
             if (auto) "Linked automatically: a Deployment with exactly this pipeline's name in one of your namespaces. Remove it from the ⋮ menu if it is wrong." else null)
         val west = JPanel(BorderLayout(JBUI.scale(6), 0)).apply {
             isOpaque = false; add(flow(pill), BorderLayout.WEST); add(name, BorderLayout.CENTER)

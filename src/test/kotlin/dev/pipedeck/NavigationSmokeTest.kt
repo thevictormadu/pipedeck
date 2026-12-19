@@ -157,14 +157,12 @@ class NavigationSmokeTest : BasePlatformTestCase() {
             panel.showResources()
             for (w in listOf(420, 900)) paint(panel.component, w, "detail-resources")
 
-            // Pausing (as the confirmed command would) shows up as the first reason after the refresh.
+            // Pausing (as the confirmed command would) shows the header notice after the refresh; the builds pane does not repeat it.
             kotlinx.coroutines.runBlocking { service.runCommand(dev.pipedeck.domain.ports.PipelineCommand.SetPipelinePaused(key, true)) }
-            com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("paused", {
-                panel.stuckFindings().firstOrNull()?.text?.startsWith("The pipeline is paused") == true
-            }, 20)
             val notice = com.intellij.util.ui.UIUtil.uiTraverser(panel.component).filter(javax.swing.JPanel::class.java)
                 .first { it.accessibleContext.accessibleName == "Pipeline paused" }
-            assertTrue("paused notice shown", notice.isVisible)
+            com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("paused", { notice.isVisible }, 20)
+            assertTrue("paused not repeated in the builds pane", panel.stuckFindings().none { it.kind == dev.pipedeck.domain.model.StuckExplainer.Kind.PIPELINE_PAUSED })
             paint(panel.component, 900, "detail-paused")
             kotlinx.coroutines.runBlocking { service.runCommand(dev.pipedeck.domain.ports.PipelineCommand.SetPipelinePaused(key, false)) }
             com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching("unpaused", { !notice.isVisible }, 20)

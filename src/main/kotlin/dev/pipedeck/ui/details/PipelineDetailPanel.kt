@@ -279,6 +279,7 @@ class PipelineDetailPanel(
         val view = service.view(key)
         title.text = key.name
         tagStrip.tags = instanceChips(key.instanceVars)
+        tagStrip.isVisible = tagStrip.tags.isNotEmpty()
         val fresh = when {
             state.lastSuccess == null -> "not refreshed yet"
             state.restored && state.failure == null -> "last known ${StatusUi.clock(state.lastSuccess)}, refreshing…"
@@ -295,7 +296,8 @@ class PipelineDetailPanel(
             return
         }
         val s = view.summary
-        tagStrip.tags = listOfNotNull(Tag("paused", RowColors.paused).takeIf { s.paused }) + instanceChips(key.instanceVars)
+        tagStrip.tags = instanceChips(key.instanceVars) // "paused" is the notice below the status
+        tagStrip.isVisible = tagStrip.tags.isNotEmpty()
         pausedNotice.isVisible = s.paused; pausedGap.isVisible = s.paused
         if (toolbarPaused != view.snapshot.paused) { toolbarPaused = view.snapshot.paused; toolbar.updateActionsAsync() }
         unpauseLink.isVisible = service.buildCommandsEnabled
@@ -331,7 +333,7 @@ class PipelineDetailPanel(
             when {
                 failing.size == 1 -> add("${failing[0].key.name} failed")
                 failing.isNotEmpty() -> add("${failing.size} of ${jobs.size} jobs failed")
-                s.primary == BuildStatus.SUCCEEDED -> add(if (jobs.size == 1) "1 job succeeded" else "All ${jobs.size} jobs succeeded")
+                s.primary == BuildStatus.SUCCEEDED -> add(if (jobs.size == 1) "1 job" else "${jobs.size} jobs")
             }
             if (running > 0) add("$running running")
             if (s.partial) add("partial data")
@@ -614,7 +616,9 @@ class PipelineDetailPanel(
     private fun updateStuck() {
         val view = service.view(key)
         val job = selectedJob?.let { k -> view?.snapshot?.jobs?.firstOrNull { it.key == k } }
-        val findings = if (view == null || job == null) emptyList() else StuckExplainer.explain(view.snapshot.paused, current(job), resources.resources)
+        // A paused pipeline is already stated (with Unpause…) under the header; it still suppresses the "Pending" guess.
+        val findings = if (view == null || job == null) emptyList()
+        else StuckExplainer.explain(view.snapshot.paused, current(job), resources.resources).filter { it.kind != StuckExplainer.Kind.PIPELINE_PAUSED }
         if (findings == stuckShown) return
         stuckShown = findings
         stuckNotice.removeAll()
@@ -650,9 +654,7 @@ class PipelineDetailPanel(
         }
         if (!service.buildCommandsEnabled) return@buildList
         when {
-            f.resource == null && f.text.startsWith("The pipeline is paused") ->
-                add(com.intellij.ui.components.ActionLink("Unpause pipeline…") { confirmAndRun(PipelineCommand.SetPipelinePaused(key, false)) })
-            f.resource == null && f.text.startsWith("This job is paused") ->
+            f.kind == StuckExplainer.Kind.JOB_PAUSED ->
                 add(com.intellij.ui.components.ActionLink("Unpause job…") { confirmAndRun(PipelineCommand.SetJobPaused(job.key, false)) })
             r != null && r.check?.status?.isProblem == true ->
                 add(com.intellij.ui.components.ActionLink("Check now…") { confirmAndRun(PipelineCommand.CheckResource(key, r.name)) })

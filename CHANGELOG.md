@@ -4,6 +4,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 `<change-notes>` in `plugin.xml`.
 
 ## Unreleased
+- Less repetition in the pipeline tab: a paused pipeline is stated once, in the notice under the status (with Unpause…), instead of also as a header tag and in the builds pane; a succeeded pipeline reads "Succeeded · 4 jobs" instead of "All 4 jobs succeeded"; the runtime details column names the Deployment only, since the environment is the row selected in the first column.
 
 ## 1.2.0 (18 Dec 2026)
 ### New

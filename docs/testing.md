@@ -372,3 +372,8 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 - `PrBranchesTest`: the resolver keeps the pull request (head branch only when that is all the version reports).
 - `NavigationSmokeTest.testRuntimeColumns…`: the lock block wording "this environment runs the holder's version".
 - Manual: open a PR instance tab: the PR title appears under the tags and opens the PR; Open Pull Request in the toolbar and the row menu; with build commits on, a build's menu has Open Commit in Browser (commit page) and Open Pull Request. Remove the PR resource's metadata (or use a pipeline without one): the address is guessed from the Git remote and the tooltip says so. An environment lock held by another PR's build shows "(another pipeline)" and an Open PR #N link. Sandbox: checkout-api PR #40/#77/#79 have demo PR titles.
+
+## Redundancy cleanup (decision 107)
+- Pause a pipeline: only the blue notice under the status says so (plus the toolbar Unpause); no "paused" header tag, no paused line above Recent builds. A paused job still shows its notice and Unpause Job… in the builds pane.
+- Succeeded pipeline header: "Succeeded · N jobs".
+- Runtime details column: title is the Deployment name (with "auto" when auto-linked), not the environment.
