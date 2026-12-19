@@ -18,8 +18,8 @@ class ProjectSettings : PersistentStateComponent<ProjectSettings.State> {
         var linkedResources: MutableMap<String, String> = mutableMapOf()
         /** Pipeline group keys whose "builds this project" suggestion the user dismissed. */
         var dismissedDiscoveries: MutableList<String> = mutableListOf()
-        /** Collapsed pipeline group keys in the Pipelines list, kept across restarts. */
-        var collapsedGroups: MutableList<String> = mutableListOf()
+        /** Pipeline group keys the user opened in the Pipelines list (groups start collapsed), kept across restarts. */
+        var expandedGroups: MutableList<String> = mutableListOf()
         /** User-confirmed pipeline → Kubernetes workload links (personal, never shared). */
         var workloadBindings: MutableList<WorkloadBindingState> = mutableListOf()
         /** "pipelineGroup|context|namespace|deployment" workload suggestions the user dismissed. */

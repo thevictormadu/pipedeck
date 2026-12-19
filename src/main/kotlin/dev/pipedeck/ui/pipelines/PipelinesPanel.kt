@@ -79,11 +79,11 @@ class PipelinesPanel(private val project: Project) : Disposable {
         }
     }
     private var relatedRevisions: List<String> = emptyList()
-    private val collapsed = dev.pipedeck.application.settings.ProjectSettings.getInstance(project).state.collapsedGroups.toMutableSet()
+    private val collapsed = dev.pipedeck.application.presentation.GroupFolds(
+        dev.pipedeck.application.settings.ProjectSettings.getInstance(project).state.expandedGroups, RELATED_GROUP)
 
     private fun saveCollapsed() {
-        dev.pipedeck.application.settings.ProjectSettings.getInstance(project).state.collapsedGroups =
-            collapsed.filter { it != RELATED_GROUP }.sorted().toMutableList()
+        dev.pipedeck.application.settings.ProjectSettings.getInstance(project).state.expandedGroups = collapsed.persisted()
     }
 
     /** Pipeline groups with a header (several instances, or instance variables), as in [refresh]. */
@@ -91,8 +91,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
         .filter { (_, g) -> g.size > 1 || g.any { it.key.instanceVars.isNotEmpty() } }.keys
 
     /** Collapses every pipeline group; "Related to your push" stays open, it is what you most likely want to see. */
-    fun collapseAll() { collapsed += groupKeys(); saveCollapsed(); refresh() }
-    fun expandAll() { collapsed.clear(); saveCollapsed(); refresh() }
+    fun collapseAll() { collapsed.collapseAll(); saveCollapsed(); refresh() }
+    fun expandAll() { collapsed.expandAll(groupKeys()); saveCollapsed(); refresh() }
     private var knownProblems: Set<String>? = null
     private var facets: List<VarFacet> = emptyList()
     private val facetChips = mutableListOf<FilterChip<VarChoice>>()
@@ -131,7 +131,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
     }
     private val collapseAllAction by lazy {
         action("Collapse All Groups", "Show only group headers (Related to your push stays open)", AllIcons.Actions.Collapseall,
-            enabled = { groupsShown && (groupKeys() - collapsed).isNotEmpty() }) { collapseAll() }
+            enabled = { groupsShown && groupKeys().any { it !in collapsed } }) { collapseAll() }
     }
 
     init {
@@ -291,12 +291,12 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private fun expandOnNewProblems(all: List<PipelineView>) {
         val now = all.filter { PipelinePresentation.attentionGroup(it.summary) == AttentionGroup.NEEDS_ATTENTION }
         val ids = now.map { it.key.stableId }.toSet()
-        knownProblems?.let { before -> now.filter { it.key.stableId !in before }.forEach { collapsed -= PipelinePresentation.pipelineGroupKey(it); saveCollapsed() } }
+        knownProblems?.let { before -> now.filter { it.key.stableId !in before }.forEach { collapsed.expand(PipelinePresentation.pipelineGroupKey(it)); saveCollapsed() } }
         knownProblems = ids
     }
 
     private fun toggleGroup(key: String) {
-        if (!collapsed.remove(key)) collapsed += key
+        collapsed.toggle(key)
         saveCollapsed()
         refresh()
     }

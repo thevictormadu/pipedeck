@@ -69,6 +69,18 @@ class PipelinePresentationTest {
     }
 
     @Test
+    fun `groups start collapsed and only opened ones are remembered`() {
+        val f = dev.pipedeck.application.presentation.GroupFolds(listOf("a"), "related")
+        assertFalse("a" in f); assertTrue("b" in f); assertFalse("related" in f); assertFalse(null in f)
+        f.toggle("b"); f.toggle("a"); f.toggle("related")
+        assertEquals(listOf("b"), f.persisted()); assertTrue("related" in f)
+        f.collapseAll()
+        assertTrue("b" in f); assertTrue("related" in f)
+        f.expandAll(listOf("a", "c"))
+        assertEquals(listOf("a", "c"), f.persisted()); assertFalse("related" in f); assertTrue("new" in f)
+    }
+
+    @Test
     fun `pipeline grouping keeps instances of one pipeline together in first-seen order`() {
         fun inst(name: String, vararg vars: Pair<String, JsonScalar>) = pipeline(name, vars = mapOf(*vars)).let { view(snapshot(it)) }
         val a1 = inst("api", "pr" to JsonScalar.Num("1"))
@@ -77,6 +89,11 @@ class PipelinePresentationTest {
         val groups = PipelinePresentation.group(listOf(a1, b, a2), RowGrouping.PIPELINE) { it }
         assertEquals(listOf("api", "web"), groups.map { it.title })
         assertEquals(listOf(a1, a2), groups[0].items)
+        // Inside a group, instances keep the Concourse order whatever the sort put first.
+        val prod = view(snapshot(pipeline("ui", vars = mapOf("target" to JsonScalar.Str("prod")))).copy(position = 3))
+        val ci = view(snapshot(pipeline("ui", vars = mapOf("phase" to JsonScalar.Str("ci")))).copy(position = 0))
+        val pr = view(snapshot(pipeline("ui", vars = mapOf("pr" to JsonScalar.Num("7")))).copy(position = 9))
+        assertEquals(listOf(ci, prod, pr), PipelinePresentation.group(listOf(pr, prod, ci), RowGrouping.PIPELINE) { it }.single().items)
         // Same name on another server is a different group.
         val other = view(snapshot(pipeline("api", server = "srv-2")))
         assertEquals(3, PipelinePresentation.group(listOf(a1, b, other), RowGrouping.PIPELINE) { it }.size)

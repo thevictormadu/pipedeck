@@ -34,6 +34,7 @@
           <li>Build logs: colours as in the Concourse web UI, Show Timestamps, Log Outline (steps, first errors), and the full log kept on disk beyond the line limit.</li>
           <li>Paste a token to sign in when the browser cannot hand the session back to Fly (e.g. browser on another machine).</li>
           <li>Browse buttons for the Fly, kubectl and AI tool paths in settings.</li>
+          <li>Pipeline groups start collapsed; instances inside a group keep the Concourse order.</li>
           <li>Amber pills for non-production environments (e.g. STABLE-IT).</li>
           <li>Sort by Concourse order: pipelines and instances in the order your team set in Concourse.</li>
           <li>Refresh buttons turn while a refresh runs.</li>

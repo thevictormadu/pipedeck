@@ -68,8 +68,13 @@ object PipelinePresentation {
             val buckets = items.groupBy { attentionGroup(viewOf(it).summary) }
             AttentionGroup.values().mapNotNull { g -> buckets[g]?.let { RowGroup(g.label, it) } }
         }
+        // Groups follow the sort (by their first instance); instances inside a group keep the Concourse order
+        // (ci, et, prod, PRs…) so they do not reshuffle with every build.
         RowGrouping.PIPELINE -> items.groupBy { pipelineGroupKey(viewOf(it)) }
-            .map { (k, list) -> RowGroup(viewOf(list.first()).key.name, list, k) }
+            .map { (k, list) ->
+                val ordered = list.sortedWith(compareBy<T> { viewOf(it).snapshot.position }.thenBy { viewOf(it).key.displayName.lowercase() })
+                RowGroup(viewOf(list.first()).key.name, ordered, k)
+            }
         RowGrouping.TEAM -> items.groupBy { viewOf(it).key.team }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
             .map { (team, list) -> RowGroup(team, list) }
     }

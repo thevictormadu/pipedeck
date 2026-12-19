@@ -126,3 +126,4 @@ Favourites load their job lists first; "loading jobs…" instead of "no jobs" (d
 Refresh buttons turn while refreshing (decision 116, in 1.2.0). 306 tests, verifyPlugin compatible on all 5 IDEs.
 Concourse order sort and tiebreak (decision 117, in 1.2.0). 307 tests, verifyPlugin compatible on all 5 IDEs.
 Amber environment pills (decision 118, in 1.2.0). 307 tests, verifyPlugin compatible on all 5 IDEs.
+Collapsed groups by default, Concourse order inside groups (decision 119, in 1.2.0). 308 tests, verifyPlugin compatible on all 5 IDEs.

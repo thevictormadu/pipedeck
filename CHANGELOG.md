@@ -7,6 +7,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 
 ## 1.2.0 (18 Dec 2026)
 ### New
+- **Calmer defaults for the Pipelines list:** pipeline groups start collapsed (headers still show counts, running and failing); open the ones you care about and PipeDeck remembers them. A group opens by itself when one of its pipelines newly fails. Inside a group, instances always keep the Concourse order (ci, et, stable-it, prod, then pull requests) while the groups themselves follow the chosen sort, so rows no longer reshuffle with every build. Defaults otherwise stay List, Recently updated, Group by Pipeline, All.
 - **Environment pills:** non-production targets or environments (e.g. STABLE-IT, STAGING) get an amber pill in capitals, like the red PROD pill, instead of a faint grey one.
 - **Concourse order:** View Options › Sort By › Concourse order lists pipelines, and the instances of each pipeline, in the order your team set in Concourse (`fly order-pipelines` / `order-instanced-pipelines`), as on the Concourse dashboard (e.g. ci, et, stable-it, prod, then pull requests). The other sorts use that order for ties, and Name keeps instances of one pipeline in Concourse order instead of alphabetical.
 - **Refresh shows progress:** the Refresh buttons (tool window, pipeline header, pods and events tabs) turn while a refresh runs.
