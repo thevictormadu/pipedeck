@@ -5,7 +5,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 
 ## Unreleased
 
-## 1.2.0 (18 Dec 2026)
+## 1.2.0 (20 Dec 2026)
 ### New
 - **Calmer defaults for the Pipelines list:** pipeline groups start collapsed (headers still show counts, running and failing); open the ones you care about and PipeDeck remembers them. A group opens by itself when one of its pipelines newly fails. Inside a group, instances always keep the Concourse order (ci, et, stable-it, prod, then pull requests) while the groups themselves follow the chosen sort, so rows no longer reshuffle with every build. Defaults otherwise stay List, Recently updated, Group by Pipeline, All.
 - **The favourite star is in the same place in List and Cards:** a pipeline group has its star at the right end of its header, and a single pipeline has a clickable star right after its name (filled when a favourite, shown on hover otherwise). Card footers now show only the notification bell.
