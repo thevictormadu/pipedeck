@@ -396,6 +396,9 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 ## Parallel jobs bracket (decision 112)
 - `JobStagesTest`: stage order and brackets for build → two parallel test jobs → integration → promote; no `passed` links keep order and draw nothing; upstream jobs outside the pipeline and cycles are safe. `FlyListingTest`: `passed` parsed.
 
+## One place for the favourite star (decision 121)
+- `NavigationSmokeTest.testStarAfterTheNameTogglesTheFavourite`: the star after a single pipeline's name is found and a click on it calls `onStar` (and not open); a click on the name does not toggle. PNG `star-after-name-400`; `cards-900` shows footers with only the bell. Manual: in List and Cards, Group by Pipeline: hover a header/section title, click its star; Group by None: hover a row/card, click the outline star after the name; card footers show only the bell.
+
 ## Colour is for status (decision 120)
 - `NavigationSmokeTest.testStatusBadgeKeepsItsSizeWhenItsCellIsAPixelShort`: fails without the minimum size (badge 0×0).
 - Headless `list-600.png`: filled, outlined status pills; job lead in grey.

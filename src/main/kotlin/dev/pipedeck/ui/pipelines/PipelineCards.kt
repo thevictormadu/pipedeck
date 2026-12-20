@@ -24,9 +24,10 @@ import javax.swing.ToolTipManager
 
 /**
  * Pipelines as Concourse-dashboard cards (decision 114): a status bar, the name and instance variables, the job graph
- * (one column per stage, parallel jobs stacked) and a footer with the status, bell and star. Sections follow the list's
- * grouping; collapsible section titles toggle like the list's group headers. Cards fill the width in as many columns
- * as fit. Keyboard: arrows move, Enter opens, Space toggles the bell, the context-menu key opens the menu.
+ * (one column per stage, parallel jobs stacked) and a footer with the status and bell. Sections follow the list's
+ * grouping; collapsible section titles toggle like the list's group headers. The favourite star sits where the list
+ * has it (decision 121): at the right end of a pipeline group's section title, or after the name of a single pipeline.
+ * Cards fill the width in as many columns as fit. Keyboard: arrows move, Enter opens, Space toggles the bell, the context-menu key opens the menu.
  */
 class PipelineCards<T>(
     private val describe: (T) -> Card,
@@ -35,6 +36,8 @@ class PipelineCards<T>(
     private val onStar: (T) -> Unit,
     private val onBell: (T) -> Unit,
     private val onSection: (String) -> Unit,
+    /** Click on a section title's star (sections with a non-null [Section.starred]). */
+    private val onSectionStar: (String) -> Unit = {},
 ) : javax.swing.JPanel(null), Scrollable {
 
     data class Section<T>(
@@ -42,6 +45,8 @@ class PipelineCards<T>(
         val detail: String? = null, val alert: String? = null,
         /** Non-null: the title toggles this group key; true while collapsed. */
         val collapsed: Boolean? = null,
+        /** Non-null: the title has a favourite star at its right end; true while a favourite. */
+        val starred: Boolean? = null,
     )
 
     data class Cell(val color: Color, val striped: Boolean = false)
@@ -53,6 +58,8 @@ class PipelineCards<T>(
         val tooltip: String?, val accessibleName: String,
         /** Shown instead of the graph when there are no columns. */
         val emptyText: String = "no jobs",
+        /** The star after the title is clickable (a single pipeline); shown on hover/selection when not [starred]. */
+        val starToggle: Boolean = false,
     )
 
     private sealed interface Box { val r: Rectangle }
@@ -75,7 +82,7 @@ class PipelineCards<T>(
             override fun mouseMoved(e: MouseEvent) {
                 val h = hitTarget(e.point)
                 if (h != hover) { hover = h; repaint() }
-                cursor = if (h is Pair<*, *> || h is Head) Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) else Cursor.getDefaultCursor()
+                cursor = if (h is Pair<*, *> || (h is Head && h.s.collapsed != null)) Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) else Cursor.getDefaultCursor()
             }
         })
         addMouseListener(object : MouseAdapter() {
@@ -87,6 +94,7 @@ class PipelineCards<T>(
                 when (val h = hitTarget(e.point)) {
                     is Head -> h.s.collapsed?.let { onSection(h.s.id) }
                     is Pair<*, *> -> {
+                        (h.first as? Head)?.let { onSectionStar(it.s.id); return }
                         @Suppress("UNCHECKED_CAST") val t = h.first as Tile<T>
                         select(tiles.indexOf(t))
                         if (h.second == STAR) onStar(t.item) else onBell(t.item)
@@ -169,24 +177,50 @@ class PipelineCards<T>(
 
     private fun tileAt(p: Point): Tile<T>? = tiles.firstOrNull { it.r.contains(p) }
 
-    /** A [Head], a [Tile], or a (tile, STAR/BELL) pair for the footer icons. */
+    /** A [Head], a [Tile], or a (head/tile, STAR/BELL) pair for the clickable icons. */
     private fun hitTarget(p: Point): Any? {
-        boxes.firstOrNull { it is Head && it.r.contains(p) }?.let { return it }
+        (boxes.firstOrNull { it is Head && it.r.contains(p) } as Head?)?.let { h ->
+            return if (h.s.starred != null && headStarRect(h.r).contains(p)) h to STAR else h
+        }
         val t = tileAt(p) ?: return null
-        val (star, bell) = iconRects(t.r)
+        val c = describe(t.item)
         return when {
-            star.contains(p) -> t to STAR
-            bell.contains(p) -> t to BELL
+            bellRect(t.r).contains(p) -> t to BELL
+            c.starToggle && titleLayout(t, c).star?.contains(p) == true -> t to STAR
             else -> t
         }
     }
 
-    private fun iconRects(r: Rectangle): Pair<Rectangle, Rectangle> {
-        val s = JBUI.scale(22)
-        val y = r.y + r.height - JBUI.scale(FOOTER) + (JBUI.scale(FOOTER) - s) / 2
-        val star = Rectangle(r.x + r.width - JBUI.scale(8) - s, y, s, s)
-        val bell = Rectangle(star.x - s - JBUI.scale(2), y, s, s)
-        return star to bell
+    private fun iconSize() = JBUI.scale(22)
+
+    private fun bellRect(r: Rectangle): Rectangle {
+        val s = iconSize()
+        return Rectangle(r.x + r.width - JBUI.scale(8) - s, r.y + r.height - JBUI.scale(FOOTER) + (JBUI.scale(FOOTER) - s) / 2, s, s)
+    }
+
+    private fun headStarRect(r: Rectangle): Rectangle {
+        val s = iconSize()
+        return Rectangle(r.x + r.width - s, r.y + r.height - JBUI.scale(3) - s, s, s)
+    }
+
+    private fun titleFont(c: Card): Font = UIUtil.getLabelFont().deriveFont(if (c.unread) Font.BOLD else Font.PLAIN)
+
+    private class TitleLayout(val text: String, val star: Rectangle?)
+
+    /** The title after the unread dot, shortened to leave room for its star (single pipelines only). */
+    private fun titleLayout(t: Tile<T>, c: Card): TitleLayout {
+        val r = t.r
+        val inner = r.x + JBUI.scale(10)
+        val innerW = r.width - JBUI.scale(20)
+        val y = r.y + JBUI.scale(BAR) + JBUI.scale(8)
+        val x = inner + if (c.unread) JBUI.scale(6) + JBUI.scale(5) else 0
+        val fm = getFontMetrics(titleFont(c))
+        val title = c.title ?: return TitleLayout("", null)
+        val s = iconSize()
+        val room = if (c.starToggle) s else 0
+        val text = fit(title, fm, inner + innerW - x - room)
+        val star = if (c.starToggle) Rectangle(x + fm.stringWidth(text), y + (fm.height - s) / 2, s, s) else null
+        return TitleLayout(text, star)
     }
 
     // ---- layout
@@ -236,7 +270,7 @@ class PipelineCards<T>(
     override fun getScrollableTracksViewportHeight() = false
 
     override fun getToolTipText(e: MouseEvent): String? = when (val h = hitTarget(e.point)) {
-        is Pair<*, *> -> {
+        is Pair<*, *> -> (h.first as? Head)?.let { if (it.s.starred == true) "Favourite pipeline (all instances). Click to remove" else "Add pipeline to Favourites" } ?: run {
             @Suppress("UNCHECKED_CAST") val c = describe((h.first as Tile<T>).item)
             if (h.second == STAR) (if (c.starred) "Remove from Favourites" else "Add to Favourites")
             else (if (c.subscribed) "Subscribed: click or Space to unsubscribe" else "Subscribe to notifications (Space)")
@@ -287,6 +321,11 @@ class PipelineCards<T>(
         g.font = smallFont()
         h.s.detail?.let { g.color = UIUtil.getContextHelpForeground(); g.drawString("  $it", x, base); x += g.fontMetrics.stringWidth("  $it") }
         h.s.alert?.let { g.color = RowColors.failure; g.drawString("  ·  $it", x, base) }
+        h.s.starred?.let { fav ->
+            val onStar = (hover as? Pair<*, *>)?.first === h
+            // Like the list's group header: always shown for a favourite, otherwise while hovering the title.
+            if (fav || onStar || hover === h) paintIconButton(g, if (fav) AllIcons.Nodes.Favorite else AllIcons.Nodes.NotFavoriteOnHover, headStarRect(r), onStar)
+        }
     }
 
     private fun paintCard(g: Graphics2D, t: Tile<T>) {
@@ -307,7 +346,7 @@ class PipelineCards<T>(
         val innerW = r.width - JBUI.scale(20)
         // title + instance lines
         var y = r.y + JBUI.scale(BAR) + JBUI.scale(8)
-        val titleFont = UIUtil.getLabelFont().deriveFont(if (c.unread) Font.BOLD else Font.PLAIN)
+        val titleFont = titleFont(c)
         var lineX = inner
         if (c.unread) {
             g.color = RowColors.unread
@@ -319,7 +358,11 @@ class PipelineCards<T>(
             g.font = titleFont
             g.color = UIUtil.getLabelForeground()
             val fm = g.fontMetrics
-            g.drawString(fit(c.title, fm, inner + innerW - lineX), lineX, y + fm.ascent)
+            val tl = titleLayout(t, c)
+            g.drawString(tl.text, lineX, y + fm.ascent)
+            tl.star?.takeIf { c.starred || isSel || isHover }?.let {
+                paintIconButton(g, if (c.starred) AllIcons.Nodes.Favorite else AllIcons.Nodes.NotFavoriteOnHover, it, hover == (t to STAR))
+            }
             y += fm.height + JBUI.scale(1)
             lineX = inner
         }
@@ -355,10 +398,9 @@ class PipelineCards<T>(
         c.footerIcon?.let { it.paintIcon(this, g, fx, fy - it.iconHeight / 2); fx += it.iconWidth + JBUI.scale(5) }
         g.font = smallFont()
         g.color = c.footerColor ?: UIUtil.getContextHelpForeground()
-        val (star, bell) = iconRects(r)
+        val bell = bellRect(r)
         g.drawString(fit(c.footerText, g.fontMetrics, bell.x - fx - JBUI.scale(4)), fx, fy + g.fontMetrics.ascent / 2 - JBUI.scale(1))
         paintIconButton(g, if (c.subscribed) dev.pipedeck.ui.common.StatusUi.bellFilled else dev.pipedeck.ui.common.StatusUi.bell, bell, hover == (t to BELL))
-        paintIconButton(g, if (c.starred) AllIcons.Nodes.Favorite else AllIcons.Nodes.NotFavoriteOnHover, star, hover == (t to STAR))
         g.clip = old
         // outline
         g.stroke = BasicStroke(if (isSel) JBUI.scale(2).toFloat() else 1f)

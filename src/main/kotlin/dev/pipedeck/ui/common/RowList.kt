@@ -179,12 +179,40 @@ private class TitleComponent : JComponent() {
     var tags: List<Tag> = emptyList()
     var bold = false
     var unread = false
-    /** Small star after the name: the pipeline is a favourite. */
+    /** Star after the name: filled when the pipeline is a favourite. */
     var star = false
+    /** Shows an outline star after the name (hover/selection on a row whose star is clickable). */
+    var starHint = false
     var selectedFg: Color? = null
 
     override fun getPreferredSize(): Dimension = Dimension(JBUI.scale(40), getFontMetrics(nameFont()).height)
     private fun nameFont(): Font = UIUtil.getLabelFont().let { if (bold) it.deriveFont(Font.BOLD) else it }
+
+    private class Geometry(val name: String, val starX: Int?, val tags: List<Tag>)
+
+    /** Name (shortened to fit), star position and the chips that fit; shared by painting and hit testing. */
+    private fun geometry(fm: FontMetrics, tfm: FontMetrics): Geometry {
+        val gap = JBUI.scale(6)
+        val dot = JBUI.scale(7)
+        val starIcon = AllIcons.Nodes.Favorite
+        val starW = if ((star || starHint) && text.isNotEmpty()) JBUI.scale(4) + starIcon.iconWidth else 0
+        val dotW = (if (unread) gap + dot else 0) + starW
+        var shownTags = tags
+        // Chips sit after the name with a gap; with no name the first chip starts at the left edge.
+        fun tagsWidth() = shownTags.sumOf { gap + TagPainter.width(tfm, it) } - if (text.isEmpty() && !unread && shownTags.isNotEmpty()) gap else 0
+        while (shownTags.isNotEmpty() && fm.stringWidth(text) + dotW + tagsWidth() > width) shownTags = shownTags.dropLast(1)
+        val nameRoom = width - dotW - tagsWidth()
+        val name = if (text.isEmpty()) "" else dev.pipedeck.application.presentation.PipelinePresentation.middleEllipsis(text) { fm.stringWidth(it) <= nameRoom }
+        return Geometry(name, if (starW > 0) fm.stringWidth(name) + JBUI.scale(4) else null, shownTags)
+    }
+
+    /** The star's bounds in this component, when one is shown. */
+    fun starBounds(): Rectangle? {
+        val icon = AllIcons.Nodes.Favorite
+        val x = geometry(getFontMetrics(nameFont()), getFontMetrics(smallFont())).starX ?: return null
+        val pad = JBUI.scale(3)
+        return Rectangle(x - pad, (height - icon.iconHeight) / 2 - pad, icon.iconWidth + 2 * pad, icon.iconHeight + 2 * pad)
+    }
 
     override fun paintComponent(g: Graphics) {
         val g2 = g.smooth()
@@ -193,27 +221,22 @@ private class TitleComponent : JComponent() {
             val tagFont = smallFont(); val tfm = g2.getFontMetrics(tagFont)
             val gap = JBUI.scale(6)
             val dot = JBUI.scale(7)
-            val starIcon = AllIcons.Nodes.Favorite
-            val starW = if (star && text.isNotEmpty()) JBUI.scale(4) + starIcon.iconWidth else 0
-            val dotW = (if (unread) gap + dot else 0) + starW
-            var shownTags = tags
-            // Chips sit after the name with a gap; with no name the first chip starts at the left edge.
-            fun tagsWidth() = shownTags.sumOf { gap + TagPainter.width(tfm, it) } - if (text.isEmpty() && !unread && shownTags.isNotEmpty()) gap else 0
-            while (shownTags.isNotEmpty() && fm.stringWidth(text) + dotW + tagsWidth() > width) shownTags = shownTags.dropLast(1)
-            val nameRoom = width - dotW - tagsWidth()
-            val name = if (text.isEmpty()) "" else dev.pipedeck.application.presentation.PipelinePresentation.middleEllipsis(text) { fm.stringWidth(it) <= nameRoom }
+            val geo = geometry(fm, tfm)
+            val name = geo.name
+            val shownTags = geo.tags
+            val starIcon = if (star) AllIcons.Nodes.Favorite else AllIcons.Nodes.NotFavoriteOnHover
             val base = (height - fm.height) / 2 + fm.ascent
             g2.font = font; g2.color = selectedFg ?: UIUtil.getListForeground()
             g2.drawString(name, 0, base)
             var x = fm.stringWidth(name)
-            if (starW > 0) {
-                starIcon.paintIcon(this, g2, x + JBUI.scale(4), (height - starIcon.iconHeight) / 2)
-                x += starW
+            geo.starX?.let { sx ->
+                starIcon.paintIcon(this, g2, sx, (height - starIcon.iconHeight) / 2)
+                x = sx + starIcon.iconWidth
             }
             if (unread) {
                 g2.color = RowColors.unread
                 g2.fillOval(x + if (name.isEmpty()) 0 else gap, (height - dot) / 2, dot, dot)
-                x += if (name.isEmpty()) dot else dotW
+                x += if (name.isEmpty()) dot else gap + dot
             }
             g2.font = tagFont
             for ((i, t) in shownTags.withIndex()) {
@@ -412,6 +435,25 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
         headerPanel.border = JBUI.Borders.empty(12, 12, 4, 12)
     }
 
+    /** Whether [p] (list coordinates) is on the star after the name of the row at [index] in [cell]. */
+    fun starAt(list: JList<out T>, value: T, index: Int, cell: Rectangle, p: Point): Boolean {
+        val c = getListCellRendererComponent(list, value, index, false, false)
+        // A click comes with hover, so the outline star counts even when this render would hide it.
+        if (describe(value).starToggle) title.starHint = !title.star
+        c.setBounds(0, 0, cell.width, cell.height)
+        fun layoutAll(x: Component) { if (x is Container) { x.doLayout(); x.components.forEach(::layoutAll) } }
+        layoutAll(c)
+        if (!title.isShowingIn(c)) return false
+        val r = title.starBounds() ?: return false
+        return SwingUtilities.convertRectangle(title, r, c).contains(p.x - cell.x, p.y - cell.y)
+    }
+
+    private fun Component.isShowingIn(root: Component): Boolean {
+        var x: Component? = this
+        while (x != null && x !== root) { if (!x.isVisible) return false; x = x.parent }
+        return x === root
+    }
+
     private fun applyLayout(compact: Boolean) {
         if (layoutCompact == compact) return
         layoutCompact = compact
@@ -477,7 +519,7 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
         applyLayout(compact)
         val fg = if (selected) list.selectionForeground else null
 
-        title.text = c.title; title.tags = c.tags; title.bold = c.bold; title.unread = c.unread; title.star = c.starred; title.selectedFg = fg
+        title.text = c.title; title.tags = c.tags; title.bold = c.bold; title.unread = c.unread; title.star = c.starred; title.starHint = c.starToggle && !c.starred && (hovered || selected); title.selectedFg = fg
         badge.update(c.badge, selected, compact)
         badge.foreground = fg ?: UIUtil.getListForeground()
         badgeBox.isVisible = c.badge != null
@@ -566,6 +608,8 @@ data class RowContent(
     val trailingTooltip: String? = null,
     /** The row's pipeline is a favourite (shown as a small star after the name). */
     val starred: Boolean = false,
+    /** The star after the name is clickable (RowList onStar); an outline star shows on hover/selection when not [starred]. */
+    val starToggle: Boolean = false,
     /** Extra left inset in pixels (already scaled), e.g. for members of a group. */
     val indent: Int = 0,
     /** Non-null for members of an expanded group: draws the tree guide (and the accent on it). */
@@ -637,6 +681,8 @@ class RowList<T>(
     private val menu: (T) -> DefaultActionGroup?,
     private val onTrailing: ((T) -> Unit)? = null,
     private val onAction: ((T, String) -> Unit)? = null,
+    /** Click on the star after the name (rows with [RowContent.starToggle]). */
+    private val onStar: ((T) -> Unit)? = null,
 ) : JBList<T>(model) {
     var compact = false
         set(v) { if (field != v) { field = v; updateUI(); cellRenderer = RowRenderer(describe) } }
@@ -686,6 +732,9 @@ class RowList<T>(
                     val a = actionIndexAt(i, e)
                     if (a >= 0 && onAction != null) {
                         onAction.invoke(item, describe(item).actions[a].id); return
+                    }
+                    if (onStar != null && describe(item).starToggle && onStarAt(i, e.point)) {
+                        onStar.invoke(item); return
                     }
                     if (onTrailing != null && describe(item).trailingIcon != null &&
                         inPinZone(i, e)) {
@@ -748,6 +797,16 @@ class RowList<T>(
         return (e.x - (right - n * slot)) / slot
     }
 
+    /** The row renderer (JBList may wrap it for expandable items). */
+    @Suppress("UNCHECKED_CAST")
+    val rowRenderer: RowRenderer<T>?
+        get() = ((cellRenderer as? com.intellij.ui.ExpandedItemListCellRendererWrapper<*>)?.wrappee ?: cellRenderer) as? RowRenderer<T>
+
+    private fun onStarAt(i: Int, p: Point): Boolean {
+        val r = rowRenderer ?: return false
+        return r.starAt(this, model.getElementAt(i), i, getCellBounds(i, i), p)
+    }
+
     /** The pin sits at the right end of the title line. */
     private fun inPinZone(i: Int, e: MouseEvent): Boolean {
         val b = getCellBounds(i, i)
@@ -760,6 +819,7 @@ class RowList<T>(
         val c = describe(model.getElementAt(i))
         actionIndexAt(i, event).takeIf { it >= 0 }?.let { return c.actions[it].tooltip }
         if (c.trailingIcon != null && inPinZone(i, event)) return c.trailingTooltip
+        if (c.starToggle && onStar != null && onStarAt(i, event.point)) return if (c.starred) "Remove from Favourites" else "Add to Favourites"
         if (c.header != null) return null
         return c.tooltip
     }

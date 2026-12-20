@@ -607,6 +607,32 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         assertTrue(b.height > 0)
     }
 
+    fun testStarAfterTheNameTogglesTheFavourite() {
+        // Decision 121: a single pipeline's star sits after its name and is clickable; the name itself still opens.
+        var starred = false
+        var stars = 0
+        var opened = 0
+        val list = dev.pipedeck.ui.common.RowList(
+            com.intellij.ui.CollectionListModel(listOf("p")),
+            { dev.pipedeck.ui.common.RowContent("my-pipeline", "my-pipeline", starred = starred, starToggle = true) },
+            { it }, { opened++ }, { null }, onStar = { stars++; starred = !starred },
+        )
+        paint(list, 400, "star-after-name", 80)
+        val cell = list.getCellBounds(0, 0)
+        val r = list.rowRenderer!!
+        val y = cell.y + cell.height / 4
+        val hit = (cell.x until cell.x + cell.width).firstOrNull { r.starAt(list, "p", 0, cell, java.awt.Point(it, y)) }
+            ?: (cell.y until cell.y + cell.height).firstNotNullOfOrNull { yy -> (cell.x until cell.x + cell.width).firstOrNull { r.starAt(list, "p", 0, cell, java.awt.Point(it, yy)) }?.let { java.awt.Point(it, yy) } }?.x
+        assertNotNull("a star after the name", hit)
+        fun click(x: Int, yy: Int) = list.dispatchEvent(java.awt.event.MouseEvent(list, java.awt.event.MouseEvent.MOUSE_CLICKED, 0, 0, x, yy, x, yy, 1, false, java.awt.event.MouseEvent.BUTTON1))
+        val starY = (cell.y until cell.y + cell.height).first { r.starAt(list, "p", 0, cell, java.awt.Point(hit!!, it)) }
+        click(hit!! + 2, starY + 2)
+        assertEquals(1, stars)
+        assertTrue(starred)
+        click(cell.x + 3, starY + 2)
+        assertEquals(1, stars)
+    }
+
     private fun paint(c: javax.swing.JComponent, width: Int, label: String, height: Int = 900) {
         c.setSize(width, height)
         repeat(3) {

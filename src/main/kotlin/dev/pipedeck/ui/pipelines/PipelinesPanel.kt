@@ -100,9 +100,9 @@ class PipelinesPanel(private val project: Project) : Disposable {
 
     private val list = RowList(
         CollectionListModel<Row>(), ::describe, { it.view?.key?.displayName ?: it.missingId ?: "" },
-        { open(it) }, ::menu, { toggleBell(it) },
+        { open(it) }, ::menu, { toggleBell(it) }, onStar = { togglePin(it) },
     )
-    private val cards = PipelineCards<Row>(::card, { open(it) }, ::menu, { togglePin(it) }, { toggleBell(it) }, { toggleGroup(it) })
+    private val cards = PipelineCards<Row>(::card, { open(it) }, ::menu, { togglePin(it) }, { toggleBell(it) }, { toggleGroup(it) }, { service.toggleFavouriteGroup(it) })
     private val listScroll = JBScrollPane(list)
     private val cardsScroll = JBScrollPane(cards).apply { border = JBUI.Borders.empty() }
     private val center = JPanel(java.awt.CardLayout()).apply { add(listScroll, "list"); add(cardsScroll, "cards") }
@@ -631,8 +631,9 @@ class PipelinesPanel(private val project: Project) : Disposable {
                 time, if (fav) "favourite" else null, if (subscribed) "subscribed" else null,
             ).joinToString(", "),
             bold = isUnread, unread = isUnread, tags = tags,
-            // Inside a group the header carries the star.
+            // Inside a group the header carries the star; a single pipeline has it after its name.
             starred = fav && !r.inGroup,
+            starToggle = !r.inGroup && r.related == null,
             badge = statusBadge(s.primary),
             detailLead = detailLead, detail = detail,
             jobDots = jobs.map { it.status },
@@ -750,6 +751,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
                 detail = buildList { add("${h.count}"); if (h.running > 0) add("${h.running} running") }.joinToString(" · "),
                 alert = if (h.failing > 0) "${h.failing} failing" else null,
                 collapsed = h.groupKey in collapsed,
+                starred = if (grouping == RowGrouping.PIPELINE && h.groupKey != RELATED_GROUP) h.groupKey in service.attention.favourites else null,
             )
             items = ArrayList()
         }
@@ -761,7 +763,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private fun card(r: Row): PipelineCards.Card {
         val v = r.view ?: return PipelineCards.Card(
             r.missingId!!.split('|').drop(3).joinToString(" "), listOf("No longer visible to you"), RowColors.neutral, emptyList(),
-            AllIcons.General.Warning, "unavailable", RowColors.warning, starred = true, subscribed = false, unread = false,
+            AllIcons.General.Warning, "unavailable", RowColors.warning, starred = true, subscribed = false, unread = false, starToggle = true,
             tooltip = "This favourite is no longer visible to you. It is kept, not remapped.", accessibleName = "Favourite no longer available",
         )
         val row = describe(r)
@@ -796,7 +798,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             lines = (if (multiTeam && !r.inGroup) listOf(v.key.team) else emptyList()) + vars,
             bar = if (s.paused) RowColors.paused else statusTint(s.primary),
             columns = columns, footerIcon = icon, footerText = text, footerColor = color,
-            starred = service.isFavourite(v.key), subscribed = service.isSubscribed(v.key), unread = row.unread,
+            starred = service.isFavourite(v.key), starToggle = !r.inGroup && r.related == null, subscribed = service.isSubscribed(v.key), unread = row.unread,
             tooltip = row.tooltip, accessibleName = row.accessibleName,
             emptyText = if (v.snapshot.jobsComplete) "no jobs" else "loading jobs…",
         )

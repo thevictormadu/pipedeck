@@ -13,7 +13,7 @@
 | Plugin dependencies | `com.intellij.modules.platform` only (no Rider/Java modules) | `plugin.xml` |
 
 ## Plugin verifier, 1.2.0 (18 Dec 2026, prepared, not published)
-All **Compatible**, same counts as during 1.1.x development (no new experimental usages): `IC-251.23774.435` (2 deprecated, 2 experimental), `IC-252.23892.409` (2), `IU-253.28294.334` (2), `RD-262.10315.191` (4, 1 scheduled for removal), `IU-263.9005.84` (5, 1 scheduled for removal); no override-only usages (the pods popup menu reads `childActionsOrStubs` instead of calling `getChildren`, which failed `verifyPlugin` and CI). `pipedeck-1.2.0.zip` SHA-256 `bf463f52bd2b63744110cbbef4c6ec1ce5f45e0d4af3c6d9efac4bdf5b7337c5`.
+All **Compatible**, same counts as during 1.1.x development (no new experimental usages): `IC-251.23774.435` (2 deprecated, 2 experimental), `IC-252.23892.409` (2), `IU-253.28294.334` (2), `RD-262.10315.191` (4, 1 scheduled for removal), `IU-263.9005.84` (5, 1 scheduled for removal); no override-only usages (the pods popup menu reads `childActionsOrStubs` instead of calling `getChildren`, which failed `verifyPlugin` and CI). `pipedeck-1.2.0.zip` SHA-256 `5d26bb4dd4406602f5e96a15d27d5b8d3fe5b3002ef1a6c68b4af1f7550e2bb1`.
 
 ## Plugin verifier, 1.1.0 (18 Dec 2026, prepared, not published)
 All **Compatible**, same counts as 1.0.1 (no new deprecated, experimental or internal usages): `IC-251.23774.435` (2 deprecated, 2 experimental), `IC-252.23892.409` (2), `IU-253.28294.334` (2), `RD-262.10315.191` (4), `IU-263.8311.190` (5). `pipedeck-1.1.0.zip` SHA-256 `6a34730cf6c033823238f984b650240b99394ad48770b6eb9f9683840a1da32b`.
