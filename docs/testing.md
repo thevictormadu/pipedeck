@@ -398,8 +398,8 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 
 ## Colour is for status (decision 120)
 - `NavigationSmokeTest.testStatusBadgeKeepsItsSizeWhenItsCellIsAPixelShort`: fails without the minimum size (badge 0×0).
-- Headless `list-600.png`: status as icon and word (Failed in red), no pill fill.
-- Manual (sandbox IDE): Failed/Succeeded/Unknown visible with icons; all chips grey including PROD; red bar on failing rows; "partial data" on partial rows.
+- Headless `list-600.png`: filled, outlined status pills; job lead in grey.
+- Manual (sandbox IDE): chips CI/ET/CD/STABLE-IT/PROD/PR monochrome with outline and readable text; Failed/Succeeded pills filled; red bar on failing rows; "partial data" on partial rows.
 
 ## Collapsed groups and order inside groups (decision 119)
 - `PipelinePresentationTest`: `groups start collapsed and only opened ones are remembered` (toggle, collapse/expand all, related group) and grouping keeps instances in position order whatever the sort put first.

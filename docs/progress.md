@@ -127,4 +127,4 @@ Refresh buttons turn while refreshing (decision 116, in 1.2.0). 306 tests, verif
 Concourse order sort and tiebreak (decision 117, in 1.2.0). 307 tests, verifyPlugin compatible on all 5 IDEs.
 Amber environment pills (decision 118, in 1.2.0). 307 tests, verifyPlugin compatible on all 5 IDEs.
 Collapsed groups by default, Concourse order inside groups (decision 119, in 1.2.0). 308 tests, verifyPlugin compatible on all 5 IDEs.
-Colour is for status: all instance chips grey, status as icon and word without a pill, badge collapse fix (decision 120, in 1.2.0). 309 tests, verifyPlugin compatible on all 5 IDEs.
+Colour is for status: monochrome outlined chips, outlined status pills, muted job lead, badge collapse fix (decision 120, in 1.2.0). 309 tests, verifyPlugin compatible on all 5 IDEs.

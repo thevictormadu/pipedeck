@@ -51,7 +51,7 @@ fun statusTint(s: BuildStatus): Color = when (s) {
 
 fun statusBadge(s: BuildStatus): Badge = Badge(s.label, StatusUi.icon(s), statusTint(s))
 
-/** Status: coloured icon plus plain text, no background (colour is kept for status, decision 120). Never colour alone. */
+/** Rounded status pill: icon plus text on a tinted, outlined background. Never colour alone. */
 data class Badge(val text: String, val icon: Icon, val tint: Color)
 
 fun smallFont(): Font = UIUtil.getLabelFont().deriveFont(UIUtil.getFontSize(UIUtil.FontSize.SMALL))
@@ -72,9 +72,9 @@ class BadgeComponent : JComponent() {
         val fm = getFontMetrics(smallFont())
         preferredSize = when {
             b == null -> Dimension(0, 0)
-            compact -> Dimension(b.icon.iconWidth + JBUI.scale(4), b.icon.iconHeight + JBUI.scale(4))
+            compact -> Dimension(b.icon.iconWidth + JBUI.scale(8), b.icon.iconHeight + JBUI.scale(4))
             else -> Dimension(
-                b.icon.iconWidth + JBUI.scale(4) + fm.stringWidth(b.text) + JBUI.scale(8),
+                JBUI.scale(6) + b.icon.iconWidth + JBUI.scale(4) + fm.stringWidth(b.text) + JBUI.scale(9),
                 maxOf(b.icon.iconHeight, fm.height) + JBUI.scale(4),
             )
         }
@@ -88,11 +88,14 @@ class BadgeComponent : JComponent() {
         val b = badge ?: return
         val g2 = g.smooth()
         try {
-            val ix = if (iconOnly) (width - b.icon.iconWidth) / 2 else 0
+            g2.color = Color(b.tint.red, b.tint.green, b.tint.blue, if (selected) 80 else 48)
+            g2.fillRoundRect(0, 0, width, height, height, height)
+            g2.color = Color(b.tint.red, b.tint.green, b.tint.blue, 120)
+            g2.drawRoundRect(0, 0, width - 1, height - 1, height, height)
+            val ix = if (iconOnly) (width - b.icon.iconWidth) / 2 else JBUI.scale(6)
             b.icon.paintIcon(this, g2, ix, (height - b.icon.iconHeight) / 2)
             if (!iconOnly) {
-                // Problems keep their colour in the word too, so they stand out without a fill or a row bar.
-                g2.font = smallFont(); g2.color = if (!selected && b.tint == RowColors.failure) b.tint else foreground
+                g2.font = smallFont(); g2.color = foreground
                 val fm = g2.fontMetrics
                 g2.drawString(b.text, ix + b.icon.iconWidth + JBUI.scale(4), (height - fm.height) / 2 + fm.ascent)
             }
@@ -120,9 +123,13 @@ private object TagPainter {
         val w = width(fm, t)
         val th = fm.height
         val ty = (h - th) / 2
-        val c = selectedFg ?: t.tint ?: UIUtil.getContextHelpForeground()
-        g2.color = Color(c.red, c.green, c.blue, if (t.tint != null && selectedFg == null) 46 else 40)
-        g2.fillRoundRect(x, ty, w, th, JBUI.scale(6), JBUI.scale(6))
+        // Untinted chips (phase, environment, PR) are monochrome but readable: list foreground fill, outline and text.
+        val c = selectedFg ?: t.tint ?: UIUtil.getListForeground()
+        val arc = JBUI.scale(6)
+        g2.color = Color(c.red, c.green, c.blue, if (t.tint != null && selectedFg == null) 46 else 28)
+        g2.fillRoundRect(x, ty, w, th, arc, arc)
+        g2.color = Color(c.red, c.green, c.blue, if (t.tint != null) 120 else 90)
+        g2.drawRoundRect(x, ty, w - 1, th - 1, arc, arc)
         g2.color = c
         g2.drawString(t.text, x + pad(), ty + fm.ascent)
         return w
@@ -477,7 +484,8 @@ class RowRenderer<T>(private val describe: (T) -> RowContent) : ListCellRenderer
 
         line2.clear()
         c.detailLead?.let {
-            line2.append(it, SimpleTextAttributes.REGULAR_ATTRIBUTES)
+            // Muted like the rest of the line: the status pill carries the emphasis.
+            line2.append(it, SimpleTextAttributes.GRAYED_ATTRIBUTES)
             if (c.detail.isNotEmpty()) line2.append("  ·  ", SimpleTextAttributes.GRAYED_ATTRIBUTES)
         }
         line2.append(c.detail, SimpleTextAttributes.GRAYED_ATTRIBUTES)
