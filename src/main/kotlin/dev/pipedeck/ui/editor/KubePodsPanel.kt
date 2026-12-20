@@ -101,7 +101,7 @@ class KubePodsPanel(private val project: Project, private val file: KubePodsFile
         PopupHandler.installPopupMenu(table, DefaultActionGroup().apply {
             add(object : com.intellij.openapi.actionSystem.ActionGroup(), com.intellij.openapi.project.DumbAware {
                 override fun getChildren(e: com.intellij.openapi.actionSystem.AnActionEvent?) =
-                    selectedLive().singleOrNull()?.let { actions.menuGroup(file.binding, it).getChildren(e) }
+                    selectedLive().singleOrNull()?.let { actions.menuGroup(file.binding, it).childActionsOrStubs }
                         ?: arrayOf(copyNames())
                 override fun getActionUpdateThread() = com.intellij.openapi.actionSystem.ActionUpdateThread.EDT
             }.apply { isPopup = false })

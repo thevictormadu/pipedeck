@@ -43,6 +43,7 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 - Changed: lines that look like errors are no longer turned red (that hid the build's own colours); they keep their gutter and scrollbar marks.
 
 ### Fixed
+- **CI:** `verifyPlugin` failed on an override-only API call in the pods popup menu; it now reads the menu's actions without invoking `getChildren`.
 - **Open Commit in Browser on pull-request inputs:** "Open Commit in Browser" on a pull-request input opened the pull request; it now opens the commit, and "Open Pull Request" opens the PR.
 - **Mouse wheel did not scroll build and pod logs** (since the Follow Output fix); only dragging the scrollbar worked.
 - **Running pipeline row named the failed job:** a pipeline with a running build and an earlier failure showed "Running" next to the failed job (e.g. "Running · stubbed_nft_tests #2 · build #3 running"). The row now leads with the running build and adds "stubbed_nft_tests #2 failed" after it, like the pipeline tab's header. A failed pipeline still leads with the failure.
