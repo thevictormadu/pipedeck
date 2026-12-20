@@ -1,0 +1,34 @@
+name: Bug report
+description: Report something that is not working in PipeDeck
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: IDE, plugin version and operating system
+      placeholder: "IntelliJ IDEA 2026.1, PipeDeck x.y.z, macOS / Windows / Linux"
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Logs or screenshots
+      description: Please remove tokens, private repository or pipeline names, and other private data first.

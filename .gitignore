@@ -10,3 +10,10 @@ local.properties
 # Never commit real CI fixtures, tokens or corporate exports
 fixtures-private/
 *.env
+
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.keystore

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Support and questions
+    url: https://github.com/thevictormadu/pipedeck/blob/main/SUPPORT.md
+    about: Read this first if you are not sure whether something is a bug.
+  - name: Security problem
+    url: https://github.com/thevictormadu/pipedeck/blob/main/SECURITY.md
+    about: Report security problems privately, not in a public issue.
