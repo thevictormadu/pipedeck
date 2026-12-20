@@ -592,8 +592,8 @@ class PipelinesPanel(private val project: Project) : Disposable {
             earlier?.let { add("${it.key.title} failed") }
             if (s.failureWhileRunning && lead == null && earlier == null) add("previous failure")
             if (jobs.isEmpty()) add(if (p.jobsComplete) "no jobs" else "loading jobs…")
-            // "Partial data" is in the banner and the tooltip, not repeated on every row.
-            if (!s.partial && s.primary == BuildStatus.UNKNOWN) s.reason?.let { add(it) }
+            if (s.partial) add("partial data")
+            else if (s.primary == BuildStatus.UNKNOWN) s.reason?.let { add(it) }
         }
         val detailLead = lead ?: running
         val detail = extras.joinToString("  ·  ")
@@ -614,7 +614,6 @@ class PipelinesPanel(private val project: Project) : Disposable {
             s.lastActivityAt?.let { append("<br>Last activity: ").append(StatusUi.absolute(it)) }
             append("<br>Observed: ").append(StatusUi.absolute(s.observedAt))
             s.reason?.let { append("<br>").append(esc(it)) }
-            if (s.partial) append("<br>Partial data")
             if (jobs.isNotEmpty()) {
                 append("<br><br>")
                 jobs.forEach { j -> append(esc(j.name)).append(": ").append(j.status?.label ?: "never run").append("<br>") }
@@ -634,9 +633,10 @@ class PipelinesPanel(private val project: Project) : Disposable {
             bold = isUnread, unread = isUnread, tags = tags,
             // Inside a group the header carries the star.
             starred = fav && !r.inGroup,
-            badge = statusBadge(s.primary).takeIf { s.primary != BuildStatus.UNKNOWN },
+            badge = statusBadge(s.primary),
             detailLead = detailLead, detail = detail,
             jobDots = jobs.map { it.status },
+            accent = if (s.primary.isProblem) RowColors.failure else null,
             tint = if (s.paused) RowColors.pausedRow else null,
             tooltip = tooltip,
             trailingText = time,
@@ -671,6 +671,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             badge = statusBadge(b.status),
             detailLead = b.key.title,
             detail = listOfNotNull(verb, if (relatedRevisions.size > 1) "after ${rb.track.short}" else null).joinToString("  ·  "),
+            accent = if (b.status.isProblem) RowColors.failure else null,
             tooltip = "<html><b>${StringUtil.escapeXmlEntities(b.key.title)}</b> in ${StringUtil.escapeXmlEntities(rb.pipeline.displayName)}<br>" +
                 StringUtil.escapeXmlEntities(why) + "</html>",
             trailingText = time,

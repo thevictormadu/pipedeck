@@ -116,6 +116,7 @@ internal class ResourcesSection(
             tags = tags,
             badge = badge,
             detail = "${r.type}  ·  $checked",
+            accent = if (check?.status?.isProblem == true) RowColors.failure else null,
             tooltip = "<html><b>${StringUtil.escapeXmlEntities(r.name)}</b> (${StringUtil.escapeXmlEntities(r.type)})<br>" +
                 (check?.let { "Last check ${it.status.label.lowercase()}" + (it.endedAt?.let { t -> " at ${StatusUi.absolute(t)}" } ?: "") } ?: "No check build") +
                 pin + "</html>",

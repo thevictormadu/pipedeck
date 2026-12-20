@@ -596,6 +596,17 @@ class NavigationSmokeTest : BasePlatformTestCase() {
         paint(input, 460, "namespace-pills", 120)
     }
 
+    fun testStatusBadgeKeepsItsSizeWhenItsCellIsAPixelShort() {
+        // GridBagLayout uses minimum sizes when the cell is short; the badge must not collapse to nothing.
+        val b = dev.pipedeck.ui.common.BadgeComponent()
+        b.update(dev.pipedeck.ui.common.statusBadge(dev.pipedeck.domain.model.BuildStatus.FAILED), false, false)
+        val box = javax.swing.JPanel(java.awt.GridBagLayout()).apply { add(b) }
+        val p = box.preferredSize
+        box.setSize(p.width, p.height - 1); box.doLayout()
+        assertEquals(p.width, b.width)
+        assertTrue(b.height > 0)
+    }
+
     private fun paint(c: javax.swing.JComponent, width: Int, label: String, height: Int = 900) {
         c.setSize(width, height)
         repeat(3) {

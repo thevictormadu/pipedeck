@@ -397,8 +397,9 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 - `JobStagesTest`: stage order and brackets for build → two parallel test jobs → integration → promote; no `passed` links keep order and draw nothing; upstream jobs outside the pipeline and cycles are safe. `FlyListingTest`: `passed` parsed.
 
 ## Colour is for status (decision 120)
-- Headless `list-600.png`: status as icon and word (Failed in red), no pill fill, no row bar, no Unknown badge (new-pipeline, data-export).
-- Manual (sandbox IDE): chips CI/ET/CD/STABLE-IT/PR grey, PROD red; partial rows show "Partial data" only in the tooltip.
+- `NavigationSmokeTest.testStatusBadgeKeepsItsSizeWhenItsCellIsAPixelShort`: fails without the minimum size (badge 0×0).
+- Headless `list-600.png`: status as icon and word (Failed in red), no pill fill.
+- Manual (sandbox IDE): Failed/Succeeded/Unknown visible with icons; all chips grey including PROD; red bar on failing rows; "partial data" on partial rows.
 
 ## Collapsed groups and order inside groups (decision 119)
 - `PipelinePresentationTest`: `groups start collapsed and only opened ones are remembered` (toggle, collapse/expand all, related group) and grouping keeps instances in position order whatever the sort put first.

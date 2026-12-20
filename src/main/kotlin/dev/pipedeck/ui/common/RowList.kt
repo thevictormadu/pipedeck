@@ -78,6 +78,8 @@ class BadgeComponent : JComponent() {
                 maxOf(b.icon.iconHeight, fm.height) + JBUI.scale(4),
             )
         }
+        // GridBagLayout falls back to the minimum size when its cell is a pixel short; keep it at the preferred size.
+        minimumSize = preferredSize
         toolTipText = b?.text
         invalidate()
     }
@@ -102,9 +104,8 @@ class BadgeComponent : JComponent() {
 data class Tag(val text: String, val tint: Color? = null)
 
 fun tagTint(kind: TagKind): Color? = when (kind) {
-    // Only production is coloured, as a risk marker; phase, environment and PR stay quiet (decision 120).
-    TagKind.PRODUCTION -> RowColors.failure
-    TagKind.PHASE, TagKind.PR, TagKind.ENVIRONMENT, TagKind.NEUTRAL -> null
+    // Instance chips are all quiet grey; colour is kept for status (decision 120). Kinds still drive order and case.
+    TagKind.PHASE, TagKind.PR, TagKind.PRODUCTION, TagKind.ENVIRONMENT, TagKind.NEUTRAL -> null
 }
 
 fun instanceChips(vars: Map<String, dev.pipedeck.domain.model.JsonScalar>): List<Tag> =
