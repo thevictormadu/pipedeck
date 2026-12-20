@@ -800,7 +800,6 @@ class PipelineDetailPanel(
             badge = statusBadge(b.status),
             tags = listOfNotNull(commit?.let { Tag(it.short + (it.label?.let { l -> " $l" } ?: "")) }),
             detail = listOfNotNull(timing.takeIf { it.isNotEmpty() }, commit?.let(::commitLine)).joinToString("  ·  "),
-            accent = if (b.status.isProblem) RowColors.failure else null,
             tooltip = "<html><b>#$n</b> ${b.status.label}<br>Started ${b.startedAt?.let { StatusUi.absolute(it) } ?: "unknown"}" +
                 (b.finishedAt?.let { "<br>Finished ${StatusUi.absolute(it)}" } ?: "") +
                 "<br>Build ID ${StringUtil.escapeXmlEntities(b.key.id)}" + commitTooltip(b) + "</html>",

@@ -35,7 +35,7 @@
           <li>Paste a token to sign in when the browser cannot hand the session back to Fly (e.g. browser on another machine).</li>
           <li>Browse buttons for the Fly, kubectl and AI tool paths in settings.</li>
           <li>Pipeline groups start collapsed; instances inside a group keep the Concourse order.</li>
-          <li>Amber pills for non-production environments (e.g. STABLE-IT).</li>
+          <li>Fewer colours in lists: grey phase/environment/PR chips (PROD stays red), status as icon and word without a pill, no Unknown badge or red row bar.</li>
           <li>Sort by Concourse order: pipelines and instances in the order your team set in Concourse.</li>
           <li>Refresh buttons turn while a refresh runs.</li>
           <li>Cards layout (View Options › Layout): pipelines as Concourse-style cards with a mini job graph; favourites load their jobs first.</li>

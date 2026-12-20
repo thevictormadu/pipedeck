@@ -127,3 +127,4 @@ Refresh buttons turn while refreshing (decision 116, in 1.2.0). 306 tests, verif
 Concourse order sort and tiebreak (decision 117, in 1.2.0). 307 tests, verifyPlugin compatible on all 5 IDEs.
 Amber environment pills (decision 118, in 1.2.0). 307 tests, verifyPlugin compatible on all 5 IDEs.
 Collapsed groups by default, Concourse order inside groups (decision 119, in 1.2.0). 308 tests, verifyPlugin compatible on all 5 IDEs.
+Colour is for status: grey chips except PROD, status without pill, no Unknown badge, red row bar or per-row partial data (decision 120, in 1.2.0). 308 tests, verifyPlugin compatible on all 5 IDEs.

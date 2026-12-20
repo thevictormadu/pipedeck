@@ -51,7 +51,7 @@ fun statusTint(s: BuildStatus): Color = when (s) {
 
 fun statusBadge(s: BuildStatus): Badge = Badge(s.label, StatusUi.icon(s), statusTint(s))
 
-/** Rounded status pill: icon plus text on a tinted background. Never colour alone. */
+/** Status: coloured icon plus plain text, no background (colour is kept for status, decision 120). Never colour alone. */
 data class Badge(val text: String, val icon: Icon, val tint: Color)
 
 fun smallFont(): Font = UIUtil.getLabelFont().deriveFont(UIUtil.getFontSize(UIUtil.FontSize.SMALL))
@@ -72,9 +72,9 @@ class BadgeComponent : JComponent() {
         val fm = getFontMetrics(smallFont())
         preferredSize = when {
             b == null -> Dimension(0, 0)
-            compact -> Dimension(b.icon.iconWidth + JBUI.scale(8), b.icon.iconHeight + JBUI.scale(4))
+            compact -> Dimension(b.icon.iconWidth + JBUI.scale(4), b.icon.iconHeight + JBUI.scale(4))
             else -> Dimension(
-                JBUI.scale(6) + b.icon.iconWidth + JBUI.scale(4) + fm.stringWidth(b.text) + JBUI.scale(9),
+                b.icon.iconWidth + JBUI.scale(4) + fm.stringWidth(b.text) + JBUI.scale(8),
                 maxOf(b.icon.iconHeight, fm.height) + JBUI.scale(4),
             )
         }
@@ -86,12 +86,11 @@ class BadgeComponent : JComponent() {
         val b = badge ?: return
         val g2 = g.smooth()
         try {
-            g2.color = Color(b.tint.red, b.tint.green, b.tint.blue, if (selected) 80 else 48)
-            g2.fillRoundRect(0, 0, width, height, height, height)
-            val ix = if (iconOnly) (width - b.icon.iconWidth) / 2 else JBUI.scale(6)
+            val ix = if (iconOnly) (width - b.icon.iconWidth) / 2 else 0
             b.icon.paintIcon(this, g2, ix, (height - b.icon.iconHeight) / 2)
             if (!iconOnly) {
-                g2.font = smallFont(); g2.color = foreground
+                // Problems keep their colour in the word too, so they stand out without a fill or a row bar.
+                g2.font = smallFont(); g2.color = if (!selected && b.tint == RowColors.failure) b.tint else foreground
                 val fm = g2.fontMetrics
                 g2.drawString(b.text, ix + b.icon.iconWidth + JBUI.scale(4), (height - fm.height) / 2 + fm.ascent)
             }
@@ -103,11 +102,9 @@ class BadgeComponent : JComponent() {
 data class Tag(val text: String, val tint: Color? = null)
 
 fun tagTint(kind: TagKind): Color? = when (kind) {
-    TagKind.PHASE -> JBColor(0x5B57D1, 0x9C98F5)
-    TagKind.PR -> JBColor(0x1F7A99, 0x5BB4D2)
+    // Only production is coloured, as a risk marker; phase, environment and PR stay quiet (decision 120).
     TagKind.PRODUCTION -> RowColors.failure
-    TagKind.ENVIRONMENT -> JBColor(0x9A6700, 0xE0A63C)
-    TagKind.NEUTRAL -> null
+    TagKind.PHASE, TagKind.PR, TagKind.ENVIRONMENT, TagKind.NEUTRAL -> null
 }
 
 fun instanceChips(vars: Map<String, dev.pipedeck.domain.model.JsonScalar>): List<Tag> =
