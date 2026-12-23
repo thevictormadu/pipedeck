@@ -5,6 +5,10 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 
 ## Unreleased
 
+## 1.2.1 (23 Dec 2026)
+- Pipeline cards now fit their visible labels and use the full graph width, even for a single job.
+- In AI Summary settings, Select… loads models from the configured Codex, Copilot, Claude Code or Gemini CLI. Custom commands use manual model entry.
+
 ## 1.2.0 (20 Dec 2026)
 ### New
 - **Calmer defaults for the Pipelines list:** pipeline groups start collapsed (headers still show counts, running and failing); open the ones you care about and PipeDeck remembers them. A group opens by itself when one of its pipelines newly fails. Inside a group, instances always keep the Concourse order (ci, et, stable-it, prod, then pull requests) while the groups themselves follow the chosen sort, so rows no longer reshuffle with every build. Defaults otherwise stay List, Recently updated, Group by Pipeline, All.

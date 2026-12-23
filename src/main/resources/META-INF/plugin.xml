@@ -23,50 +23,10 @@
         requests to that target's own server. Not affiliated with or endorsed by the Concourse project.</p>
     ]]></description>
     <change-notes><![CDATA[
-        <p><b>1.2.0</b></p>
+        <p><b>1.2.1</b></p>
         <ul>
-          <li>Runtime in columns: linked workloads, a Helm release's Deployments (scaled-to-0 stubs folded, Helm tests listed) and the selected Deployment's details, like a file browser.</li>
-          <li>Link a whole Helm release (now the default), choose which of its Deployments to show; suggestions and automatic links per release.</li>
-          <li>Pods tab: a sortable pods table per Deployment (or Helm tests) with logs, previous logs, events, shell and copy actions.</li>
-          <li>Environment locks: a Lease held by a pipeline while it tests is shown with the build and pull request holding it; leader pods are tagged.</li>
-          <li>Compare builds: two finished builds' logs side by side in the diff viewer, with times and durations masked.</li>
-          <li>Pull request links: PR pipelines show their PR title and open the PR; "My branch" finds PR pipelines.</li>
-          <li>Build logs: colours as in the Concourse web UI, Show Timestamps, Log Outline (steps, first errors), and the full log kept on disk beyond the line limit.</li>
-          <li>Paste a token to sign in when the browser cannot hand the session back to Fly (e.g. browser on another machine).</li>
-          <li>Browse buttons for the Fly, kubectl and AI tool paths in settings.</li>
-          <li>Pipeline groups start collapsed; instances inside a group keep the Concourse order.</li>
-          <li>The favourite star sits in the same place in List and Cards: on the group header, or after a single pipeline's name.</li>
-          <li>Fewer colours in lists: monochrome outlined instance chips, outlined status pills, muted job text.</li>
-          <li>Sort by Concourse order: pipelines and instances in the order your team set in Concourse.</li>
-          <li>Refresh buttons turn while a refresh runs.</li>
-          <li>Cards layout (View Options › Layout): pipelines as Concourse-style cards with a mini job graph; favourites load their jobs first.</li>
-          <li>Jobs as a simple graph: status cards ordered by stage, parallel jobs share a card, lines join stages.</li>
-          <li>Fewer balloons: later results of a pipeline update its open balloon instead of adding new ones.</li>
-          <li>Consistent loading and error messages with Try Again; one build status everywhere; fresher job details while builds run.</li>
-          <li>Less repetition: a paused pipeline is stated once, the summary no longer repeats the status, runtime details name only the Deployment.</li>
-          <li>Fixed: Follow Output switching itself off, mouse-wheel scrolling in logs, running builds shown as Pending, and a running pipeline row naming an earlier failure.</li>
-        </ul>
-        <p><b>1.1.0</b></p>
-        <ul>
-          <li>Why is it stuck: pending or stuck builds explained (paused pipeline or job, failing or missing input checks, pinned inputs), with links to fix them.</li>
-          <li>Resources tab: type, last check with its log, and pinned version for each resource.</li>
-          <li>More opt-in build actions, each confirmed: pause/unpause pipeline and job, check resource now, pin and unpin versions.</li>
-          <li>Navigate › Concourse Pipeline or Job: jump to any pipeline or job by typing.</li>
-          <li>Optional build commits: the commit each build used, read from the Concourse API with your existing <code>fly login</code>.</li>
-          <li>Kubernetes: namespaces next to yours are discovered through HNC and searched for matching Deployments in the background; exact name matches in your namespaces are linked automatically (tagged "auto").</li>
-          <li>Paused pipelines stand out: a "paused" tag, a light blue row and an Unpause link in details.</li>
-          <li>Searchable context and namespace pickers; settings text wraps to the window; Pause/Resume Monitoring button shows its state.</li>
-          <li>Fixed flicker in the Recent builds list while a build is pending, shifting row icons on hover, and the Pause/Unpause button updating late.</li>
-          <li>The Runtime section no longer refreshes while monitoring is paused.</li>
-        </ul>
-        <p><b>1.0.1</b>: fixes the Marketplace compatibility report for IntelliJ-based IDEs 2025.1–2025.2 (Terminal API). No functional changes.</p>
-        <p><b>1.0.0</b>: first public release.</p>
-        <ul>
-          <li>Pipelines tab for Concourse via <code>fly</code>: several teams, status and favourites filters, "recently updated" order.</li>
-          <li>Pipeline details with jobs and builds, notifications for followed pipelines, live build logs in editor tabs.</li>
-          <li>Optional build actions (trigger, rerun with same inputs, abort), each confirmed.</li>
-          <li>Optional read-only Kubernetes view and "Summarise with AI" using your own AI CLI.</li>
-          <li>Works in IntelliJ-based IDEs 2025.1 and later (Rider, IntelliJ IDEA, WebStorm, PyCharm, GoLand…).</li>
+          <li>Pipeline cards now fit their visible labels and use the full graph width, even for a single job.</li>
+          <li>In AI Summary settings, Select… loads models from the configured Codex, Copilot, Claude Code or Gemini CLI. Custom commands use manual model entry.</li>
         </ul>
     ]]></change-notes>
 

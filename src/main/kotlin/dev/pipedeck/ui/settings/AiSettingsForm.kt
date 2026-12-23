@@ -10,6 +10,7 @@ import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBTextField
 import com.intellij.ui.dsl.builder.*
 import com.intellij.ui.layout.ComponentPredicate
+import com.intellij.ui.layout.not
 import com.intellij.ui.layout.selected
 import dev.pipedeck.application.ai.AiCommand
 import dev.pipedeck.application.ai.AiPreset
@@ -26,7 +27,7 @@ import java.time.Duration
 
 /**
  * AI Summary settings (decision 76): off by default; a CLI preset, its executable, an optional model (empty = the
- * CLI's default) with a "Select…" list of suggestions, a custom argument template, and a Test that sends no log.
+ * CLI's default) with a "Select…" list from the CLI, a custom argument template, and a Test that sends no log.
  */
 internal class AiSettingsForm(private val s: AppSettings.State) {
     private val enabled = JBCheckBox("Offer \"Summarise with AI\" for failed builds, build and pod logs, and events")
@@ -36,6 +37,8 @@ internal class AiSettingsForm(private val s: AppSettings.State) {
             ?.let { (Executables.resolve(it, null) as? Executables.Resolution.Found)?.path?.toString() }
     }
     private val modelField = JBTextField().apply { emptyText.text = "CLI default" }
+    private val loading = com.intellij.ui.components.JBLabel()
+    private var fetching = false
     private val argsField = JBTextField().apply { emptyText.text = "--model {model}" }
     private lateinit var detected: javax.swing.JEditorPane
     private lateinit var testResult: javax.swing.JEditorPane
@@ -74,7 +77,9 @@ internal class AiSettingsForm(private val s: AppSettings.State) {
                 cell(modelField).bindText(s::aiModel).columns(COLUMNS_MEDIUM)
                     .validationOnInput { if (!AiCommand.validModel(it.text)) error("Letters, digits and . _ : / @ + - only") else null }
                 link("Select…") { selectModel(it.source as java.awt.Component) }
-                    .applyToComponent { toolTipText = "Pick a suggested model; you can also type any model your CLI accepts" }
+                    .applyToComponent { toolTipText = "Load models from the selected CLI" }
+                    .visibleIf(!custom)
+                cell(loading).visibleIf(!custom)
             }.enabledIf(on).rowComment("Leave empty to use the CLI's default model (no model flag is passed).")
             row {
                 button("Test") { test() }.comment("Sends a fixed one-line prompt with no log, to check the command, sign-in and model.")
@@ -102,8 +107,34 @@ internal class AiSettingsForm(private val s: AppSettings.State) {
     private fun config() = AiConfig(preset.selectedItem as AiPreset, pathField.text.trim(), modelField.text.trim(), argsField.text)
 
     private fun selectModel(anchor: java.awt.Component) {
-        val p = preset.selectedItem as AiPreset
-        val items = listOf(DEFAULT) + p.models
+        if (fetching) return
+        val c = config()
+        if (c.preset == AiPreset.CUSTOM) return
+        fetching = true
+        loading.text = "Loading…"
+        background {
+            val models = try {
+                cli.models(c)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            ui {
+                fetching = false
+                loading.text = ""
+                val current = config()
+                if (anchor.isShowing && enabled.isSelected && current.preset == c.preset &&
+                    current.executable == c.executable) {
+                    val message = if (models.isEmpty()) "Couldn’t load models. Check the CLI or enter a model manually." else null
+                    showModels(anchor, c.preset, models, message)
+                }
+            }
+        }
+    }
+
+    private fun showModels(anchor: java.awt.Component, p: AiPreset, models: List<String>, message: String?) {
+        val items = listOf(DEFAULT) + models
         val step = object : com.intellij.openapi.ui.popup.util.BaseListPopupStep<String>("${p.label} Models", items) {
             override fun onChosen(selectedValue: String, finalChoice: Boolean): com.intellij.openapi.ui.popup.PopupStep<*>? {
                 modelField.text = if (selectedValue == DEFAULT) "" else selectedValue
@@ -111,7 +142,7 @@ internal class AiSettingsForm(private val s: AppSettings.State) {
             }
         }
         step.defaultOptionIndex = items.indexOf(modelField.text.trim().ifEmpty { DEFAULT }).coerceAtLeast(0)
-        JBPopupFactory.getInstance().createListPopup(step).apply { setAdText("Suggestions only; type any model your CLI accepts", javax.swing.SwingConstants.LEFT) }
+        JBPopupFactory.getInstance().createListPopup(step).apply { if (message != null) setAdText(message, javax.swing.SwingConstants.LEFT) }
             .showUnderneathOf(anchor)
     }
 

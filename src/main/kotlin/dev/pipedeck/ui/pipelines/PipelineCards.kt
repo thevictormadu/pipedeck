@@ -31,6 +31,7 @@ import javax.swing.ToolTipManager
  */
 class PipelineCards<T>(
     private val describe: (T) -> Card,
+    private val header: (T) -> CardHeader,
     private val onOpen: (T) -> Unit,
     private val menu: (T) -> ActionGroup?,
     private val onStar: (T) -> Unit,
@@ -51,8 +52,12 @@ class PipelineCards<T>(
 
     data class Cell(val color: Color, val striped: Boolean = false)
 
+    data class CardHeader(val title: String?, val lines: List<String>) {
+        val maxLines: Int get() = if (title == null) 3 else 2
+    }
+
     data class Card(
-        val title: String?, val lines: List<String>, val bar: Color, val columns: List<List<Cell>>,
+        val header: CardHeader, val bar: Color, val columns: List<List<Cell>>,
         val footerIcon: Icon?, val footerText: String, val footerColor: Color?,
         val starred: Boolean, val subscribed: Boolean, val unread: Boolean,
         val tooltip: String?, val accessibleName: String,
@@ -215,7 +220,7 @@ class PipelineCards<T>(
         val y = r.y + JBUI.scale(BAR) + JBUI.scale(8)
         val x = inner + if (c.unread) JBUI.scale(6) + JBUI.scale(5) else 0
         val fm = getFontMetrics(titleFont(c))
-        val title = c.title ?: return TitleLayout("", null)
+        val title = c.header.title ?: return TitleLayout("", null)
         val s = iconSize()
         val room = if (c.starToggle) s else 0
         val text = fit(title, fm, inner + innerW - x - room)
@@ -234,7 +239,9 @@ class PipelineCards<T>(
         val minCard = JBUI.scale(MIN_CARD)
         val cols = maxOf(1, (w - 2 * pad + gap) / (minCard + gap))
         val cardW = (w - 2 * pad - gap * (cols - 1)) / cols
-        val cardH = JBUI.scale(CARD_HEIGHT)
+        val titleHeight = getFontMetrics(UIUtil.getLabelFont()).height
+        val lineHeight = getFontMetrics(smallFont()).height
+        val fixedHeight = JBUI.scale(BAR) + 2 * JBUI.scale(8) + JBUI.scale(GRAPH) + JBUI.scale(FOOTER)
         val out = ArrayList<Box>()
         var y = JBUI.scale(4)
         for (s in sections) {
@@ -242,12 +249,20 @@ class PipelineCards<T>(
                 out += Head(s, Rectangle(pad, y, w - 2 * pad, JBUI.scale(HEADER)))
                 y += JBUI.scale(HEADER)
             }
-            s.items.forEachIndexed { i, item ->
-                val c = i % cols
-                if (c == 0 && i > 0) y += cardH + gap
-                out += Tile(item, Rectangle(pad + c * (cardW + gap), y, cardW, cardH))
+            for (row in s.items.chunked(cols)) {
+                // Measure only the labels, without building job graphs for offscreen cards.
+                val textHeight = row.maxOf { item ->
+                    val labels = header(item)
+                    val title = if (labels.title != null) titleHeight else 0
+                    val spacing = if (labels.title != null && labels.lines.isNotEmpty()) JBUI.scale(1) else 0
+                    title + spacing + minOf(labels.lines.size, labels.maxLines) * lineHeight
+                }
+                val cardH = fixedHeight + textHeight
+                row.forEachIndexed { column, item ->
+                    out += Tile(item, Rectangle(pad + column * (cardW + gap), y, cardW, cardH))
+                }
+                y += cardH + gap
             }
-            if (s.items.isNotEmpty()) y += cardH + gap
         }
         boxes = out
         @Suppress("UNCHECKED_CAST")
@@ -354,7 +369,7 @@ class PipelineCards<T>(
             g.fillOval(inner, y + JBUI.scale(5), d, d)
             lineX += d + JBUI.scale(5)
         }
-        if (c.title != null) {
+        if (c.header.title != null) {
             g.font = titleFont
             g.color = UIUtil.getLabelForeground()
             val fm = g.fontMetrics
@@ -368,11 +383,11 @@ class PipelineCards<T>(
         }
         g.font = smallFont()
         val sfm = g.fontMetrics
-        val maxLines = if (c.title != null) 2 else 3
-        c.lines.take(maxLines).forEachIndexed { i, line ->
-            val text = if (i == maxLines - 1 && c.lines.size > maxLines) "$line  +${c.lines.size - maxLines}" else line
+        val maxLines = c.header.maxLines
+        c.header.lines.take(maxLines).forEachIndexed { i, line ->
+            val text = if (i == maxLines - 1 && c.header.lines.size > maxLines) "$line  +${c.header.lines.size - maxLines}" else line
             val k = text.indexOf(':')
-            if (k > 0 && c.title == null) {
+            if (k > 0 && c.header.title == null) {
                 // Concourse style: muted key, regular value.
                 val key = text.substring(0, k + 1)
                 g.color = UIUtil.getContextHelpForeground(); g.drawString(key, lineX, y + sfm.ascent)
@@ -386,12 +401,12 @@ class PipelineCards<T>(
             y += sfm.height
             lineX = inner
         }
-        val graphTop = r.y + JBUI.scale(BAR + HEAD_AREA)
         val footerTop = r.y + r.height - JBUI.scale(FOOTER)
+        val graphTop = footerTop - JBUI.scale(GRAPH)
         g.color = divider
         g.fillRect(r.x, graphTop, r.width, 1)
         g.fillRect(r.x, footerTop, r.width, 1)
-        paintGraph(g, c, Rectangle(inner + JBUI.scale(6), graphTop + JBUI.scale(10), innerW - JBUI.scale(12), footerTop - graphTop - JBUI.scale(20)))
+        paintGraph(g, c, Rectangle(inner, graphTop + JBUI.scale(10), innerW, footerTop - graphTop - JBUI.scale(20)))
         // footer
         var fx = inner
         val fy = footerTop + JBUI.scale(FOOTER) / 2
@@ -432,16 +447,17 @@ class PipelineCards<T>(
         }
         val gap = JBUI.scale(3)
         val n = c.columns.size
-        val colW = ((area.width - gap * (n - 1)).toFloat() / n).coerceAtMost(JBUI.scale(34).toFloat())
-        val total = colW * n + gap * (n - 1)
-        var x = area.x + (area.width - total) / 2
-        for (col in c.columns) {
+        val columnGap = minOf(gap, (area.width / n - 1).coerceAtLeast(0))
+        val availableWidth = area.width - columnGap * (n - 1)
+        c.columns.forEachIndexed { index, col ->
+            val left = index * availableWidth / n
+            val right = (index + 1) * availableWidth / n
+            val cx = area.x + left + index * columnGap
+            val cw = maxOf(1, right - left)
             val m = col.size
             val cellH = (area.height - gap * (m - 1)).toFloat() / m
             col.forEachIndexed { i, cell ->
-                val cx = x.toInt()
                 val cy = (area.y + i * (cellH + gap)).toInt()
-                val cw = maxOf(1, colW.toInt())
                 val ch = maxOf(1, cellH.toInt())
                 g.color = cell.color
                 g.fillRect(cx, cy, cw, ch)
@@ -456,7 +472,6 @@ class PipelineCards<T>(
                     g.clip = clip
                 }
             }
-            x += colW + gap
         }
     }
 
@@ -471,9 +486,8 @@ class PipelineCards<T>(
         private const val STAR = "star"
         private const val BELL = "bell"
         const val MIN_CARD = 200
-        const val CARD_HEIGHT = 172
         const val BAR = 4
-        const val HEAD_AREA = 58
+        const val GRAPH = 80
         const val FOOTER = 30
         const val HEADER = 30
         private val cardBackground: Color get() = JBColor.namedColor("PipeDeck.cardBackground", JBColor(0xF5F6F8, 0x2F3135))

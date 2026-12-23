@@ -11,6 +11,7 @@ import dev.pipedeck.application.ai.LogRedactor
 import dev.pipedeck.infrastructure.ai.AiCli
 import dev.pipedeck.infrastructure.ai.AiConfig
 import dev.pipedeck.infrastructure.ai.AiEvent
+import dev.pipedeck.infrastructure.ai.ModelCatalog
 import dev.pipedeck.infrastructure.cli.CommandResult
 import dev.pipedeck.infrastructure.cli.CommandRunner
 import dev.pipedeck.infrastructure.cli.CommandSpec
@@ -179,6 +180,29 @@ class AiSummaryTest {
         if (found) Executables.Resolution.Found(exe, false) else Executables.Resolution.NotFound("copilot was not found")
     })
     private val config = AiConfig(AiPreset.COPILOT, "", "", "")
+
+    @Test fun `custom commands never run model discovery`() = runBlocking {
+        val cli = AiCli(Recorder(emptyList()), { _, _ -> error("Custom discovery should skip resolution") })
+        assertTrue(cli.models(config.copy(preset = AiPreset.CUSTOM, executable = "/opt/custom")).isEmpty())
+    }
+
+    @Test fun `Codex lists visible model slugs once in CLI order`() {
+        val catalog = """{"models":[{"slug":"alpha","visibility":"list"},{"slug":"private","visibility":"hide"},
+            {"slug":"alpha","visibility":"list"},{"slug":"--flag","visibility":"list"},{"slug":"beta","visibility":"list"}]}"""
+        assertEquals(listOf("alpha", "beta"), ModelCatalog.parse(AiPreset.CODEX, catalog))
+        assertTrue(ModelCatalog.parse(AiPreset.CODEX, "invalid").isEmpty())
+    }
+
+    @Test fun `model pickers use provider IDs and skip unrelated options`() {
+        val claude = """{"response":{"response":{"models":[{"value":"sonnet","displayName":"Sonnet"}]}}}"""
+        val copilot = """{"result":{"models":{"availableModels":[{"modelId":"auto"},
+            {"modelId":"blocked","_meta":{"copilotEnablement":"disabled"}}]}}}"""
+        val gemini = """{"result":{"configOptions":[{"id":"mode","options":[{"value":"plan"}]},
+            {"category":"model","options":[{"group":"Google","options":[{"value":"gemini-pro"}]}]}]}}"""
+        assertEquals(listOf("sonnet"), ModelCatalog.parse(AiPreset.CLAUDE, claude))
+        assertEquals(listOf("auto"), ModelCatalog.parse(AiPreset.COPILOT, copilot))
+        assertEquals(listOf("gemini-pro"), ModelCatalog.parse(AiPreset.GEMINI, gemini))
+    }
 
     @Test fun `the prompt goes on stdin in an empty temp folder that is removed afterwards`() = runBlocking {
         val r = Recorder(listOf(StreamEvent.Output("## What failed\n"), StreamEvent.Output("tests"), StreamEvent.Exited(0, "")))

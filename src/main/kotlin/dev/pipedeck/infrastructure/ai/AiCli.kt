@@ -53,6 +53,29 @@ class AiCli(
             ?.stdoutText?.lines()?.firstOrNull { it.isNotBlank() }?.trim()?.take(120)
     }
 
+    suspend fun models(config: AiConfig): List<String> {
+        val args = when (config.preset) {
+            AiPreset.CODEX -> listOf("debug", "models")
+            AiPreset.COPILOT -> listOf("--acp", "--disable-builtin-mcps", "--no-custom-instructions", "--no-auto-update", "--available-tools=")
+            AiPreset.GEMINI -> listOf("--acp")
+            AiPreset.CLAUDE -> listOf("-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json",
+                "--no-session-persistence", "--tools", "", "--strict-mcp-config")
+            AiPreset.CUSTOM -> return emptyList()
+        }
+        val executable = (resolveExecutable(config) as? Executables.Resolution.Found)?.path ?: return emptyList()
+        val dir = Files.createTempDirectory("pipedeck-models-")
+        try {
+            val spec = CommandSpec(executable, args, timeout = Duration.ofSeconds(15), env = env(executable), workingDir = dir)
+            if (config.preset == AiPreset.CODEX) {
+                val result = runner.run(spec) as? dev.pipedeck.infrastructure.cli.CommandResult.Exited ?: return emptyList()
+                return if (result.exitCode == 0) ModelCatalog.parse(config.preset, result.stdoutText) else emptyList()
+            }
+            return ModelCatalog.handshake(spec, config.preset)
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
     fun spec(exe: Path, config: AiConfig, prompt: String, workDir: Path): CommandSpec {
         return CommandSpec(
             executable = exe,

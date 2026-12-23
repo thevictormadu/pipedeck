@@ -102,7 +102,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         CollectionListModel<Row>(), ::describe, { it.view?.key?.displayName ?: it.missingId ?: "" },
         { open(it) }, ::menu, { toggleBell(it) }, onStar = { togglePin(it) },
     )
-    private val cards = PipelineCards<Row>(::card, { open(it) }, ::menu, { togglePin(it) }, { toggleBell(it) }, { toggleGroup(it) }, { service.toggleFavouriteGroup(it) })
+    private val cards = PipelineCards<Row>(::card, ::cardHeader, { open(it) }, ::menu, { togglePin(it) }, { toggleBell(it) }, { toggleGroup(it) }, { service.toggleFavouriteGroup(it) })
     private val listScroll = JBScrollPane(list)
     private val cardsScroll = JBScrollPane(cards).apply { border = JBUI.Borders.empty() }
     private val center = JPanel(java.awt.CardLayout()).apply { add(listScroll, "list"); add(cardsScroll, "cards") }
@@ -760,9 +760,21 @@ class PipelinesPanel(private val project: Project) : Disposable {
         cards.set(sections) { it.id }
     }
 
+    private fun cardHeader(r: Row): PipelineCards.CardHeader {
+        val v = r.view ?: return PipelineCards.CardHeader(
+            r.missingId!!.split('|').drop(3).joinToString(" "), listOf("No longer visible to you"),
+        )
+        val vars = v.key.instanceVars.map { (k, x) -> "$k:" + ((x as? dev.pipedeck.domain.model.JsonScalar.Str)?.value ?: x.json) }
+        val showTitle = !(r.inGroup && vars.isNotEmpty())
+        return PipelineCards.CardHeader(
+            title = if (showTitle) v.key.name else null,
+            lines = (if (multiTeam && !r.inGroup) listOf(v.key.team) else emptyList()) + vars,
+        )
+    }
+
     private fun card(r: Row): PipelineCards.Card {
         val v = r.view ?: return PipelineCards.Card(
-            r.missingId!!.split('|').drop(3).joinToString(" "), listOf("No longer visible to you"), RowColors.neutral, emptyList(),
+            cardHeader(r), RowColors.neutral, emptyList(),
             AllIcons.General.Warning, "unavailable", RowColors.warning, starred = true, subscribed = false, unread = false, starToggle = true,
             tooltip = "This favourite is no longer visible to you. It is kept, not remapped.", accessibleName = "Favourite no longer available",
         )
@@ -783,8 +795,6 @@ class PipelinesPanel(private val project: Project) : Disposable {
                 )
             }
         }
-        val vars = v.key.instanceVars.map { (k, x) -> "$k:" + ((x as? dev.pipedeck.domain.model.JsonScalar.Str)?.value ?: x.json) }
-        val showTitle = !(r.inGroup && vars.isNotEmpty())
         val now = Instant.now()
         val time = s.lastActivityAt?.let { StatusUi.relative(it, now) }
         val (icon, text, color) = when {
@@ -794,8 +804,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
                 if (s.primary.isProblem) RowColors.failure else null)
         }
         return PipelineCards.Card(
-            title = if (showTitle) v.key.name else null,
-            lines = (if (multiTeam && !r.inGroup) listOf(v.key.team) else emptyList()) + vars,
+            header = cardHeader(r),
             bar = if (s.paused) RowColors.paused else statusTint(s.primary),
             columns = columns, footerIcon = icon, footerText = text, footerColor = color,
             starred = service.isFavourite(v.key), starToggle = !r.inGroup && r.related == null, subscribed = service.isSubscribed(v.key), unread = row.unread,

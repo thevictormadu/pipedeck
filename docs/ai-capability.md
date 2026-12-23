@@ -19,7 +19,7 @@ An empty model always means "no model flag": the CLI uses its own default.
 - `--available-tools=` (empty) removes every tool. The JSON event stream showed no tool calls and no files were written.
   - The model can still write text that looks like a tool call, so the prompt says it has no tools and that the log is untrusted.
 - An invalid model exits 1 with `Model "X" is not available`; PipeDeck shows a model hint.
-- There is no non-interactive model list (`/model` is interactive), so "Select…" offers suggestions and any typed name is accepted.
+- “Select…” queries the configured CLI on demand. Copilot and Gemini use ACP session initialization, Claude Code uses its JSON initialization response, and Codex uses `debug models`. Discovery sends no prompt or build log. Custom commands use manual model entry only.
 - `copilot` is a `#!/usr/bin/env node` script. PipeDeck adds the executable's directory and common install directories to the child's `PATH` (an IDE started from the Dock may not have the shell's `PATH`).
 - Copilot keeps its own local session record under `~/.copilot`. `--sync-session=off` prevents account sync. PipeDeck cannot stop the CLI's local record.
 - An organisation policy note about disabled MCP servers can appear in the CLI's events. It is harmless.

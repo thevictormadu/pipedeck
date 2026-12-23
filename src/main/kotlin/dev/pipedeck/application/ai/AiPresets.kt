@@ -7,17 +7,14 @@ package dev.pipedeck.application.ai
 enum class AiPreset(
     val label: String,
     val executable: String,
-    val models: List<String>,
     val toolsDisabled: Boolean,
     val verified: Boolean,
 ) {
-    COPILOT("GitHub Copilot CLI", "copilot",
-        listOf("auto", "claude-sonnet-5.5", "claude-haiku-5.5", "claude-opus-5.5", "gpt-6.2-sol", "gpt-6-luna", "gpt-5.3-codex"),
-        toolsDisabled = true, verified = true),
-    CLAUDE("Claude Code", "claude", listOf("sonnet", "opus", "haiku"), toolsDisabled = true, verified = false),
-    GEMINI("Gemini CLI", "gemini", listOf("gemini-2.5-pro", "gemini-2.5-flash"), toolsDisabled = false, verified = false),
-    CODEX("OpenAI Codex CLI", "codex", listOf("gpt-5-codex", "gpt-5"), toolsDisabled = false, verified = false),
-    CUSTOM("Custom command", "", emptyList(), toolsDisabled = false, verified = false);
+    COPILOT("GitHub Copilot CLI", "copilot", toolsDisabled = true, verified = true),
+    CLAUDE("Claude Code", "claude", toolsDisabled = true, verified = false),
+    GEMINI("Gemini CLI", "gemini", toolsDisabled = false, verified = false),
+    CODEX("OpenAI Codex CLI", "codex", toolsDisabled = false, verified = false),
+    CUSTOM("Custom command", "", toolsDisabled = false, verified = false);
 
     companion object {
         const val MODEL_PLACEHOLDER = "{model}"
