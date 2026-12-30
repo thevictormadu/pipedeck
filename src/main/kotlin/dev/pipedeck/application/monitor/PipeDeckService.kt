@@ -280,7 +280,18 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         ApplicationManager.getApplication().invokeLater({
             repoStates = dev.pipedeck.infrastructure.vcs.ProjectBranches.states(project)
             dev.pipedeck.infrastructure.vcs.ProjectBranches.subscribe(project, this) { onRepositoryChanged() }
+            readGitEmails()
         }, project.disposed)
+    }
+
+    /** The Git emails that may be on the user's own commits, for "Me" in the author filter (decision 122). */
+    @Volatile private var gitEmails: Set<String> = emptySet()
+
+    private fun readGitEmails() {
+        scope.launch(Dispatchers.IO) {
+            val emails = dev.pipedeck.infrastructure.vcs.ProjectBranches.userEmails(project)
+            if (emails != gitEmails) { gitEmails = emails; touch() }
+        }
     }
 
     /** Starts following a commit only on a real push (HEAD unchanged, upstream moved to it); never on pull/fetch. */
@@ -288,6 +299,7 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         val now = dev.pipedeck.infrastructure.vcs.ProjectBranches.states(project)
         val before = repoStates
         repoStates = now
+        if (before?.map { it.rootPath } != now.map { it.rootPath }) readGitEmails()
         if (before == null) return
         dev.pipedeck.domain.model.RepoChanges.diff(before, now).filterIsInstance<dev.pipedeck.domain.model.RepoChange.Pushed>().forEach { push ->
             val root = now.firstOrNull { it.rootPath == push.rootPath } ?: return@forEach
@@ -538,7 +550,8 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
 
     // ---- attention: favourites, subscriptions, read state --------------------------------------------------
 
-    val attention: Attention get() = Attention(prefs.state.favourites.toSet(), prefs.state.subscribed.toSet(), prefs.state.linkedPipelines.toMap(), prBranches.branches())
+    val attention: Attention get() = Attention(prefs.state.favourites.toSet(), prefs.state.subscribed.toSet(), prefs.state.linkedPipelines.toMap(), prBranches.branches(),
+        dev.pipedeck.application.correlation.PrAuthors.of(prBranches.pullRequests(), dev.pipedeck.application.correlation.Me.of(provider.userName, gitEmails)))
 
     /** Head branches of linked pull-request instances, for "My branch" (decision 90). */
     val prBranches = dev.pipedeck.application.correlation.PrBranchResolver(
@@ -569,16 +582,18 @@ class PipeDeckService(private val project: Project, private val cs: CoroutineSco
         return dev.pipedeck.domain.model.PullRequests.guessUrl(repo, number)
     }
 
-    /** Instances of linked pipelines without a branch variable: only these can be pull-request instances. */
+    /** Instances of linked pipelines with a PR variable, or without a branch one: only these can be pull-request instances. */
     private fun resolvePrBranches(views: List<PipelineView>) {
         val linked = prefs.state.linkedPipelines.keys
         if (linked.isEmpty()) return
+        val activity = views.associate { it.key.stableId to it.summary.lastActivityAt }
         prBranches.request(
             views.map { it.key }.filter { k ->
-                k.instanceVars.isNotEmpty() && k.instanceVars.keys.none(PipelinePresentation::isBranchKey) &&
+                val vars = k.instanceVars.keys
+                vars.isNotEmpty() && (vars.any(PipelinePresentation::isPrKey) || vars.none(PipelinePresentation::isBranchKey)) &&
                     PipelinePresentation.pipelineGroupKey(k) in linked
             },
-        )
+        ) { activity[it.stableId] }
     }
 
     fun isLinked(groupKey: String) = groupKey in prefs.state.linkedPipelines

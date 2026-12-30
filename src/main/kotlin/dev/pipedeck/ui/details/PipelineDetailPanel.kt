@@ -324,7 +324,7 @@ class PipelineDetailPanel(
         prLink.isEnabled = pr.url != null
         prLink.toolTipText = "<html>" + StringUtil.escapeXmlEntities(listOfNotNull(
             pr.label + (pr.title?.let { ": $it" } ?: ""),
-            pr.head?.let { "Branch $it" }, pr.author?.let { "By $it" }, pr.url,
+            pr.head?.let { "Branch $it" }, pr.lastCommitBy?.let { "Last commit by $it" }, pr.url,
             "Address guessed from the pr variable and the linked Git remote".takeIf { pr.guessed },
         ).joinToString("\n")).replace("\n", "<br>") + "</html>"
     }

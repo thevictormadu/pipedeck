@@ -52,6 +52,9 @@ class FlyCiProvider(
     private var scopeKey: String? = null
     @Volatile private var scope: FlyScope? = null
     private var scopeCheckedAt: Instant = Instant.EPOCH
+    /** Kept when a failure clears [scope], so "Me" does not come and go. */
+    @Volatile override var userName: String? = null
+        private set
     private var pipelines: List<FlyPipeline> = emptyList()
     private val feed = java.util.concurrent.ConcurrentHashMap<Long, FlyBuild>()
     private var feedLoadedAt: Instant? = null
@@ -319,13 +322,13 @@ class FlyCiProvider(
     private suspend fun scope(): FlyCall<FlyScope> {
         val key = "${target()}|${parseTeams(teams())}"
         if (key != scopeKey) {
-            scopeKey = key; scope = null
+            scopeKey = key; scope = null; userName = null
             pipelines = emptyList(); feed.clear(); feedLoadedAt = null; jobsCache.clear(); checkBuilds.clear(); resourceTypes.clear()
         }
         val now = clock()
         scope?.takeIf { Duration.between(scopeCheckedAt, now) < SCOPE_RECHECK }?.let { return FlyCall.Ok(it) }
         val r = connection.check(target(), teams())
-        if (r is FlyCall.Ok) { scope = r.value; scopeCheckedAt = now }
+        if (r is FlyCall.Ok) { scope = r.value; scopeCheckedAt = now; userName = r.value.user.userName.ifBlank { null } }
         return r
     }
 

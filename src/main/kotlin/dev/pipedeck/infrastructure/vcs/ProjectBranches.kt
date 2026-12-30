@@ -3,9 +3,11 @@ package dev.pipedeck.infrastructure.vcs
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.vcs.VcsException
 import dev.pipedeck.domain.model.RepoRemote
 import dev.pipedeck.domain.model.RepoState
 import dev.pipedeck.domain.model.RepoUrls
+import git4idea.config.GitConfigUtil
 import git4idea.repo.GitRepository
 import git4idea.repo.GitRepositoryChangeListener
 import git4idea.repo.GitRepositoryManager
@@ -28,6 +30,9 @@ object ProjectBranches {
     /** Branch, HEAD, upstream and remotes of every Git root, sorted by path; empty without the Git plugin. */
     fun states(project: Project): List<RepoState> = if (gitEnabled) GitBranches.states(project) else emptyList()
 
+    /** Git `user.email` of every root. Runs Git, so never on the EDT. */
+    fun userEmails(project: Project): Set<String> = if (gitEnabled) GitBranches.userEmails(project) else emptySet()
+
     /** Calls [onChange] on the EDT when a repository changes (checkout, new root, detached HEAD). */
     fun subscribe(project: Project, parent: Disposable, onChange: () -> Unit) {
         if (gitEnabled) GitBranches.subscribe(project, parent) {
@@ -37,6 +42,15 @@ object ProjectBranches {
 }
 
 private object GitBranches {
+    fun userEmails(project: Project): Set<String> =
+        GitRepositoryManager.getInstance(project).repositories.mapNotNull { r ->
+            try {
+                GitConfigUtil.getValue(project, r.root, GitConfigUtil.USER_EMAIL)
+            } catch (_: VcsException) {
+                null
+            }
+        }.filter { it.isNotBlank() }.toSet()
+
     fun states(project: Project): List<RepoState> =
         GitRepositoryManager.getInstance(project).repositories.map { r ->
             val branch = r.currentBranch

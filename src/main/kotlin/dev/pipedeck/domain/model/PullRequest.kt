@@ -9,9 +9,13 @@ data class PullRequest(
     val title: String? = null,
     val url: String? = null,
     val head: String? = null,
+    /** Author of the newest commit, not necessarily who opened the pull request (github-pr-resource reports the tip's author). */
     val author: String? = null,
     val guessed: Boolean = false,
+    val authorEmail: String? = null,
 ) {
+    /** The login, or the commit's email when it belongs to no account. */
+    val lastCommitBy: String? get() = author ?: authorEmail
     val label: String get() = number?.let { "PR #$it" } ?: "Pull request"
 }
 
@@ -38,6 +42,7 @@ object PullRequests {
             url = url?.takeIf { PR_PATH.containsMatchIn(it.substringBefore('?').substringBefore('#')) },
             head = head,
             author = AUTHOR_KEYS.firstNotNullOfOrNull { k -> metadata[k]?.trim()?.takeIf { it.isNotEmpty() } },
+            authorEmail = metadata["author_email"]?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 

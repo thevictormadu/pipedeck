@@ -80,6 +80,8 @@ sealed interface PipelineCommand : CiCommand {
 interface CiProvider {
     val displayName: String
     val capabilities: ProviderCapabilities
+    /** The signed-in user's name, once known. */
+    val userName: String? get() = null
 
     suspend fun pipelines(): CiResult<List<PipelineSnapshot>>
     /** Pipelines (`provider|server|team|name`, all instances) whose details [pipelines] should load first, e.g. favourites. */

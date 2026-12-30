@@ -427,3 +427,7 @@ Live read timings and sizes are recorded in `kubernetes-capability.md`. 175 unit
 - `JobStagesTest`: cells (single/first/last, connector above, parallel names); unrelated root jobs stay separate while roots feeding one job share a card.
 - Smoke (`detail-actions-900.png`, `-320.png`): build card, a line, then unit-tests and integration-tests in one card; deploy (CD) on its own.
 - Manual: cwt-ui: build → (stubbed_nft_tests + stubbed_functional_tests in one card) → integration_tests → promote, joined by lines; CLOUDGRID jobs are three separate cards. No status icons on cards; failed jobs are red and bold, a running job is striped; hover names the status. Arrow keys, type-to-search, right-click, Trigger and hover still work; check light and dark themes.
+
+## Last commit by filter (decision 122)
+- `PrAuthorsTest`: Me by Concourse user name, Git email or noreply address; options (me first, others once); matching; saved only for This project; re-read on new activity (at most every 2 minutes), failed read keeps the author.
+- Manual: This project with linked PR pipelines: "Last commit by" lists you first as "Me (login)"; choosing it leaves your PRs; it is remembered after a restart and cleared when leaving This project. Push to a PR and check the tooltip on its PR link after the next build starts.

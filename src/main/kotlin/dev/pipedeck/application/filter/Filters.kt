@@ -1,5 +1,6 @@
 package dev.pipedeck.application.filter
 
+import dev.pipedeck.application.correlation.PrAuthors
 import dev.pipedeck.application.monitor.PipelineView
 import dev.pipedeck.application.presentation.PipelinePresentation
 import dev.pipedeck.domain.model.BuildStatus
@@ -26,7 +27,25 @@ data class Attention(
     val subscribed: Set<String>,
     val links: Map<String, String> = emptyMap(),
     val prBranches: Map<String, String> = emptyMap(),
+    val prAuthors: PrAuthors = PrAuthors(),
 )
+
+/** "Last commit by": me, or one author as the pull request reports them (decision 122). */
+sealed interface AuthorChoice {
+    data object Me : AuthorChoice
+    data class Is(val author: String) : AuthorChoice
+
+    fun matches(stableId: String, authors: PrAuthors): Boolean = when (this) {
+        Me -> stableId in authors.mine
+        is Is -> authors.byPipeline[stableId].equals(author, ignoreCase = true)
+    }
+
+    companion object {
+        /** Me first (when known), then everyone else by name. */
+        fun options(authors: PrAuthors): List<AuthorChoice> =
+            listOfNotNull(Me.takeIf { authors.meLabel != null }) + authors.others.map(::Is)
+    }
+}
 
 enum class PipelineStatusChoice(val label: String) {
     RUNNING("Running"), SUCCEEDED("Succeeded"), FAILED("Failed"), ERRORED("Errored"),
@@ -82,6 +101,8 @@ data class PipelineFilter(
     val branch: String? = null,
     /** Concourse team, when more than one team is monitored. */
     val team: String? = null,
+    /** Only pull-request instances whose last commit is by this author. Only meaningful with [PipelineScope.PROJECT]. */
+    val author: AuthorChoice? = null,
 ) {
     /** True when something narrows the list (sorting does not). */
     val isNarrowing: Boolean get() = copy(sort = PipelineSort.RECENT) != PipelineFilter()
@@ -101,7 +122,8 @@ data class PipelineFilter(
             (range.window == null || (last != null && last.isAfter(now.minus(range.window)))) &&
             vars.all { (k, c) -> c.matches(view.key.instanceVars[k]) } &&
             (branch == null || PipelinePresentation.branchOf(view, attention.links, attention.prBranches) == branch) &&
-            (team == null || view.key.team == team)
+            (team == null || view.key.team == team) &&
+            (author == null || author.matches(id, attention.prAuthors))
     }
 }
 
@@ -182,6 +204,11 @@ object PipelineViewStore {
         f.statuses.firstOrNull()?.let { put("status", it.name) }
         f.team?.let { put("team", it) }
         f.branch?.let { put("branch", it) }
+        when (val a = f.author) {
+            null -> {}
+            AuthorChoice.Me -> put("author", "me")
+            is AuthorChoice.Is -> put("author", "is:" + a.author)
+        }
         (varTokens + f.vars.mapValues { token(it.value) }).forEach { (k, v) -> put("var.$k", v) }
     }
 
@@ -195,6 +222,9 @@ object PipelineViewStore {
             statuses = PipelineStatusChoice.values().filter { it.name == m["status"] }.toSet(),
             team = m["team"]?.ifBlank { null },
             branch = m["branch"]?.ifBlank { null }?.takeIf { scope == PipelineScope.PROJECT },
+            author = m["author"]?.takeIf { scope == PipelineScope.PROJECT }?.let { a ->
+                if (a == "me") AuthorChoice.Me else a.removePrefix("is:").takeIf { it != a && it.isNotBlank() }?.let(AuthorChoice::Is)
+            },
         )
         val vars = m.filterKeys { it.startsWith("var.") && it.length > 4 }.mapKeys { it.key.removePrefix("var.") }
         return Saved(f, m["grouping"], vars, m["layout"])

@@ -109,13 +109,17 @@ class PipelinesPanel(private val project: Project) : Disposable {
     private val count = JBLabel().apply { foreground = com.intellij.util.ui.UIUtil.getContextHelpForeground() }
     private val search = DebouncedSearchField("Search pipelines and jobs") { filter = filter.copy(search = it.trim()); refresh() }
     private val scopeChip = FilterChip("All", PipelineScope.values().toList(), { it.label }, PipelineScope.ALL, {
-        // My branch only narrows linked pipelines, so it is cleared with the project scope rather than left hidden.
+        // My branch and the author only narrow linked pipelines, so they are cleared with the project scope rather than left hidden.
         val scope = it ?: PipelineScope.ALL
-        filter = filter.copy(scope = scope, branch = if (scope == PipelineScope.PROJECT) filter.branch else null)
-        branchChip.set(filter.branch)
+        filter = filter.copy(scope = scope, branch = if (scope == PipelineScope.PROJECT) filter.branch else null,
+            author = if (scope == PipelineScope.PROJECT) filter.author else null)
+        branchChip.set(filter.branch); authorChip.set(filter.author)
         refresh()
     })
     private val branchChip = FilterChip<String>("My branch", emptyList(), { "Branch: $it" }, null, { filter = filter.copy(branch = it); refresh() })
+    private var meLabel = "Me"
+    private val authorChip = FilterChip<AuthorChoice>("Last commit by", emptyList(), { if (it is AuthorChoice.Is) it.author else meLabel }, null,
+        { filter = filter.copy(author = it); refresh() })
     private val statusChip = FilterChip("Status", PipelineStatusChoice.values().toList(), { it.label }, null, { filter = filter.copy(statuses = it?.let(::setOf) ?: emptySet()); refresh() })
     private val teamChip = FilterChip<String>("Team", emptyList(), { it }, null, { filter = filter.copy(team = it); refresh() })
     private var multiTeam = false
@@ -230,7 +234,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         val width = chipRow.width - status.preferredSize.width
         val avail = if (width <= 0) Int.MAX_VALUE else width
         fun w(c: java.awt.Component) = c.preferredSize.width
-        val primary = listOfNotNull(scopeChip, branchChip.takeIf { it.isVisible }, statusChip, teamChip.takeIf { multiTeam })
+        val primary = listOfNotNull(scopeChip, branchChip.takeIf { it.isVisible }, authorChip.takeIf { it.isVisible }, statusChip, teamChip.takeIf { multiTeam })
         var used = primary.sumOf { w(it) } + secondary.filter { it.isSet() }.sumOf { w(it) }
         val optional = secondary.filterNot { it.isSet() }
         val visible = secondary.filter { it.isSet() }.toMutableSet<FilterChip<*>>()
@@ -275,14 +279,14 @@ class PipelinesPanel(private val project: Project) : Disposable {
         grouping = RowGrouping.values().firstOrNull { it.name == saved.grouping } ?: RowGrouping.PIPELINE
         cardsLayout = saved.layout == LAYOUT_CARDS
         pendingVarTokens = saved.varTokens
-        scopeChip.set(filter.scope); branchChip.set(filter.branch); statusChip.set(filter.statuses.firstOrNull())
+        scopeChip.set(filter.scope); branchChip.set(filter.branch); authorChip.set(filter.author); statusChip.set(filter.statuses.firstOrNull())
         teamChip.set(filter.team); rangeChip.set(filter.range)
     }
 
     private fun reset() {
         pendingVarTokens = emptyMap()
         filter = PipelineFilter(sort = filter.sort)
-        search.setTextSilently(""); scopeChip.set(PipelineScope.ALL); branchChip.set(null); statusChip.set(null); teamChip.set(null); rangeChip.set(TimeRange.ANY)
+        search.setTextSilently(""); scopeChip.set(PipelineScope.ALL); branchChip.set(null); authorChip.set(null); statusChip.set(null); teamChip.set(null); rangeChip.set(TimeRange.ANY)
         facetChips.forEach { it.set(null) }
         refresh()
     }
@@ -315,6 +319,15 @@ class PipelinesPanel(private val project: Project) : Disposable {
         }
         // A restored branch stays visible (and clearable) while VCS has not reported branches yet.
         branchChip.isVisible = filter.scope == PipelineScope.PROJECT && (options.isNotEmpty() || filter.branch != null)
+    }
+
+    /** Offers whoever made the last commit of a linked pull request, me first; shown once any author is known. */
+    private fun updateAuthors(authors: dev.pipedeck.application.correlation.PrAuthors) {
+        meLabel = authors.meLabel ?: "Me"
+        authorChip.options = AuthorChoice.options(authors)
+        authorChip.set(filter.author)
+        // A chosen author stays visible (and clearable) when none of their pull requests is left.
+        authorChip.isVisible = filter.scope == PipelineScope.PROJECT && (authors.byPipeline.isNotEmpty() || filter.author != null)
     }
 
     /** The Team filter and team labels only appear when more than one team is loaded. */
@@ -451,6 +464,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
         list.compact = dev.pipedeck.application.settings.AppSettings.getInstance().state.compactList
         updateFacets(state.pipelines)
         updateBranch()
+        updateAuthors(attention.prAuthors)
         updateTeams(state.pipelines)
         updateDiscovery()
         updateCommit()
@@ -526,6 +540,7 @@ class PipelinesPanel(private val project: Project) : Disposable {
             filter.scope == PipelineScope.PROJECT && attention.links.isEmpty() -> "No pipelines are linked to this project yet"
             filter.branch != null && shown.isEmpty() && service.prBranches.resolving -> "Finding which branches the pull-request pipelines build…"
             filter.branch != null && shown.isEmpty() -> "No linked pipeline is known to build ${filter.branch}"
+            filter.author != null && shown.isEmpty() && service.prBranches.resolving -> "Finding who made the last commit of each pull request…"
             state.pipelines.isEmpty() && state.warnings.isNotEmpty() -> "No pipelines loaded. See the message above."
             state.pipelines.isEmpty() -> "No pipelines are visible to the selected team(s) (this is a valid empty result)"
             else -> "No pipelines match the active filters"
