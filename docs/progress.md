@@ -130,4 +130,4 @@ Concourse order sort and tiebreak (decision 117, in 1.2.0). 307 tests, verifyPlu
 Amber environment pills (decision 118, in 1.2.0). 307 tests, verifyPlugin compatible on all 5 IDEs.
 Collapsed groups by default, Concourse order inside groups (decision 119, in 1.2.0). 308 tests, verifyPlugin compatible on all 5 IDEs.
 Colour is for status: monochrome outlined chips, outlined status pills, muted job lead, badge collapse fix (decision 120, in 1.2.0). 309 tests, verifyPlugin compatible on all 5 IDEs.
-Filter by last commit author, "Last commit by" label (decision 122, unreleased). 300 unit and 18 smoke tests; verifyPlugin compatible on Rider and IntelliJ IDEA 263 only (2025.1–2025.3 not run: low disk space).
+Filter by last commit author, "Last commit by" label (decision 122, in 1.2.2). 300 unit and 18 smoke tests; verifyPlugin compatible on Rider and IntelliJ IDEA 263 only (2025.1–2025.3 not run: low disk space).

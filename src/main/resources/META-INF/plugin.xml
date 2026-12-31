@@ -23,10 +23,10 @@
         requests to that target's own server. Not affiliated with or endorsed by the Concourse project.</p>
     ]]></description>
     <change-notes><![CDATA[
-        <p><b>1.2.1</b></p>
+        <p><b>1.2.2</b></p>
         <ul>
-          <li>Pipeline cards now fit their visible labels and use the full graph width, even for a single job.</li>
-          <li>In AI Summary settings, Select… loads models from the configured Codex, Copilot, Claude Code or Gemini CLI. Custom commands use manual model entry.</li>
+          <li>Filter by who made the last commit: in "This project", narrow pull-request pipelines to one author, with you at the top as "Me". Only linked pipelines are covered.</li>
+          <li>The pull request link's tooltip says "Last commit by" instead of "By", and is read again when the pipeline has new builds.</li>
         </ul>
     ]]></change-notes>
 

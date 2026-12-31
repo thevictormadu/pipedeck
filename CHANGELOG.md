@@ -4,6 +4,8 @@ Every user-visible change goes under "Unreleased" as it lands; a release renames
 `<change-notes>` in `plugin.xml`.
 
 ## Unreleased
+
+## 1.2.2 (31 Dec 2026)
 - **Filter by who made the last commit:** in "This project", the "Last commit by" filter narrows pull-request pipelines to one author, with you at the top as "Me (login)". You are recognised by your Concourse user name or your Git `user.email`. Only linked pipelines are covered.
 - The pull request link's tooltip says "Last commit by …" instead of "By …": it names the author of the newest commit, who may not have opened the pull request. It is now read again when the pipeline has new builds, instead of staying the same for up to 6 hours.
 
